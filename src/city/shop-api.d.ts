@@ -1,0 +1,32 @@
+import type { ColorRepresentation, Group, Mesh, Vector3 } from 'three'
+
+/** 以米为单位。Y 向上，正 Z 面向街道。 */
+export interface ShopMeta {
+  readonly apiVersion: 1
+  readonly id: string
+  readonly lot: number
+  readonly name: string
+  readonly author: string
+  readonly indoor: readonly [minX: number, minZ: number, maxX: number, maxZ: number]
+}
+
+export interface ShopContext {
+  readonly meta: ShopMeta
+  readonly root: Group
+  /** 当前会话中只有本店使用。只存可序列化的数据。 */
+  readonly state: Record<string, unknown>
+  box(x:number,y:number,z:number,w:number,h:number,d:number,color:ColorRepresentation,
+      options?:{solid?:boolean,opacity?:number,outline?:boolean,yaw?:number}): Mesh
+  sign(text:string,x:number,y:number,z:number,w:number,h:number,
+       options?:{bg?:string,fg?:string,yaw?:number}): Mesh
+  block(x:number,z:number,w:number,d:number): void
+  interact(mesh:Mesh,callback:()=>void,range?:number): void
+  say(text:string): void
+}
+
+export interface ShopHooks {
+  update?(frame: {time:number,dt:number,player:Vector3|null,inside:boolean}): void
+  dispose?(): void
+}
+
+export type ShopFactory = (ctx:ShopContext)=> ShopHooks | void

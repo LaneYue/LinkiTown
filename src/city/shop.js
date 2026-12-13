@@ -1,0 +1,154 @@
+import * as T from 'three'
+
+export const SIDE = 16
+export const SIDEWALK = .159
+export const RADIUS = .21
+const within = (x,z) => x>=-6.001 && x<=6.001 && z>=-6.001 && z<=2.501
+const finite = (...args) => args.every(Number.isFinite)
+const positive = (...args) => args.every(v=>Number.isFinite(v) && v>0)
+const contains = ([a,b,c,d],x,z,r=0) => x>a-r && x<c+r && z>b-r && z<d+r
+
+function letterMaterial(text,bg,fg,ratio){
+  if(typeof document==='undefined')return new T.MeshBasicMaterial() // geometry tests
+  const c=document.createElement('canvas')
+  c.height=192
+  c.width=T.MathUtils.clamp(Math.round(c.height*ratio),64,2048)
+  const g=c.getContext('2d')
+  g.fillStyle=bg
+  g.fillRect(0,0,c.width,c.height)
+  g.textAlign='center'
+  g.textBaseline='middle'
+  g.fillStyle=fg
+  g.font='bold 108px "Yu Gothic","Microsoft YaHei",sans-serif'
+  g.fillText(text,c.width/2,100,c.width*.91)
+  const map=new T.CanvasTexture(c)
+  map.colorSpace=T.SRGBColorSpace
+  map.anisotropy=4
+  return new T.MeshBasicMaterial({map})
+}
+
+export function disposeTree(root){
+  const items=new Set()
+  root.traverse(node=>{
+    if(node.isInstancedMesh)items.add(node)
+    if(node.geometry)items.add(node.geometry)
+    for(const mat of [node.material].flat()){
+      if(!mat)continue
+      items.add(mat)
+      for(const value of Object.values(mat))if(value?.isTexture)items.add(value)
+    }
+  })
+  for(const item of items)item.dispose()
+  root.removeFromParent()
+  root.clear()
+}
+
+// A shop always builds in metres around its own origin. Only the street
+// knows its world offset. No camera, renderer or mutable city state is passed in.
+export function mountShop(info,createShop,announce,state={}){
+  const meta=Object.freeze({...info,indoor:Object.freeze([...info.indoor])})
+  const root=new T.Group()
+  root.name=meta.id
+  const walls=[],targets=new Map(),raycaster=new T.Raycaster()
+  const player=new T.Vector3(),point=new T.Vector3(),origin=new T.Vector3()
+  let live=true,building=true,hooks={}
+  const check=(ok,msg)=>{if(!ok)throw Error(meta.id+' · '+msg)}
+  function block(x,z,w,d){
+    check(building && finite(x,z) && positive(w,d),'碰撞体须在建店时定义，宽和深须为正数')
+    const bounds=[x-w/2,z-d/2,x+w/2,z+d/2]
+    check(within(bounds[0],bounds[1]) && within(bounds[2],bounds[3]),'碰撞体超出铺位')
+    walls.push(bounds)
+  }
+  function place(mesh,x,y,z,yaw){
+    check(building && finite(x,y,z,yaw),'位置和旋转角度必须为有限数字')
+    mesh.position.set(x,y,z)
+    mesh.rotation.y=yaw
+    root.add(mesh)
+    return mesh
+  }
+  function box(x,y,z,w,h,d,color,{solid=false,opacity=1,yaw=0,outline=false}={}){
+    check(positive(w,h,d) && opacity>=0 && opacity<=1,'方块尺寸或透明度无效')
+    const g=new T.BoxGeometry(w,h,d)
+    // The same baked lighting is visible in the street reflection.
+    const tint=[]
+    for(const k of [.81,.58,1.12,.48,1,.71])for(let i=0;i<4;i++)tint.push(k,k,k)
+    g.setAttribute('color',new T.Float32BufferAttribute(tint,3))
+    const mat=new T.MeshBasicMaterial({color,opacity,vertexColors:true,transparent:opacity<1,depthWrite:opacity===1})
+    const mesh=place(new T.Mesh(g,mat),x,y,z,yaw)
+    if(outline)mesh.add(new T.LineSegments(new T.EdgesGeometry(g),new T.LineBasicMaterial({color:0x242746,opacity:.58,transparent:true})))
+    if(solid){
+      const c=Math.abs(Math.cos(yaw)),s=Math.abs(Math.sin(yaw))
+      block(x,z,w*c+d*s,d*c+w*s)
+    }
+    return mesh
+  }
+  function sign(text,x,y,z,w,h,{bg='#16414b',fg='#fff0cc',yaw=0}={}){
+    check(typeof text==='string' && text.trim() && positive(w,h),'请提供招牌文案、宽和高')
+    return place(new T.Mesh(new T.PlaneGeometry(w,h),letterMaterial(text,bg,fg,w/h)),x,y,z,yaw)
+  }
+  function interact(mesh,callback,range=2.8){
+    check(building && mesh?.isMesh && !mesh.isInstancedMesh && typeof callback==='function','请注册单独的 Mesh 和交互回调')
+    check(positive(range) && range<=4 && !targets.has(mesh),'交互点重复或超出 4 米')
+    targets.set(mesh,{obj:{children:[mesh]},range,use:()=>{if(live)callback()}})
+  }
+  function accessible(x,z){
+    return !walls.some(rect=>contains(rect,x,z,RADIUS))
+  }
+  function visible(from,to){
+    // Intersect the segment with the footprint of each wall. Allow flush signs.
+    for(const [x,z,X,Z] of walls){
+      const dx=to.x-from.x || 1e-9,dz=to.z-from.z || 1e-9
+      const a=(x-from.x)/dx,b=(X-from.x)/dx,c=(z-from.z)/dz,d=(Z-from.z)/dz
+      const start=Math.max(0,Math.min(a,b),Math.min(c,d))
+      const end=Math.min(.985,Math.max(a,b),Math.max(c,d))
+      if(start<end)return false
+    }
+    return true
+  }
+  function belongs(node){
+    for(let current=node;current;current=current.parent){
+      if(!current.visible)return false
+      if(current===root)return true
+    }
+    return false
+  }
+  function pick(camera,x=0,y=0){
+    if(!live || !targets.size)return null
+    root.updateWorldMatrix(true,true)
+    raycaster.setFromCamera({x,y},camera)
+    origin.copy(camera.position)
+    root.worldToLocal(origin)
+    for(const hit of raycaster.intersectObjects([...targets.keys()],false)){
+      const target=targets.get(hit.object)
+      if(hit.distance<=target.range && belongs(hit.object) && visible(origin,root.worldToLocal(point.copy(hit.point))))return target
+    }
+    return null
+  }
+  function update(time,dt,position){
+    if(!live || !hooks.update)return
+    if(position)root.worldToLocal(player.copy(position))
+    hooks.update({time,dt,player:position?player:null,inside:!!position && contains(meta.indoor,player.x,player.z)})
+  }
+  function dispose(){
+    if(!live)return
+    live=false
+    try{hooks.dispose?.()}finally{targets.clear();walls.length=0;disposeTree(root)}
+  }
+  try{
+    check(typeof createShop==='function','缺少 createShop(ctx) 导出')
+    const say=s=>{if(live && !building)announce(String(s).slice(0,100))}
+    hooks=createShop(Object.freeze({meta,root,box,block,sign,interact,say,state}))??{}
+    building=false
+    check(typeof hooks==='object' && !hooks.then && ['update','dispose'].every(k=>hooks[k]===undefined || typeof hooks[k]==='function'),'createShop 必须同步返回生命周期对象或不返回')
+    check(root.position.lengthSq()===0 && root.quaternion.w===1 && root.scale.equals(new T.Vector3(1,1,1)),'不要变换根节点')
+    for(const mesh of targets.keys())check(belongs(mesh),'交互物品必须加入本店 root 并可见')
+    const {min,max}=new T.Box3().setFromObject(root)
+    check(within(min.x,min.z) && within(max.x,max.z) && min.y>=-.02 && max.y<=7.001,'模型为空或超出用地')
+    for(let z=2.8;z>=-.001;z-=.05)check(accessible(0,z),'门口中央通道被阻挡')
+    root.position.y=SIDEWALK
+    return {root,meta,pick,update,accessible,dispose}
+  }catch(error){
+    dispose()
+    throw error
+  }
+}

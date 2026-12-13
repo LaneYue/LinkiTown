@@ -1,0 +1,26 @@
+{
+  "name": "tsukimi-town",
+  "version": "0.1.0",
+  "description": "月见坂 · 可由多位店主共同维护的雨夜街区",
+  "scripts": {
+    "new:shop": "node scripts/new-shop.mjs",
+    "dev": "node scripts/dev.mjs",
+    "dev:shop": "node scripts/dev.mjs --shop",
+    "test": "node --test",
+    "build": "npm run build:town",
+    "build:town": "node scripts/build.mjs",
+    "build:local": "node scripts/build.mjs --local"
+  },
+  "type": "module",
+  "dependencies": {
+    "esbuild": "^0.25.10",
+    "three": "^0.180.0"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/three": "0.180.0"
+  }
+}

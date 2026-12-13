@@ -1,0 +1,86 @@
+import {build} from 'esbuild'
+import {readFile,mkdir,writeFile} from 'node:fs/promises'
+import {resolve,join,relative,sep,isAbsolute} from 'node:path'
+import {fileURLToPath,pathToFileURL} from 'node:url'
+import {discoverShops} from './catalog.mjs'
+
+export const root=fileURLToPath(new URL('../',import.meta.url))
+const shops=join(root,'shops')
+const loaders={'.png':'dataurl','.jpg':'dataurl','.jpeg':'dataurl','.webp':'dataurl','.glb':'dataurl'}
+
+// An import boundary for maintainability, not a sandbox. Review submitted JS.
+export function importAllowed(folder,from,specifier){
+  if(specifier==='three' || /^three\/addons\/[\w/-]+\.js$/.test(specifier))return true
+  if(!specifier.startsWith('./')&&!specifier.startsWith('../'))return false
+  const path=relative(folder,resolve(from,specifier))
+  return !!path && !isAbsolute(path) && path!=='..' && !path.startsWith('..'+sep)
+}
+const boundary={
+  name:'shop-boundary',
+  setup(b){
+    b.onResolve({filter:/.*/},args=>{
+      if(!args.importer.startsWith(shops+sep))return
+      const id=relative(shops,args.importer).split(sep)[0]
+      if(!importAllowed(join(shops,id),args.resolveDir,args.path))
+        return {errors:[{text:'shops/'+id+' 只能引用本店文件、three 和 three/addons 模块。'}]}
+    })
+  }
+}
+
+const base={absWorkingDir:root,bundle:true,write:false,logLevel:'silent',loader:loaders,plugins:[boundary]}
+
+// Tests use the same asset loaders as the browser. Keep one Three.js instance
+// so custom meshes and engine raycasters come from the same module.
+export async function compileShop(meta){
+  const three={name:'shared-three',setup(b){
+    b.onResolve({filter:/^three(?:$|\/addons\/)/},args=>({path:import.meta.resolve(args.path),external:true}))
+  }}
+  const result=await build({...base,entryPoints:['shops/'+meta.id+'/index.js'],format:'esm',plugins:[boundary,three],metafile:true})
+  if(!Object.values(result.metafile.outputs)[0].exports.includes('createShop'))throw Error(meta.id+' 缺少命名导出 createShop')
+  return result.outputFiles[0].text
+}
+
+export async function compileTown({shop='tsukimi',localModel=null}={}){
+  const entries=await discoverShops(shops)
+  if(shop!=='tsukimi' && !entries.some(e=>e.id===shop))throw Error('找不到店铺 '+shop)
+  // Check each export without executing a shop on the build machine.
+  await Promise.all(entries.map(compileShop))
+  const registry=entries.map(meta=>
+    '{meta:'+JSON.stringify(meta)+',factory:()=>require("./shops/'+meta.id+'/index.js").createShop}'
+  ).join(',\n')
+  const virtual={
+    name:'town-registry',
+    setup(b){
+      b.onResolve({filter:/^town:shops$/},()=>({path:'shops',namespace:'registry'}))
+      b.onLoad({filter:/.*/,namespace:'registry'},()=>({
+        resolveDir:root,
+        contents:'export const catalog=['+registry+'];export const startAt=new URLSearchParams(location.search).get("shop")||'+JSON.stringify(shop)
+      }))
+    }
+  }
+  const {outputFiles:[js]}=await build({...base,entryPoints:['src/main.js'],plugins:[boundary,virtual],minify:true,format:'iife'})
+  const shell=await readFile(join(root,'src/shell.html'),'utf8')
+  const license=await readFile(join(root,'node_modules/three/LICENSE'),'utf8')
+  let asset=''
+  if(localModel){
+    const glb=await readFile(localModel)
+    if(glb.toString('utf8',0,4)!=='glTF')throw Error('本地版需要转换好的 GLB 模型')
+    asset='<!-- 鸣潮 / 1010浣 · 千咲 1.03 · 仅供本地非商业使用，禁止再配布 --><script type="application/octet-stream" id="night-clerk">'+glb.toString('base64')+'</script>'
+  }
+  const html=shell.replace('<!--THREE_LICENSE-->',()=>'<!-- Three.js\n'+license+' -->')
+    .replace('<!--LOCAL_ASSET-->',()=>asset)
+    .replace('/*TOWN_SCRIPT*/',()=>js.text.replace(/<\/script/gi,'<\\/script'))
+  if(!localModel && html.includes('id="night-clerk"'))throw Error('共享版不得嵌入私有模型')
+  return {html,entries}
+}
+
+if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url){
+  const local=process.argv[2]==='--local'
+  const localModel=local?resolve(root,process.argv[3]??'local/chisa.glb'):null
+  const {html,entries}=await compileTown({localModel})
+  const out=join(root,local?'local':'dist')
+  await mkdir(out,{recursive:true})
+  await writeFile(join(out,'index.html'),html)
+  console.log(local?'仅本地使用 · local/index.html':'共享版 · dist/index.html')
+  console.table(entries.map(({lot,id,name,author})=>({lot,id,name,author})))
+}
