@@ -98,7 +98,7 @@ export function mountShop(info,createShop,announce,state={},checkout){
       if(pending)return
       pending=true
       checkout.buy(meta.id,[{sku,quantity:1}]).then(
-        receipt=>{if(live)onPurchase(receipt)},
+        receipt=>{if(live)return onPurchase(receipt)},
         error=>{if(live)announce(error.message)}
       ).catch(error=>console.error(meta.id,'成交回调失败',error))
         .finally(()=>{pending=false})

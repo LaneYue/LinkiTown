@@ -73,6 +73,37 @@ test('咖啡馆价牌与便利店共用账户，独立扩展能订阅，重复�
   assert.deepEqual(receipts.map(sale => sale.total), [450, 300])
 })
 
+test('异步成交回调失败会记录异常，已购商品和余额仍只结算一次', async t => {
+  const errors = t.mock.method(console, 'error', () => {})
+  let checkout
+  const runtime = createRuntime([
+    tradingModule({shops, balance: 1000}),
+    {id: 'town:street', requires: ['economy'], setup(ctx) { checkout = createCheckout(ctx) }}
+  ])
+  t.after(runtime.dispose)
+  const failure = Error('制作咖啡失败')
+  const feedback = Promise.withResolvers()
+  const shop = mountShop(meta, ctx => {
+    const card = ctx.sign('咖啡', 0, 1.58, -1, .8, .2)
+    ctx.sell(card, 'coffee', async () => {
+      await feedback.promise
+      throw failure
+    })
+  }, () => {}, {}, checkout)
+  t.after(shop.dispose)
+  const camera = new T.PerspectiveCamera()
+  camera.position.y = SIDEWALK + 1.58
+  camera.updateMatrixWorld()
+  const coffee = shop.pick(camera)
+  coffee.use()
+  await setImmediate()
+  coffee.use()
+  feedback.resolve()
+  await setImmediate()
+  assert.deepEqual(await checkout.read(), {balance: 550, items: {'komorebi:coffee': 1}})
+  assert.deepEqual(errors.mock.calls.map(call => call.arguments), [['komorebi', '成交回调失败', failure]])
+})
+
 test('卸载前已经提交的订单可以完成，旧店不再播放反馈', async () => {
   const captions = []
   const shop = mountShop(meta, createShop, text => captions.push(text), {}, {buy: async () => ({total: 450})})
