@@ -1,4 +1,5 @@
 import * as T from 'three'
+import offers from './offers.json' with {type:'json'}
 
 // 静物按形状合批。明暗写进顶点色，同一盏灯在店里和街面的倒影里都一样暖。
 function stillLife(root){
@@ -131,15 +132,19 @@ export function createShop(ctx){
   cone(.58,1.259,-2.91,.146,.168,.146,brass)
   oval(.58,1.365,-2.91,.05,.052,.05,red)
   bake()
-  const coffee=ctx.sign('手淹れ  ¥450',-.58,1.022,-2.548,.78,.22,menu)
-  const dessert=ctx.sign('プリン  ¥320',.58,1.022,-2.548,.78,.22,menu)
   const steam=new T.Mesh(new T.IcosahedronGeometry(.07,1),new T.MeshBasicMaterial({color:lamp,transparent:true,depthWrite:false}))
   ctx.root.add(steam)
   steam.position.set(-.58,1.35,-2.91)
   steam.visible=false
   let age=8
-  ctx.interact(coffee,()=>{age=0;ctx.say('给你一杯刚冲好的咖啡。坐在窗边听会儿雨吧。')})
-  ctx.interact(dessert,()=>ctx.say('今晚的布丁有一点苦，是焦糖的味道。'))
+  function sell(x,sku,serve){
+    const {name,price}=offers.find(offer=>offer.id===sku)
+    const card=ctx.sign(name+'  ¥'+price,x,1.022,-2.548,.78,.22,menu)
+    if(ctx.sell)ctx.sell(card,sku,serve)
+    else ctx.interact(card,serve)
+  }
+  sell(-.58,'coffee',()=>{age=0;ctx.say('给你一杯刚冲好的咖啡。坐在窗边听会儿雨吧。')})
+  sell(.58,'pudding',()=>ctx.say('今晚的布丁有一点苦，是焦糖的味道。'))
   return {update({dt}){
     age+=dt
     steam.visible=age<8

@@ -4,6 +4,7 @@
   "description": "月见坂 · 可由多位店主共同维护的雨夜街区",
   "scripts": {
     "new:shop": "node scripts/new-shop.mjs",
+    "new:pack": "node scripts/new-pack.mjs",
     "dev": "node scripts/dev.mjs",
     "dev:shop": "node scripts/dev.mjs --shop",
     "test": "node --test",

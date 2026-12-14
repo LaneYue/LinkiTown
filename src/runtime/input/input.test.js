@@ -186,3 +186,29 @@ test('a stale request cannot release a new scene on the same canvas',async t=>{
   assert.equal(doc.pointerLockElement,canvas)
   assert.equal(current.mode,'look')
 })
+
+test('旧浏览器 void 请求在卸载后成功，立即交还鼠标并清除监听',t=>{
+  const {root,canvas,doc,press,grant}=fixture(t)
+  canvas.requestPointerLock=()=>undefined
+  press('KeyV')
+  root.dispose()
+  grant()
+  assert.equal(doc.pointerLockElement,null)
+  assert.equal(getEventListeners(doc,'pointerlockchange').length,0)
+  assert.equal(getEventListeners(doc,'pointerlockerror').length,0)
+})
+
+test('旧浏览器迟到事件不能释放同画布新场景持有的锁',t=>{
+  const {root,canvas,doc,press,base,grant}=fixture(t)
+  canvas.requestPointerLock=()=>undefined
+  press('KeyV')
+  root.dispose()
+  const next=scope()
+  t.after(next.dispose)
+  canvas.requestPointerLock=grant
+  const current=createInput(next,canvas,base)
+  press('KeyV')
+  grant()
+  assert.equal(doc.pointerLockElement,canvas)
+  assert.equal(current.mode,'look')
+})

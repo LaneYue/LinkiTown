@@ -25,7 +25,11 @@ export async function scaffoldShop(shopsRoot, id, requestedLot) {
     ['index.js', await readFile(template)],
     ['shop.json', JSON.stringify(meta, null, 2) + '\n']
   ]
-  const directory = join(shopsRoot, id)
+  await createDirectory(join(shopsRoot, id), files)
+  return meta
+}
+
+export async function createDirectory(directory, files) {
   await mkdir(directory)
   const created = []
   try {
@@ -41,7 +45,6 @@ export async function scaffoldShop(shopsRoot, id, requestedLot) {
     await rmdir(directory).catch(() => {})
     throw error
   }
-  return meta
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

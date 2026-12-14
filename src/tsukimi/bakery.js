@@ -209,7 +209,7 @@ function pack(item,category,code){
   model.name=name
   for(const child of model.children)child.geometry.scale(.001,.001,.001)
   const bounds=new T.Box3().setFromObject(model),size=bounds.getSize(new T.Vector3())
-  return {model,name,price,category,size}
+  return {model,name,price,category,size,sku:category+'-'+code}
 }
 
 export function makeBakery(){

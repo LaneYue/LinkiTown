@@ -6,7 +6,8 @@ import {createEye} from './runtime/player/camera.js'
 import {createHomeBlock} from './tsukimi/block.js'
 import {createStreet} from './city/street.js'
 import {createRuntime,createScope} from './core/runtime.js'
-import {catalog,startAt} from 'town:shops'
+import {tradingModule,createCheckout} from './modules/trading.js'
+import {catalog,startAt,packs} from 'town:shops'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 
 const {sin,cos}=Math,V=T.Vector3
@@ -31,12 +32,16 @@ const {audio}=store
 const walker=new T.PerspectiveCamera(66,1,.035,50)
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
 let street,input,session,walk,eye,inside=false,slide=0
-const runtime=createRuntime([{
+const shops=[{id:'tsukimi',offers:store.offers},...catalog.map(({meta,offers})=>({id:meta.id,offers}))]
+const runtime=createRuntime([tradingModule({shops}),{
   id:'town:street',
-  setup(){
-    street=createStreet(scene,home,catalog,startAt)
+  requires:['economy'],
+  setup(ctx){
+    const checkout=createCheckout(ctx)
+    store.connectCheckout(checkout)
+    street=createStreet(scene,home,catalog,startAt,checkout)
     return {
-      update({time,dt,walker,rain}){street.frame(time,dt,walker,rain,walk?.visit)},
+      update({time,dt,rain}){street.frame(time,dt,input.walking?walker:null,rain,walk?.visit)},
       dispose:street.dispose
     }
   }
@@ -80,7 +85,7 @@ const runtime=createRuntime([{
       eye(walk.pose,frame.dt,distance)
     }}
   }
-}])
+},...packs])
 controls.target.x=street.x
 let orbitLot=street.x
 function alignOrbit(){
@@ -135,7 +140,7 @@ function animate(ms){
   const walking=input.walking
   const view=walking?walker:camera
   const rain=.89+.245*sin(t*.071)+.102*cos(t*.21)
-  runtime.update({time:t,dt,walker:walking?walker:null,rain})
+  runtime.update(Object.freeze({time:t,dt,rain}))
   if(!walking){
     controls.update()
     const phase=t%15

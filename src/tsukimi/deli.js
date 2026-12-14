@@ -275,7 +275,7 @@ function pack(item,category,index,code){
   model.add(new T.Mesh(mergeGeometries(food).scale(.001,.001,.001),material),
     new T.Mesh(mergeGeometries(plastic).scale(.001,.001,.001),clear))
   const size=new T.Box3().setFromObject(model).getSize(new T.Vector3())
-  return {name,price,category,model,size}
+  return {name,price,category,model,size,sku:category+'-'+code}
 }
 
 export function makeDeli(){
