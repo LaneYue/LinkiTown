@@ -56,3 +56,27 @@
 | 7 | 可发现的独立扩展、模板、开发指南与集成检查 | 仅新增扩展目录就能运行示例，移除扩展后城镇可正常加载 |
 
 每阶段提交独立的本地 commit。远端按依赖顺序为功能开 Issue，PR 写明影响、体验路线和检查结果，并以 `Closes #编号` 关联对应 Issue。前一个 PR 合入后再提交下一阶段，按最新主线复核改动。每阶段运行 `npm test` 和 `npm run build:town`，有输入或渲染变动时再走一遍实际场景。
+
+## 并行开发约定
+
+阶段 1、2 定义核心接口。阶段 3、4 可以各自独立认领，先用小型测试场景验证。阶段 5、6、7 可在内存中验证交易和扩展。实际存档和玩家控制分别在阶段 3、4 合入后联调。
+
+在对应 Issue 下认领并记录联调进展。各自从最新主线创建分支，合并前同步已通过审阅的公共接口。
+
+- [阶段 1 · 运行时与模块生命周期 #2](https://github.com/LaneYue/LinkiTown/issues/2)
+- [阶段 3 · 场景资源与版本化存档 #3](https://github.com/LaneYue/LinkiTown/issues/3)
+- [阶段 4 · 物理、移动与输入 #4](https://github.com/LaneYue/LinkiTown/issues/4)
+
+| 负责范围 | 主要文件 | 交接点 |
+| --- | --- | --- |
+| 核心、交易、两店接入和扩展 | `src/core/`、`src/modules/`、`src/sdk/`、`scripts/`、店铺交易入口 | 维护模块契约、装配顺序和主循环入口，提供内存交易用例 |
+| 阶段 3 · 资源、场景、存档 | `src/runtime/assets/`、`src/runtime/world/`、`src/runtime/storage/` 及对应测试 | 提供加载与释放、场景销毁、按档案隔离的事务接口 |
+| 阶段 4 · 物理、玩家、输入 | `src/runtime/physics/`、`src/runtime/player/`、`src/runtime/input/` 及对应测试 | 适配现有 `block` 和 `canWalk`，提供位姿、动作上下文和固定步长模拟 |
+
+共享文件 `src/main.js`、`src/city/street.js`、`src/city/shop.js` 的接线改动单独放在各自 PR 的最后一个提交，方便跟进主线。新增依赖和锁文件由实际使用依赖的一方维护。
+
+### 双方可先依赖的接口
+
+- 运行时接收 `{id, requires?, setup(ctx)}`。在同步的 `setup` 里通过 `ctx.onDispose(fn)` 注册清理，返回可选的 `{update(frame), dispose()}`。城镇每帧提供秒数 `time` 与 `dt`。异步初始化由入口在启动前完成或在模块内跟踪取消。页面从前进后退缓存恢复时沿用原运行时。
+- 阶段 3 提供绑定到当前档案的 `storage.transact(key, version, change)`，返回 Promise。首次调用向同步的 `change` 传入 `undefined`，已有记录传入隔离副本。回调返回 `{data, result}`，持久化成功后返回 `result`。同一键串行执行，失败保留原数据。阶段 5 的键为 `town:economy`，版本为 1。用两个并发订单竞争最后一件商品验证。
+- 阶段 4 以米和秒为单位，Y 向上、+Z 朝街。角色输入来自按键或触控动作，移动结果写回世界位姿。店铺坐标由场景转换。固定步长由现有帧驱动。用便利店门、咖啡馆吧台、台阶和可移动箱子验证，退出控制模式或销毁场景后清理输入和物理对象。
