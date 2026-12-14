@@ -46,9 +46,9 @@ async function compileEntry(path,requiredExport){
 export const compileShop=meta=>compileEntry('shops/'+meta.id+'/index.js','createShop')
 export const compilePack=meta=>compileEntry('packs/'+meta.id+'/index.js','setup')
 
-export async function compileTown({shop='tsukimi',localModel=null}={}){
+export async function compileTown({shop=null,localModel=null}={}){
   const [entries,extensions]=await Promise.all([discoverShops(shops),discoverPacks(packs)])
-  if(shop!=='tsukimi' && !entries.some(e=>e.id===shop))throw Error('找不到店铺 '+shop)
+  if(shop!==null && shop!=='tsukimi' && !entries.some(e=>e.id===shop))throw Error('找不到店铺 '+shop)
   // Check each export without executing a shop on the build machine.
   await Promise.all([...entries.map(compileShop),...extensions.map(compilePack)])
   const menus=await Promise.all(entries.map(meta=>readOffers(join(shops,meta.id))))

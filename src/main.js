@@ -3,6 +3,7 @@ import {film} from './city/night.js'
 import {createPointerLock} from './city/pointer-lock.mjs'
 import {createHomeBlock} from './tsukimi/block.js'
 import {createStreet} from './city/street.js'
+import {createTownOverview,entryShop,overviewDirection,overviewFrame} from './city/overview.js'
 import {createRuntime} from './core/runtime.js'
 import {tradingModule,createCheckout} from './modules/trading.js'
 import {RADIUS,SIDE} from './city/shop.js'
@@ -13,7 +14,7 @@ const {sin,cos,PI:pi}=Math,V=T.Vector3,up=new V(0,1,0)
 const renderer=new T.WebGLRenderer({alpha:true,antialias:true})
 const renderFilm=film(renderer)
 const canvas=renderer.domElement
-canvas.setAttribute('aria-label','月见坂雨夜商店街。左右方括号切换店铺。左键旋转，右键平移，滚轮缩放。按 V 或双击切换第一人称，WASD 移动，移动鼠标环顾，轻按 Alt 释放鼠标选货，再按 Alt 恢复环顾。单击或按 E 互动。便利店内 Q 放回，B 看购物篮，H 加热便当结账。C 字幕，M 静音，Esc 返回模型。')
+canvas.setAttribute('aria-label','月见坂雨夜商店街。默认展示全镇，可用街区导航选择店铺。左右方括号切换店铺。左键旋转，右键平移，滚轮缩放。按 V 或双击切换第一人称，WASD 移动，移动鼠标环顾，轻按 Alt 释放鼠标选货，再按 Alt 恢复环顾。单击或按 E 互动。便利店内 Q 放回，B 看购物篮，H 加热便当结账。C 字幕，M 静音，Esc 返回上一个观赏视角。')
 document.body.append(canvas)
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(23,1,.05,150)
 const controls=new OrbitControls(camera,canvas)
@@ -25,6 +26,15 @@ controls.dampingFactor=.12
 controls.zoomToCursor=true
 controls.rotateSpeed=.65
 controls.screenSpacePanning=true
+const initialShop=entryShop(catalog,startAt)
+let overview=initialShop===null
+const preview=createTownOverview(catalog)
+const overviewCamera=new T.PerspectiveCamera(32,1,.05,150)
+const overviewControls=new OrbitControls(overviewCamera,canvas)
+overviewControls.enableDamping=true
+overviewControls.enablePan=false
+overviewControls.rotateSpeed=.55
+overviewControls.maxPolarAngle=Math.PI*.46
 const home=createHomeBlock(scene)
 const {obstacles,radius,store,clock,reflection,mirror,city,moveRain,doors,signs,rand}=home
 let street
@@ -35,7 +45,7 @@ const runtime=createRuntime([tradingModule({shops}),{
   setup(ctx){
     const checkout=createCheckout(ctx)
     store.connectCheckout(checkout)
-    street=createStreet(scene,home,catalog,startAt,checkout)
+    street=createStreet(scene,home,catalog,initialShop,checkout)
     return {
       update({time,dt,rain}){street.frame(time,dt,walking?walker:null,rain)},
       dispose:street.dispose
@@ -88,6 +98,52 @@ function updateAim(){
   if(!aim.hidden)aim.classList.toggle('active',target!=='shelf')
 }
 const {audio}=store
+const navigation=document.createElement('nav')
+navigation.className='town-navigation'
+navigation.setAttribute('aria-label','街区导航')
+const navigationButtons=[]
+function navButton(label,show){
+  const button=document.createElement('button')
+  button.type='button'
+  button.textContent=label
+  button.dataset.townView=show===null?'overview':show.id
+  button.addEventListener('click',()=>{
+    if(walking)return
+    if(show===null){
+      overview=true
+      street.suspend()
+    }else {
+      overview=false
+      street.select(show.lot)
+      alignOrbit()
+    }
+    syncView()
+  })
+  navigation.append(button)
+  navigationButtons.push(button)
+}
+navButton('全镇总览',null)
+for(const shop of preview.shops)navButton(shop.name,shop)
+const walkButton=document.createElement('button')
+walkButton.type='button'
+walkButton.textContent='开始步行'
+walkButton.addEventListener('click',e=>{
+  audio.unlock()
+  toggleView(e.detail===0 || e.pointerType==='mouse')
+})
+navigation.append(walkButton)
+document.body.append(navigation)
+function syncView(){
+  controls.enabled=!walking && !overview
+  overviewControls.enabled=!walking && overview
+  walkButton.textContent=walking?'退出步行':'开始步行'
+  const id=overview?'overview':preview.shops.find(shop=>shop.lot===street.lot)?.id
+  for(const button of navigationButtons){
+    button.hidden=walking
+    button.setAttribute('aria-pressed',String(button.dataset.townView===id))
+  }
+}
+syncView()
 function stopMoving(){
   keys.clear()
   drag=stick=null
@@ -100,11 +156,16 @@ function toggleView(useMouse=true){
   walking=!walking
   inside=false
   store.reset()
-  controls.enabled=!walking
   if(walking){
+    if(overview)street.select(0)
     walker.position.set(street.lot?street.x:-.725,1.58,7.55)
     walker.rotation.set(.025,0,0)
-  }else alignOrbit()
+    // Refresh the walk camera before the first click or physics frame.
+    walker.updateMatrixWorld()
+  }else if(overview)street.suspend()
+  else alignOrbit()
+  lastReflection=-100
+  syncView()
   mouse.set(walking && useMouse?'look':'off')
 }
 function pauseLook(){
@@ -126,8 +187,10 @@ addEventListener('keydown',e=>{
   audio.unlock()
   if(!e.repeat){
     if(!walking && (e.code==='BracketLeft'||e.code==='BracketRight')){
+      overview=false
       street.cycle(e.code==='BracketRight'?1:-1)
       alignOrbit()
+      syncView()
       return
     }
     if(e.code==='KeyM')store.mute()
@@ -285,7 +348,7 @@ function walk(dt){
 const initial=new V(.49,.432,1).normalize()
 let fit=0
 function resize(){
-  const w=innerWidth,h=innerHeight
+  const w=Math.max(1,innerWidth),h=Math.max(1,innerHeight)
   renderer.setPixelRatio(Math.min(2,devicePixelRatio,2070/Math.max(w,h)))
   renderer.setSize(w,h)
   const s=Math.min(1,1344/w,1000/h)
@@ -301,6 +364,15 @@ function resize(){
   fit=distance
   controls.maxDistance=distance*1.8
   controls.update()
+  overviewCamera.aspect=w/h
+  const frame=overviewFrame(preview.bounds,overviewCamera.fov,overviewCamera.aspect)
+  overviewControls.target.copy(frame.target)
+  overviewCamera.position.copy(frame.target).addScaledVector(overviewDirection,frame.distance)
+  overviewCamera.far=Math.max(150,frame.distance*2.5)
+  overviewCamera.updateProjectionMatrix()
+  overviewControls.minDistance=frame.distance*.45
+  overviewControls.maxDistance=frame.distance*1.8
+  overviewControls.update()
 }
 addEventListener('resize',resize)
 resize()
@@ -311,6 +383,11 @@ function animate(ms){
   const t=clock.value=ms*.001
   const dt=Math.min(.05,t-previous)
   previous=t
+  if(overview && !walking){
+    overviewControls.update()
+    renderer.render(preview.scene,overviewCamera)
+    return
+  }
   const view=walking?walker:camera
   if(walking)walk(dt)
   else{
@@ -358,5 +435,8 @@ renderer.setAnimationLoop(animate)
 addEventListener('pagehide',event=>{
   if(event.persisted)return
   renderer.setAnimationLoop(null)
+  overviewControls.dispose()
+  preview.dispose()
+  navigation.remove()
   runtime.dispose()
 })

@@ -7,7 +7,7 @@ export const lotAt=x=>Math.max(0,Math.floor((x+SIDE/2)/SIDE))
 // One row of addresses. The ground is hidden for the mirror pass, the buildings stay.
 export function createStreet(scene,home,catalog,startAt,checkout){
   const tenants=new Map(catalog.map(shop=>[shop.meta.lot,shop]))
-  const addresses=[0,...tenants.keys()]
+  const addresses=[0,...[...tenants.keys()].sort((a,b)=>a-b)]
   const last=addresses.at(-1)
   const loaded=new Map(),states=new Map()
   let active=catalog.find(s=>s.meta.id===startAt)?.meta.lot??0
@@ -104,6 +104,16 @@ export function createStreet(scene,home,catalog,startAt,checkout){
     home.ground.visible=!mirroring && home.town.visible
     for(const tile of loaded.values())tile.ground.visible=!mirroring && tile.objects.visible
   }
-  focus(active,false)
-  return {frame,pick,action,canWalk,cycle,mirrorPass,dispose,get lot(){return active},get x(){return active*SIDE}}
+  function select(lot){
+    if(lot!==0 && !tenants.has(lot))return
+    focus(lot,false)
+  }
+  function suspend(){
+    homeBlock.ground.visible=homeBlock.objects.visible=false
+    for(const [n,tile] of loaded)unload(n,tile)
+    lastActive=-1
+  }
+  if(startAt===null)suspend()
+  else focus(active,false)
+  return {frame,pick,action,canWalk,cycle,select,suspend,mirrorPass,dispose,get lot(){return active},get x(){return active*SIDE}}
 }
