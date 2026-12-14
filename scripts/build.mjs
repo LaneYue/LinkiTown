@@ -70,15 +70,16 @@ export async function compileTown({shop='tsukimi',localModel=null}={}){
       }))
     }
   }
-  const {outputFiles:[js]}=await build({...base,entryPoints:['src/main.js'],plugins:[boundary,virtual],minify:true,format:'iife'})
+  const {outputFiles:[js]}=await build({...base,entryPoints:['src/start.js'],plugins:[boundary,virtual],minify:true,format:'iife'})
   const shell=await readFile(join(root,'src/shell.html'),'utf8')
   const license=await readFile(join(root,'node_modules/three/LICENSE'),'utf8')
+  const rapier=await readFile(join(root,'node_modules/@dimforge/rapier3d-compat/LICENSE'),'utf8')
   let asset=''
   if(localModel){
     const glb=await readClerkModel(localModel)
     asset='<!-- 鸣潮 / 1010浣 · 千咲 1.03 · 仅供本地非商业使用，禁止再配布 --><script type="application/octet-stream" id="night-clerk">'+glb.toString('base64')+'</script>'
   }
-  const html=shell.replace('<!--THREE_LICENSE-->',()=>'<!-- Three.js\n'+license+' -->')
+  const html=shell.replace('<!--THREE_LICENSE-->',()=>'<!-- Three.js\n'+license+'\nRapier 3D\n'+rapier+' -->')
     .replace('<!--LOCAL_ASSET-->',()=>asset)
     .replace('/*TOWN_SCRIPT*/',()=>js.text.replace(/<\/script/gi,'<\\/script'))
   if(!localModel && html.includes('id="night-clerk"'))throw Error('共享版不得嵌入私有模型')

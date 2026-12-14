@@ -1,0 +1,96 @@
+import {createScope} from '../../core/runtime.js'
+import {R,createPhysics} from '../physics/index.js'
+import {RADIUS,SIDE,SIDEWALK} from '../../city/shop.js'
+import {createPlayer} from './controller.js'
+
+const insideHome=p=>p.x>-6.55 && p.x<2.85 && p.z> -6.2 && p.z<.62
+const doorX=-.725,doorZ=.62
+
+// This predicate also covers the street boundary and v1 shop floor plans.
+// The Rapier capsule can slide, but it cannot cut a corner that v1 forbids.
+export function canPass(street,obstacles,x,z,opening){
+  if(!street.canWalk(x,z))return false
+  if(x>=SIDE/2+RADIUS)return true
+  const offset=Math.abs(x-doorX)
+  if(Math.abs(z-doorZ)<.04+RADIUS && offset<1.1+RADIUS && offset+RADIUS>opening)return false
+  return !obstacles.some(({min,max})=>x>min.x && x<max.x && z>min.z && z<max.z)
+}
+
+// A walking session owns its simulation. Only neighbours supply colliders.
+// V1 rectangles already include a player margin, removed once for Rapier.
+export function createWalk(ctx,street,home){
+  const physics=createPhysics(ctx)
+  const tiles=new Map()
+  let opening=0
+  const player=createPlayer(ctx,physics,{
+    spawn:{x:street.lot?street.x:doorX,y:.005,z:7.55,pitch:.025},
+    canWalk:(x,z)=>canPass(street,home.obstacles,x,z,opening)
+  })
+  function load(lot,walls,shop){
+    const scope=createScope('physics:'+lot)
+    const center=lot*SIDE
+    const tile={scope,walls,shop,seen:true}
+    function box(x,y,z,hx,hy,hz,type='fixed'){
+      const part=physics.body({position:{x:center+x,y,z},shape:new R.Cuboid(hx,hy,hz),type})
+      scope.onDispose(part.dispose)
+      return part.body
+    }
+    // A continuous road, a 15 cm curb, and a second step at the original door.
+    box(0,-.245,0,8,.25,8)
+    box(lot===0?-1.65:0,SIDEWALK/2,-2.18,lot===0?6.35:8,SIDEWALK/2,5.82)
+    if(lot===0){
+      box(-1.85,.217,-2.79,4.7,.057,3.41)
+      tile.doors=[-1,1].map(s=>box(doorX+s*.546,1.47,doorZ,.542,1.18,.04,'kinematic'))
+      // Home decorations are baked meshes. Use their actual collision bounds,
+      // not the tessellated visual geometry, and skip nested footprints.
+      const obstacles=[...home.obstacles].sort((a,b)=>area(b)-area(a))
+      const kept=[]
+      for(const b of obstacles){
+        const {min,max}=b
+        if(kept.some(a=>a.min.x<=min.x && a.min.z<=min.z && a.max.x>=max.x && a.max.z>=max.z))continue
+        kept.push(b)
+        box((min.x+max.x)/2,1,(min.z+max.z)/2,
+          Math.max(.001,(max.x-min.x)/2-RADIUS),1,Math.max(.001,(max.z-min.z)/2-RADIUS))
+      }
+    }else{
+      for(const {x,z,w,d} of walls)box(x,1,z,w-RADIUS,1,d-RADIUS)
+      for(const [x,z,X,Z] of shop?.blocks??[])box((x+X)/2,1,(z+Z)/2,(X-x)/2,1,(Z-z)/2)
+    }
+    tiles.set(lot,tile)
+  }
+  function area({min,max}){return (max.x-min.x)*(max.z-min.z)}
+  function visit(lot,walls,shop){
+    const tile=tiles.get(lot)
+    if(tile && tile.walls===walls && tile.shop===shop)tile.seen=true
+    else{
+      tile?.scope.dispose()
+      load(lot,walls,shop)
+    }
+  }
+  function update(frame,motion){
+    if(street.lot<=1)visit(0)
+    for(const [lot,tile] of tiles){
+      if(tile.seen)tile.seen=false
+      else{
+        tile.scope.dispose()
+        tiles.delete(lot)
+      }
+    }
+    let distance=0
+    physics.update(frame,dt=>{
+      const p=player.pose
+      const near=Math.abs(p.x-doorX)<1.55 && Math.abs(p.z-doorZ)<1.7
+      opening=Math.max(0,Math.min(.92,opening+dt*(near?2.3:-1.35)))
+      tiles.get(0)?.doors.forEach((door,i)=>{
+        door.setNextKinematicTranslation({x:doorX+(i?1:-1)*(.546+opening),y:1.47,z:doorZ})
+      })
+      distance+=player.step(dt,motion,insideHome(p)?1.83:2.4)
+    })
+    return {distance,opening,inside:insideHome(player.pose)}
+  }
+  ctx.onDispose(()=>{
+    for(const tile of tiles.values())tile.scope.dispose()
+    tiles.clear()
+  })
+  return {visit,update,look:player.look,pose:player.pose}
+}
