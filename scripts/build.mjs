@@ -4,6 +4,7 @@ import {resolve,join,relative,sep,isAbsolute} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {discoverShops,readOffers} from './catalog.mjs'
 import {discoverPacks} from './packs.mjs'
+import {readClerkModel} from './clerk-model.mjs'
 
 export const root=fileURLToPath(new URL('../',import.meta.url))
 const shops=join(root,'shops')
@@ -74,8 +75,7 @@ export async function compileTown({shop='tsukimi',localModel=null}={}){
   const license=await readFile(join(root,'node_modules/three/LICENSE'),'utf8')
   let asset=''
   if(localModel){
-    const glb=await readFile(localModel)
-    if(glb.toString('utf8',0,4)!=='glTF')throw Error('本地版需要转换好的 GLB 模型')
+    const glb=await readClerkModel(localModel)
     asset='<!-- 鸣潮 / 1010浣 · 千咲 1.03 · 仅供本地非商业使用，禁止再配布 --><script type="application/octet-stream" id="night-clerk">'+glb.toString('base64')+'</script>'
   }
   const html=shell.replace('<!--THREE_LICENSE-->',()=>'<!-- Three.js\n'+license+' -->')

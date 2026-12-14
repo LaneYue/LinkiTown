@@ -19,7 +19,7 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
   const menu=makeHotFood()
   const offers=Object.values({...goods,...menu}).flat().map(({sku,name,price})=>({id:sku,name,price}))
   let trade
-  const audio=makeSound(),clerk=makeNightClerk()
+  const audio=makeSound(),clerk=makeNightClerk(updateBadge)
 
   town.add(clerk.root)
   const tag=new Map()
@@ -146,7 +146,7 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
   const slip=texture(360,640,()=>{})
   const {till,update:updateRegister}=makeRegister({town,texture,shade,glow,rect,text,logo,slip})
   // A physical nameplate sits on the customer side of the scanner.
-  const badge=texture(560,150,c=>{
+  function drawBadge(c){
     rect(c,'#dba45f',0,0,560,150)
     rect(c,'#13394b',5,5,550,140)
     rect(c,'#1da698',9,121,542,18)
@@ -154,7 +154,13 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
     text(c,clerk.name,260,69,77,milk)
     text(c,'夜 勤',458,62,38,'#ffdd97')
     rect(c,'#ffdd97',376,28,2,73)
-  })
+  }
+  const badge=texture(560,150,drawBadge)
+  function updateBadge(name){
+    clerk.name=name
+    drawBadge(badge.image.getContext('2d'))
+    badge.needsUpdate=true
+  }
   box(1.221,1.315,-1.261,.197,.01,.058,walnut,true)
   panel(badge,1.221,1.344,-1.248,.19,.051,0,1,-.32)
   const handShadows=[-1,1].map(side=>shade(1.19+side*.145,1.312,-1.853,.271,.17,.5))

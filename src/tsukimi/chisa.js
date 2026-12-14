@@ -46,11 +46,16 @@ function rig(root,actor){
   actor.traverse(o=>{
     if(o.isBone)bones.set(o.name,o)
     if(o.isSkinnedMesh){
+      if(!o.material.map)throw Error('千咲贴图未能解码，请检查浏览器的 WebP 支持。')
       o.frustumCulled=false
       storeLight(o.material)
       if(o.morphTargetDictionary)faces.push(o)
     }
   })
+  // Fail here, while the loader can still switch to the original clerk.
+  for(const key of ['頭','首','上半身2','上半身','両目']){
+    if(!bones.has(key))throw Error('千咲模型缺少骨骼 '+key)
+  }
   for(const [name,b] of bones){
     const source=b.userData.inherit
     if(source && bones.has(source[0]))followers.push([b,bones.get(source[0]),source[1]])
@@ -63,7 +68,10 @@ function rig(root,actor){
   let yaw=0,pitch=0,lag=0,open=0,expression=0,scanning=0
   let blinkAt=2.7,start=-100,last=''
   function morph(name,weight){
-    for(const face of faces)face.morphTargetInfluences[face.morphTargetDictionary[name]]=weight
+    for(const face of faces){
+      const index=face.morphTargetDictionary[name]
+      if(index!==undefined)face.morphTargetInfluences[index]=weight
+    }
   }
   return (t,dt,viewer,talking,scan,energy,line,item)=>{
     if(talking && line!==last){start=t;last=line}
@@ -107,7 +115,7 @@ function rig(root,actor){
   }
 }
 
-export function makeNightClerk(){
+export function makeNightClerk(onFallback){
   const data=document.getElementById('night-clerk')
   if(!data){
     const clerk=makeClerk()
@@ -121,8 +129,8 @@ export function makeNightClerk(){
   root.scale.setScalar(.086)
   let step=()=>{},active=false
   async function load(){
-    const src=atob(data.textContent)
     data.remove()
+    const src=atob(data.textContent)
     const bytes=new Uint8Array(src.length)
     for(let i=0;i<src.length;i++)bytes[i]=src.charCodeAt(i)
     const scene=await owner.loadModel('tsukimi:clerk',async()=>{
@@ -143,6 +151,7 @@ export function makeNightClerk(){
     backup.root.position.set(1.19,.275,-2.35)
     root.add(backup.root)
     step=backup.update
+    onFallback?.('あかり')
   })
   return {root,name:'千 咲',dispose:owner.dispose,get isChisa(){return active},update(...args){step(...args)}}
 }
