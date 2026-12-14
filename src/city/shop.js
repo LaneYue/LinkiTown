@@ -48,7 +48,7 @@ export function disposeTree(root){
 
 // A shop always builds in metres around its own origin. Only the street
 // knows its world offset. No camera, renderer or mutable city state is passed in.
-export function mountShop(info,createShop,announce,state={},{assets,storage=createStorage()}={}){
+export function mountShop(info,createShop,announce,state={},checkout,{assets,storage=createStorage()}={}){
   const meta=Object.freeze({...info,indoor:Object.freeze([...info.indoor])})
   const scene=createScene(meta.id,null,assets)
   const {root,signal,onDispose,loadModel}=scene
@@ -93,6 +93,19 @@ export function mountShop(info,createShop,announce,state={},{assets,storage=crea
     check(building && mesh?.isMesh && !mesh.isInstancedMesh && typeof callback==='function','请注册单独的 Mesh 和交互回调')
     check(positive(range) && range<=4 && !targets.has(mesh),'交互点重复或超出 4 米')
     targets.set(mesh,{obj:{children:[mesh]},range,use:()=>{if(live)callback()}})
+  }
+  function sell(mesh,sku,onPurchase,range){
+    check(typeof sku==='string' && typeof onPurchase==='function','请提供商品编号和成交回调')
+    let pending=false
+    interact(mesh,()=>{
+      if(pending)return
+      pending=true
+      checkout.buy(meta.id,[{sku,quantity:1}]).then(
+        receipt=>{if(live)return onPurchase(receipt)},
+        error=>{if(live)announce(error.message)}
+      ).catch(error=>console.error(meta.id,'成交回调失败',error))
+        .finally(()=>{pending=false})
+    },range)
   }
   function accessible(x,z){
     return !walls.some(rect=>contains(rect,x,z,RADIUS))
@@ -147,7 +160,7 @@ export function mountShop(info,createShop,announce,state={},{assets,storage=crea
     check(typeof createShop==='function','缺少 createShop(ctx) 导出')
     const say=s=>{if(live && !building)announce(String(s).slice(0,100))}
     hooks=createShop(Object.freeze({meta,root,box,block,sign,interact,say,state,
-      signal,onDispose,loadModel,storage:shopStorage(storage,meta.id)
+      sell:checkout?sell:undefined,signal,onDispose,loadModel,storage:shopStorage(storage,meta.id)
     }))??{}
     building=false
     check(typeof hooks==='object' && !hooks.then && ['update','dispose'].every(k=>hooks[k]===undefined || typeof hooks[k]==='function'),'createShop 必须同步返回生命周期对象或不返回')

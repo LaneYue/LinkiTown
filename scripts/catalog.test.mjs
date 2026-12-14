@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {mkdir, mkdtemp, realpath, rm, symlink, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {basename, dirname, join} from 'node:path'
-import {assertShopId, discoverShops} from './catalog.mjs'
+import {assertShopId, discoverShops, readOffers} from './catalog.mjs'
 
 async function fixture(t) {
   const temp = await realpath(tmpdir())
@@ -36,6 +36,17 @@ test('按铺位排序，只读清单，忽略根目录隐藏项与普通文件',
   await mkdir(join(a.path, 'assets'))
   await writeFile(join(a.path, 'assets', 'sign.webp'), 'test')
   assert.deepEqual(await discoverShops(root), [b.meta, a.meta])
+})
+
+test('旧店可无价目表，重复编号、非整数价格和负库存无法构建', async t => {
+  const {add} = await fixture(t)
+  const {path} = await add()
+  assert.deepEqual(await readOffers(path), [])
+  const good = {id: 'cake', name: '蛋糕', price: 320, stock: 1}
+  for (const items of [[good, good], [{...good, price: .5}], [{...good, stock: -1}]]) {
+    await writeFile(join(path, 'offers.json'), JSON.stringify(items))
+    await assert.rejects(readOffers(path), /offers.json/)
+  }
 })
 
 test('拒绝非绝对路径、危险目录名和保留名称', async () => {

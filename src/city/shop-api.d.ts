@@ -1,4 +1,5 @@
 import type { ColorRepresentation, Group, Mesh, Object3D, Vector3 } from 'three'
+import type { PurchaseReceipt } from '../sdk/module-api'
 
 /** 以米为单位。Y 向上，正 Z 面向街道。 */
 export interface ShopMeta {
@@ -17,6 +18,7 @@ export interface ShopContext {
   readonly state: Record<string, unknown>
   readonly storage: {
     readonly profile: string
+    registerMigration<From,To>(key:string, from:number, migrate:(previous:From)=>To): void
     read<Data>(key:string, version:number): Promise<Data | undefined>
     transact<Data,Result>(key:string, version:number, change:(previous:Data|undefined)=>{data:Data,result:Result}): Promise<Result>
   }
@@ -29,6 +31,8 @@ export interface ShopContext {
        options?:{bg?:string,fg?:string,yaw?:number}): Mesh
   block(x:number,z:number,w:number,d:number): void
   interact(mesh:Mesh,callback:()=>void,range?:number): void
+  /** 绑定本店 offers.json 中的一项。独立预览可只提供 interact。 */
+  sell?(mesh:Mesh,sku:string,onPurchase:(receipt:PurchaseReceipt)=>void,range?:number): void
   say(text:string): void
 }
 

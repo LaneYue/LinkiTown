@@ -52,3 +52,7 @@ const garden = await storage.read('garden:plants', 3)
 默认使用浏览器 `localStorage`。支持 Web Locks 的浏览器会协调同源标签页。其他环境只保证同一页面内、共享后端对象的操作串行。无法取得浏览器存储时使用会话内存，刷新将丢失这些临时数据。已选用持久化后端后，写入失败会拒绝本次操作。
 
 测试可把同一个 `createMemoryBackend()` 传给多个 `createStorage({profile, backend})` 模拟重新打开档案。自定义后端提供 `getItem(name)` 和 `setItem(name, value)`，可返回 Promise。读取空记录返回 `null`，写入须以整个字符串为单位原子替换，失败时保留旧值。
+
+## 店铺升级示例
+
+每次创建店铺时，在首次读写前调用 `ctx.storage.registerMigration('stamp', 1, old => ({count: old.points}))`，再调用 `ctx.storage.read('stamp', 2)`。该同步函数只负责本店 stamp 键从 v1 到 v2 的升级。若要支持 v3，还要登记来源版本 2 的函数。迁移函数只在本次挂载期间有效，成功升级的数据会保留到下次开店。

@@ -97,3 +97,21 @@ test('场景切换失败回滚，局部坐标考虑完整父级变换，清理�
   assert.deepEqual(log, ['failed', 'cafe'])
   assert.throws(() => world.load('cafe'), /已卸载/)
 })
+
+test('异步场景初始化被同步拒绝，移除根节点且消费迟到的拒绝',async t=>{
+  const root=new Scene(),world=createWorld(root),errors=[]
+  const collect=error=>errors.push(error)
+  process.on('unhandledRejection',collect)
+  t.after(()=>{process.off('unhandledRejection',collect);world.dispose()})
+  let signal
+  assert.throws(()=>world.load('bad',async scene=>{
+    signal=scene.signal
+    await Promise.resolve()
+    throw Error('异步失败')
+  }),/同步场景初始化/)
+  assert.ok(signal.aborted)
+  assert.equal(world.size,0)
+  assert.equal(root.children.length,0)
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(errors,[])
+})

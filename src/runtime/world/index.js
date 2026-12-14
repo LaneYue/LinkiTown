@@ -88,7 +88,11 @@ export function createWorld(parent, {assets} = {}) {
     scenes.set(id, scene)
     scene.onDispose(() => scenes.delete(id))
     try {
-      if (setup?.(scene)?.then) throw Error('请使用同步场景初始化 ' + id)
+      const result = setup?.(scene)
+      if (typeof result?.then === 'function') {
+        Promise.resolve(result).catch(() => {})
+        throw Error('请使用同步场景初始化 ' + id)
+      }
       return scene
     } catch (error) {
       scene.dispose()

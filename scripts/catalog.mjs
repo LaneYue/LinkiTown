@@ -45,8 +45,8 @@ function parseManifest(text, id) {
 }
 
 // Validate the whole submission, including unused and hidden assets. Never run contributor code here.
-async function inspectShop(root) {
-  const required = new Set(['index.js', 'shop.json'])
+export async function inspectContent(root, manifest) {
+  const required = new Set(['index.js', manifest])
   let bytes = 0
   async function visit(directory) {
     for (const name of await readdir(directory)) {
@@ -56,7 +56,7 @@ async function inspectShop(root) {
       if (entry.isSymbolicLink()) throw new Error('不允许符号链接或目录联接 ' + label)
       const resolved = relative(root, await realpath(path))
       if (isAbsolute(resolved) || resolved === '..' || resolved.startsWith('..' + sep))
-        throw new Error('文件超出本店目录 ' + label)
+        throw new Error('文件超出内容目录 ' + label)
       if (entry.isDirectory()) {
         await visit(path)
         continue
@@ -64,12 +64,35 @@ async function inspectShop(root) {
       if (!entry.isFile() || !extensions.has(extname(name).toLowerCase()))
         throw new Error('不支持的文件类型 ' + label)
       bytes += entry.size
-      if (bytes > limit) throw new Error('单店全部文件合计不能超过 4 MiB。')
+      if (bytes > limit) throw new Error('单个内容目录全部文件合计不能超过 4 MiB。')
       if (directory === root) required.delete(name)
     }
   }
   await visit(root)
-  if (required.size) throw new Error('店铺根目录缺少 ' + [...required].join('、'))
+  if (required.size) throw new Error('根目录缺少 ' + [...required].join('、'))
+}
+
+export async function readOffers(folder) {
+  let text
+  try {
+    text = await readFile(join(folder, 'offers.json'), 'utf8')
+  } catch (error) {
+    if (error.code === 'ENOENT') return []
+    throw error
+  }
+  const offers = JSON.parse(text.replace(/^\uFEFF/, ''))
+  if (!Array.isArray(offers)) throw Error(folder + '/offers.json 须为商品数组')
+  const ids = new Set()
+  for (const offer of offers) {
+    if (!offer || typeof offer.id !== 'string' || !/^[a-z][a-z0-9-]*$/.test(offer.id) ||
+        ids.has(offer.id) || typeof offer.name !== 'string' || !offer.name.trim() ||
+        !Number.isSafeInteger(offer.price) || offer.price < 1 ||
+        (offer.stock !== undefined && (!Number.isSafeInteger(offer.stock) || offer.stock < 0))) {
+      throw Error(folder + '/offers.json 请检查商品编号、名称、整数价格和库存')
+    }
+    ids.add(offer.id)
+  }
+  return offers
 }
 
 export async function discoverShops(shopsRoot) {
@@ -88,7 +111,7 @@ export async function discoverShops(shopsRoot) {
       if (entry.isSymbolicLink()) throw new Error('店铺目录不能是符号链接。')
       if (!entry.isDirectory()) continue
       assertShopId(id)
-      await inspectShop(path)
+      await inspectContent(path, 'shop.json')
       const shop = parseManifest(await readFile(join(path, 'shop.json'), 'utf8'), id)
       const previous = byLot.get(shop.lot)
       if (previous) throw new Error(shop.lot + ' 号地块已被 ' + previous.id + ' 使用，请更换 lot。')

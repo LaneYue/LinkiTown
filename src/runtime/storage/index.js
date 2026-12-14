@@ -69,7 +69,7 @@ export function createStorage({profile='default',backend=defaultBackend(),migrat
   if(typeof backend?.getItem!=='function' || typeof backend?.setItem!=='function'){
     throw TypeError('存档后端需要 getItem 和 setItem')
   }
-  async function access(key,version,change){
+  async function access(key,version,change,steps){
     if(typeof key!=='string' || !key.trim() || !validVersion(version))throw TypeError('需要非空存档键及正整数版本')
     const name='linkitown:'+JSON.stringify([profile,key])
     return exclusive(backend,name,async()=>{
@@ -82,7 +82,7 @@ export function createStorage({profile='default',backend=defaultBackend(),migrat
       let data=saved?.data
       if(saved)checkData(data)
       for(let from=saved?.version??version;from<version;from++){
-        const migrate=migrations[key]?.[from]
+        const migrate=steps?.get(from)??migrations[key]?.[from]
         if(typeof migrate!=='function')throw Error(key+' 缺少从 v'+from+' 到 v'+(from+1)+' 的迁移')
         data=sync(migrate(data))
         checkData(data)
@@ -104,10 +104,10 @@ export function createStorage({profile='default',backend=defaultBackend(),migrat
   }
   return {
     profile,
-    read(key,version){return access(key,version)},
-    async transact(key,version,change){
+    read(key,version,steps){return access(key,version,undefined,steps)},
+    async transact(key,version,change,steps){
       if(typeof change!=='function')throw TypeError('事务需要同步回调')
-      return access(key,version,change)
+      return access(key,version,change,steps)
     }
   }
 }

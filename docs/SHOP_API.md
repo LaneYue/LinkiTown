@@ -67,7 +67,7 @@ export function createShop(ctx) {
 | `ctx.interact(mesh,callback,range)` | 注册单个可见 Mesh，不能传 Group 或 InstancedMesh。默认 2.8 米，最多 4 米。移动到目标自动描边，按 E 或单击调用同步回调 |
 | `ctx.say(text)` | 在玩家所在街区显示短字幕，最多 100 字。遵循字幕开关 |
 | `ctx.state` | 每家店独立的内存对象，远离后返回仍有效，刷新页面即清空。只保留数据，不存网格、纹理、DOM 或闭包 |
-| `ctx.storage` | [档案存储](STORAGE.md) 按当前档案和本店 ID 隔离。持久化使用 `read(key,version)` 或 `transact(key,version,change)` |
+| `ctx.storage` | [档案存储](STORAGE.md) 按当前档案和本店 ID 隔离。每次挂载先用 `registerMigration(key,from,migrate)` 登记升级步骤，再用 `read(key,version)` 或 `transact(key,version,change)` 读写 |
 | `ctx.loadModel(key,loader,parent?)` | [共享模型](SCENES.md) 按键复用底层资源，异步返回独立场景实例。挂载取消时返回 null。模型键使用店名或团队约定的前缀 |
 | `ctx.signal`、`ctx.onDispose(fn)` | 本店卸载时中止异步工作，逆序执行清理回调 |
 
@@ -94,3 +94,21 @@ return {
 - 可导入 `three` 与 `three/addons/`。不引用其他店铺、引擎内部模块或远程脚本。禁止读写页面全局状态、请求外部服务、启动第二个渲染循环、私自监听按键。模型和动态物体在运行时也须保持在边界内。
 - 实店检查使用 Node 调用入口和更新函数。浏览器专有的贴图加载应加环境判断；交互代理和碰撞请同步创建，异步资源完成时检查本店是否已卸载。审核前先看代码，自动检查不提供沙箱。
 - 用 `npm run dev:shop -- my-shop` 定位到本店，按 `V` 入街，测试进出、碰撞、互动、返回邻店。按 `Esc` 回模型，再用左右方括号切换。提交前执行 `npm test`、`npm run build:town`。
+
+## 5. 可选的商品结算
+
+在店铺目录增加 `offers.json`，每个商品包含本店唯一的 `id`、名称、正整数日元价格和可选的非负整数库存。省略库存表示持续供应。变更价目后保留原商品编号。
+
+```json
+[{"id": "tea", "name": "焙茶", "price": 200, "stock": 10}]
+```
+
+价牌可从同一份 JSON 读取价格。用 `sell` 代替该网格的普通交互注册。每次确认出售一件，成功后回调才会执行。库存或余额不足时，城镇显示原因。
+
+```js
+const card = ctx.sign('焙茶 ¥200', -1, 1, -1, 1, .3)
+if (ctx.sell) ctx.sell(card, 'tea', sale => ctx.say('茶已备好，余额 ¥' + sale.balance))
+else ctx.interact(card, () => ctx.say('今日供应焙茶。'))
+```
+
+两店共用当前会话的个人账户，初始余额为 10,000 日元。购物篮空且没有正在查看的商品时按 B 可看余额与已购件数，已结账的购物袋仍可切换。刷新页面后重新开始。单独调用 `mountShop` 时可以省略交易服务，适合在旧环境或模型预览里使用。
