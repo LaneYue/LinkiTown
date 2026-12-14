@@ -228,3 +228,18 @@ test('同画布的第二个控制器未请求锁就卸载，仍释放第一个�
   assert.equal(getEventListeners(doc,'pointerlockchange').length,0)
   assert.equal(getEventListeners(doc,'pointerlockerror').length,0)
 })
+
+test('外部步行按钮与键盘共享视角状态，触屏启动不请求指针锁',t=>{
+  const {input,doc,log,press,root}=fixture(t)
+  input.toggleView(false)
+  assert.equal(input.walking,true)
+  assert.equal(input.mode,'off')
+  assert.ok(!doc.pointerLockElement)
+  press('Escape')
+  assert.equal(input.walking,false)
+  assert.deepEqual(log,[['view',true],['view',false]])
+  root.dispose()
+  input.toggleView()
+  assert.equal(input.walking,false)
+  assert.equal(log.length,2)
+})

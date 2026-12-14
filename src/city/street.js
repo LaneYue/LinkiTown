@@ -9,10 +9,12 @@ export const lotAt=x=>Math.max(0,Math.floor((x+SIDE/2)/SIDE))
 export function createStreet(scene,home,catalog,startAt,checkout){
   const world=createWorld(scene)
   const tenants=new Map(catalog.map(shop=>[shop.meta.lot,shop]))
-  const addresses=[0,...tenants.keys()]
+  const addresses=[0,...[...tenants.keys()].sort((a,b)=>a-b)]
   const last=addresses.at(-1)
   const loaded=new Map(),states=new Map()
   let active=catalog.find(s=>s.meta.id===startAt)?.meta.lot??0
+  // Walking moves the active tile, not the last selected shop view.
+  let viewedLot=active
   const homeBlock={ground:home.ground,objects:home.town}
   function removeTenant(tile){
     try{tile.shop?.dispose()}catch(e){console.error(tile.meta.id,e)}
@@ -99,14 +101,28 @@ export function createStreet(scene,home,catalog,startAt,checkout){
   }
   function cycle(delta){
     const list=delta>0?addresses:[...addresses].reverse()
-    focus(list.find(n=>(n-active)*delta>0)??list[0],false)
+    select(list.find(n=>(n-active)*delta>0)??list[0])
   }
   function mirrorPass(mirroring){
     home.ground.visible=!mirroring && home.town.visible
     for(const tile of loaded.values())tile.ground.visible=!mirroring && tile.objects.visible
   }
-  focus(active,false)
-  return {frame,pick,action,canWalk,cycle,mirrorPass,dispose,
+  function select(lot){
+    if(lot!==0 && !tenants.has(lot))return
+    viewedLot=lot
+    focus(lot,false)
+  }
+  function restoreView(){
+    select(viewedLot)
+  }
+  function suspend(){
+    homeBlock.ground.visible=homeBlock.objects.visible=false
+    for(const n of loaded.keys())world.unload('lot:'+n)
+    lastActive=-1
+  }
+  if(startAt===null)suspend()
+  else focus(active,false)
+  return {frame,pick,action,canWalk,cycle,select,restoreView,suspend,mirrorPass,dispose,
     get pending(){return world.assets.pending},
     get lot(){return active},get x(){return active*SIDE}}
 }

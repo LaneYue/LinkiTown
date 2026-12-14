@@ -207,5 +207,7 @@ export function createInput(ctx,canvas,base){
       turn(dx,dy,3/Math.min(win.innerWidth,win.innerHeight),true)
     }
   })
-  return {motion:()=>motion(),updateAim,pushContext,get walking(){return walking},get mode(){return mouse.mode}}
+  return {motion:()=>motion(),updateAim,pushContext,
+    toggleView(useMouse=true){if(!disposed)view(!walking,useMouse)},
+    get walking(){return walking},get mode(){return mouse.mode}}
 }
