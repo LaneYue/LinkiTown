@@ -21,6 +21,8 @@ export interface ShopContext {
        options?:{bg?:string,fg?:string,yaw?:number}): Mesh
   block(x:number,z:number,w:number,d:number): void
   interact(mesh:Mesh,callback:()=>void,range?:number): void
+  /** 绑定本店 offers.json 中的一项。独立预览可只提供 interact。 */
+  sell?(mesh:Mesh,sku:string,onPurchase:(receipt:{total:number,balance:number})=>void,range?:number): void
   say(text:string): void
 }
 

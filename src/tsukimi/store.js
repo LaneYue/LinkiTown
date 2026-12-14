@@ -17,6 +17,8 @@ const navy='#15365e',milk='#fff6df'
 export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,texture,rect,disc,text,label,logo,ads}){
   const goods={...makeGoods(),...makeBakery(),...makeDeli()},stock=[]
   const menu=makeHotFood()
+  const offers=Object.values({...goods,...menu}).flat().map(({sku,name,price})=>({id:sku,name,price}))
+  let trade
   const audio=makeSound(),clerk=makeNightClerk()
 
   town.add(clerk.root)
@@ -380,13 +382,12 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
       fillBasket();audio.play('pick')
     }else showBasket=false
   }
-  function receipt(){
+  function receipt(sum){
     const c=slip.image.getContext('2d')
     rect(c,'#fffef1',0,0,360,640)
     text(c,'月見マート',180,49,45,navy)
     text(c,'レシート   ・   月見坂店',180,99,23,navy)
     rect(c,navy,18,134,324,2)
-    const sum=cart.reduce((s,l)=>s+l.product.price,0)
     cart.slice(0,8).forEach(({product:p},i)=>{
       text(c,p.name,121,165+i*39,22,navy)
       text(c,'¥'+p.price,288,165+i*39,25,navy)
@@ -419,8 +420,24 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
     showBasket=false
     say('scan')
   }
+  async function settle(order){
+    order.submitting=true
+    const lines=cart.map(({product})=>({sku:product.sku,quantity:1}))
+    let sale
+    try{
+      sale=await trade.buy('tsukimi',lines)
+    }catch(error){
+      if(payment!==order)return
+      payment=null
+      fillBasket()
+      announce(error.message)
+      return
+    }
+    // Leaving the store can replace the basket while a transaction is in flight.
+    if(payment===order)receipt(sale.total)
+  }
   function scanCart(){
-    if(!payment)return 0
+    if(!payment || payment.submitting)return 0
     const o=payment
     if(now>=o.next){
       if(o.moving){town.remove(o.moving);o.moving=null}
@@ -453,7 +470,7 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
       }else if(o.heat){
         say('heat');audio.play('heat')
         o.heat=false;heating=o.next=now+2.35
-      }else receipt()
+      }else settle(o)
     }
     if(!o.moving)return 0
     const t=1-(o.next-now)/.94
@@ -476,7 +493,14 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
   const microwave=new T.Box3(new V(.296,1.41,-2.995),new V(.8,1.714,-2.55))
   const register=new T.Box3(new V(.064,.274,-2.86),new V(1.485,2.13,-1.128))
   function toggleBasket(){
-    if(payment || selected || (!bagged && !cart.length))return
+    if(payment || selected)return
+    if(!cart.length){
+      trade.read().then(({balance,items})=>{
+        const count=Object.values(items).reduce((sum,n)=>sum+n,0)
+        announce('余额 ¥'+balance+' · 已购 '+count+' 件')
+      },error=>announce(error.message))
+      if(!bagged)return
+    }
     if(bagged)spoken=showBasket?0:Infinity
     showBasket=!showBasket
   }
@@ -649,7 +673,8 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
     focus.rotation.y+=dx*.011
     focus.rotation.x+=dy*.011
   }
-  return {update,draw,pick,action,rotate,reset,explainDrag,announce,audio,drinks:goods.drink,
+  return {update,draw,pick,action,rotate,reset,explainDrag,announce,audio,drinks:goods.drink,offers,
+    connectCheckout(checkout){trade=checkout},
     heat(view){if(wasInside && !selected && atTill(view.position))action('heat')},
     get inspecting(){return selected!==null},
     mute(){audio.toggle()},

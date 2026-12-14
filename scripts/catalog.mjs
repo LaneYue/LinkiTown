@@ -72,6 +72,29 @@ async function inspectShop(root) {
   if (required.size) throw new Error('店铺根目录缺少 ' + [...required].join('、'))
 }
 
+export async function readOffers(folder) {
+  let text
+  try {
+    text = await readFile(join(folder, 'offers.json'), 'utf8')
+  } catch (error) {
+    if (error.code === 'ENOENT') return []
+    throw error
+  }
+  const offers = JSON.parse(text.replace(/^\uFEFF/, ''))
+  if (!Array.isArray(offers)) throw Error(folder + '/offers.json 须为商品数组')
+  const ids = new Set()
+  for (const offer of offers) {
+    if (!offer || typeof offer.id !== 'string' || !/^[a-z][a-z0-9-]*$/.test(offer.id) ||
+        ids.has(offer.id) || typeof offer.name !== 'string' || !offer.name.trim() ||
+        !Number.isSafeInteger(offer.price) || offer.price < 1 ||
+        (offer.stock !== undefined && (!Number.isSafeInteger(offer.stock) || offer.stock < 0))) {
+      throw Error(folder + '/offers.json 请检查商品编号、名称、整数价格和库存')
+    }
+    ids.add(offer.id)
+  }
+  return offers
+}
+
 export async function discoverShops(shopsRoot) {
   if (typeof shopsRoot !== 'string' || !isAbsolute(shopsRoot))
     throw new Error('请使用 shops 目录的绝对路径。')

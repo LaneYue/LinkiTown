@@ -5,7 +5,7 @@ import {makeScenery} from './scenery.js'
 export const lotAt=x=>Math.max(0,Math.floor((x+SIDE/2)/SIDE))
 
 // One row of addresses. The ground is hidden for the mirror pass, the buildings stay.
-export function createStreet(scene,home,catalog,startAt){
+export function createStreet(scene,home,catalog,startAt,checkout){
   const tenants=new Map(catalog.map(shop=>[shop.meta.lot,shop]))
   const addresses=[0,...tenants.keys()]
   const last=addresses.at(-1)
@@ -43,7 +43,7 @@ export function createStreet(scene,home,catalog,startAt){
       try{
         if(!states.has(meta.id))states.set(meta.id,{})
         const announce=text=>{if(lot===active)home.store.announce(text)}
-        tile.shop=mountShop(meta,entry.factory(),announce,states.get(meta.id))
+        tile.shop=mountShop(meta,entry.factory(),announce,states.get(meta.id),checkout)
         objects.add(tile.shop.root)
       }catch(error){failed(tile,error)}
     }

@@ -2,7 +2,7 @@ import {build} from 'esbuild'
 import {readFile,mkdir,writeFile} from 'node:fs/promises'
 import {resolve,join,relative,sep,isAbsolute} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
-import {discoverShops} from './catalog.mjs'
+import {discoverShops,readOffers} from './catalog.mjs'
 
 export const root=fileURLToPath(new URL('../',import.meta.url))
 const shops=join(root,'shops')
@@ -45,8 +45,9 @@ export async function compileTown({shop='tsukimi',localModel=null}={}){
   if(shop!=='tsukimi' && !entries.some(e=>e.id===shop))throw Error('找不到店铺 '+shop)
   // Check each export without executing a shop on the build machine.
   await Promise.all(entries.map(compileShop))
-  const registry=entries.map(meta=>
-    '{meta:'+JSON.stringify(meta)+',factory:()=>require("./shops/'+meta.id+'/index.js").createShop}'
+  const menus=await Promise.all(entries.map(meta=>readOffers(join(shops,meta.id))))
+  const registry=entries.map((meta,index)=>
+    '{meta:'+JSON.stringify(meta)+',offers:'+JSON.stringify(menus[index])+',factory:()=>require("./shops/'+meta.id+'/index.js").createShop}'
   ).join(',\n')
   const virtual={
     name:'town-registry',

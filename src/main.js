@@ -4,6 +4,7 @@ import {createPointerLock} from './city/pointer-lock.mjs'
 import {createHomeBlock} from './tsukimi/block.js'
 import {createStreet} from './city/street.js'
 import {createRuntime} from './core/runtime.js'
+import {tradingModule,createCheckout} from './modules/trading.js'
 import {RADIUS,SIDE} from './city/shop.js'
 import {catalog,startAt} from 'town:shops'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
@@ -27,10 +28,14 @@ controls.screenSpacePanning=true
 const home=createHomeBlock(scene)
 const {obstacles,radius,store,clock,reflection,mirror,city,moveRain,doors,signs,rand}=home
 let street
-const runtime=createRuntime([{
+const shops=[{id:'tsukimi',offers:store.offers},...catalog.map(({meta,offers})=>({id:meta.id,offers}))]
+const runtime=createRuntime([tradingModule({shops}),{
   id:'town:street',
-  setup(){
-    street=createStreet(scene,home,catalog,startAt)
+  requires:['economy'],
+  setup(ctx){
+    const checkout=createCheckout(ctx)
+    store.connectCheckout(checkout)
+    street=createStreet(scene,home,catalog,startAt,checkout)
     return {
       update({time,dt,walker,rain}){street.frame(time,dt,walker,rain)},
       dispose:street.dispose
