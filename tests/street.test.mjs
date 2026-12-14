@@ -129,6 +129,9 @@ test('地块切换只保留邻近场景，重新挂载可读到本店会话状�
     street.frame(1,.016,camera,.7)
   }
   assert.deepEqual(log.filter(([n])=>n===1),[[1,1],[1,'off'],[1,2]])
+  street.dispose()
+  street.dispose()
+  assert.equal(log.filter(([,visit])=>visit==='off').length,log.length/2)
 })
 
 test('模块引用仅限店内相对路径和 three',()=>{
