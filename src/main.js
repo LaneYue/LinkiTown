@@ -3,6 +3,7 @@ import {film} from './city/night.js'
 import {createPointerLock} from './city/pointer-lock.mjs'
 import {createHomeBlock} from './tsukimi/block.js'
 import {createStreet} from './city/street.js'
+import {createRuntime} from './core/runtime.js'
 import {RADIUS,SIDE} from './city/shop.js'
 import {catalog,startAt} from 'town:shops'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
@@ -25,7 +26,17 @@ controls.rotateSpeed=.65
 controls.screenSpacePanning=true
 const home=createHomeBlock(scene)
 const {obstacles,radius,store,clock,reflection,mirror,city,moveRain,doors,signs,rand}=home
-const street=createStreet(scene,home,catalog,startAt)
+let street
+const runtime=createRuntime([{
+  id:'town:street',
+  setup(){
+    street=createStreet(scene,home,catalog,startAt)
+    return {
+      update({time,dt,walker,rain}){street.frame(time,dt,walker,rain)},
+      dispose:street.dispose
+    }
+  }
+}])
 controls.target.x=street.x
 let orbitLot=street.x
 function alignOrbit(){
@@ -318,7 +329,7 @@ function animate(ms){
   const rain=.89+.245*sin(t*.071)+.102*cos(t*.21)
   moveRain(t,rain)
   store.update(t,dt,walking?walker:null,inside,slide>.125,rain)
-  street.frame(t,dt,walking?walker:null,rain)
+  runtime.update({time:t,dt,walker:walking?walker:null,rain})
   city.visible=walking
   view.updateMatrixWorld()
   if(ms-lastReflection>84 || !lastView.equals(view.matrixWorld)){
@@ -339,3 +350,8 @@ function animate(ms){
   if(walking)store.draw(renderer,view.aspect)
 }
 renderer.setAnimationLoop(animate)
+addEventListener('pagehide',event=>{
+  if(event.persisted)return
+  renderer.setAnimationLoop(null)
+  runtime.dispose()
+})

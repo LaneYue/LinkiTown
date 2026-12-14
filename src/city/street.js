@@ -16,6 +16,16 @@ export function createStreet(scene,home,catalog,startAt){
     try{tile.shop?.dispose()}catch(e){console.error(tile.meta.id,e)}
     tile.shop=null
   }
+  function unload(n,tile){
+    removeTenant(tile)
+    disposeTree(tile.ground)
+    disposeTree(tile.objects)
+    loaded.delete(n)
+  }
+  function dispose(){
+    for(const [n,tile] of loaded)unload(n,tile)
+    states.clear()
+  }
   function failed(tile,error){
     console.error('店铺暂停运行',tile.meta.id,error)
     removeTenant(tile)
@@ -49,12 +59,7 @@ export function createStreet(scene,home,catalog,startAt){
     for(const [n,tile] of loaded){
       const show=Math.abs(n-lot)<=radius
       tile.ground.visible=tile.objects.visible=show
-      if(Math.abs(n-lot)>1){
-        removeTenant(tile)
-        disposeTree(tile.ground)
-        disposeTree(tile.objects)
-        loaded.delete(n)
-      }
+      if(Math.abs(n-lot)>1)unload(n,tile)
     }
     for(let n=Math.max(1,lot-radius);n<=Math.min(last,lot+radius);n++){
       if(!loaded.has(n))load(n)
@@ -100,5 +105,5 @@ export function createStreet(scene,home,catalog,startAt){
     for(const tile of loaded.values())tile.ground.visible=!mirroring && tile.objects.visible
   }
   focus(active,false)
-  return {frame,pick,action,canWalk,cycle,mirrorPass,get lot(){return active},get x(){return active*SIDE}}
+  return {frame,pick,action,canWalk,cycle,mirrorPass,dispose,get lot(){return active},get x(){return active*SIDE}}
 }
