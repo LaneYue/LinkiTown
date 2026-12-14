@@ -55,3 +55,39 @@ test('更新故障只停止故障模块及其依赖方，清理异常不影响�
   assert.equal(errors.mock.callCount(), 2)
   runtime.dispose()
 })
+
+test('可选扩展启动失败时清理它并跳过依赖方，街道仍更新', t => {
+  const errors = t.mock.method(console, 'error', () => {})
+  const log = []
+  const runtime = createRuntime([
+    {id: 'street', setup: () => ({update: () => log.push('street')})},
+    {id: 'bad', optional: true, setup({onDispose}) {
+      onDispose(() => log.push('released'))
+      throw Error('failed')
+    }},
+    {id: 'child', optional: true, requires: ['bad'], setup() { log.push('child') }}
+  ])
+  runtime.update({})
+  assert.deepEqual(log, ['released', 'street'])
+  assert.equal(errors.mock.callCount(), 2)
+  runtime.dispose()
+})
+
+test('扩展误用异步回调时阻止重入，并接住延迟抛出的异常', async t => {
+  t.mock.method(console, 'error', () => {})
+  let frames = 0
+  const runtime = createRuntime([
+    {id: 'init', optional: true, async setup() { throw Error('late setup') }},
+    {id: 'step', optional: true, setup: () => ({
+      async update() {
+        frames++
+        throw Error('late step')
+      }
+    })}
+  ])
+  runtime.update({})
+  runtime.update({})
+  await Promise.resolve()
+  assert.equal(frames, 1)
+  runtime.dispose()
+})

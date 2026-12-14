@@ -2,10 +2,12 @@ import {build} from 'esbuild'
 import {readFile,mkdir,writeFile} from 'node:fs/promises'
 import {resolve,join,relative,sep,isAbsolute} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
-import {discoverShops} from './catalog.mjs'
+import {discoverShops,readOffers} from './catalog.mjs'
+import {discoverPacks} from './packs.mjs'
 
 export const root=fileURLToPath(new URL('../',import.meta.url))
 const shops=join(root,'shops')
+const packs=join(root,'packs')
 const loaders={'.png':'dataurl','.jpg':'dataurl','.jpeg':'dataurl','.webp':'dataurl','.glb':'dataurl'}
 
 // An import boundary for maintainability, not a sandbox. Review submitted JS.
@@ -19,10 +21,11 @@ const boundary={
   name:'shop-boundary',
   setup(b){
     b.onResolve({filter:/.*/},args=>{
-      if(!args.importer.startsWith(shops+sep))return
-      const id=relative(shops,args.importer).split(sep)[0]
-      if(!importAllowed(join(shops,id),args.resolveDir,args.path))
-        return {errors:[{text:'shops/'+id+' 只能引用本店文件、three 和 three/addons 模块。'}]}
+      const parent=[shops,packs].find(folder=>args.importer.startsWith(folder+sep))
+      if(!parent)return
+      const id=relative(parent,args.importer).split(sep)[0]
+      if(!importAllowed(join(parent,id),args.resolveDir,args.path))
+        return {errors:[{text:id+' 只能引用本目录文件、three 和 three/addons 模块。'}]}
     })
   }
 }
@@ -31,22 +34,29 @@ const base={absWorkingDir:root,bundle:true,write:false,logLevel:'silent',loader:
 
 // Tests use the same asset loaders as the browser. Keep one Three.js instance
 // so custom meshes and engine raycasters come from the same module.
-export async function compileShop(meta){
+async function compileEntry(path,requiredExport){
   const three={name:'shared-three',setup(b){
     b.onResolve({filter:/^three(?:$|\/addons\/)/},args=>({path:import.meta.resolve(args.path),external:true}))
   }}
-  const result=await build({...base,entryPoints:['shops/'+meta.id+'/index.js'],format:'esm',plugins:[boundary,three],metafile:true})
-  if(!Object.values(result.metafile.outputs)[0].exports.includes('createShop'))throw Error(meta.id+' 缺少命名导出 createShop')
+  const result=await build({...base,entryPoints:[path],format:'esm',plugins:[boundary,three],metafile:true})
+  if(!Object.values(result.metafile.outputs)[0].exports.includes(requiredExport))throw Error(path+' 缺少命名导出 '+requiredExport)
   return result.outputFiles[0].text
 }
 
+export const compileShop=meta=>compileEntry('shops/'+meta.id+'/index.js','createShop')
+export const compilePack=meta=>compileEntry('packs/'+meta.id+'/index.js','setup')
+
 export async function compileTown({shop='tsukimi',localModel=null}={}){
-  const entries=await discoverShops(shops)
+  const [entries,extensions]=await Promise.all([discoverShops(shops),discoverPacks(packs)])
   if(shop!=='tsukimi' && !entries.some(e=>e.id===shop))throw Error('找不到店铺 '+shop)
   // Check each export without executing a shop on the build machine.
-  await Promise.all(entries.map(compileShop))
-  const registry=entries.map(meta=>
-    '{meta:'+JSON.stringify(meta)+',factory:()=>require("./shops/'+meta.id+'/index.js").createShop}'
+  await Promise.all([...entries.map(compileShop),...extensions.map(compilePack)])
+  const menus=await Promise.all(entries.map(meta=>readOffers(join(shops,meta.id))))
+  const registry=entries.map((meta,index)=>
+    '{meta:'+JSON.stringify(meta)+',offers:'+JSON.stringify(menus[index])+',factory:()=>require("./shops/'+meta.id+'/index.js").createShop}'
+  ).join(',\n')
+  const modules=extensions.map(meta=>
+    '{...'+JSON.stringify(meta)+',optional:true,setup:ctx=>require("./packs/'+meta.id+'/index.js").setup(ctx)}'
   ).join(',\n')
   const virtual={
     name:'town-registry',
@@ -54,7 +64,8 @@ export async function compileTown({shop='tsukimi',localModel=null}={}){
       b.onResolve({filter:/^town:shops$/},()=>({path:'shops',namespace:'registry'}))
       b.onLoad({filter:/.*/,namespace:'registry'},()=>({
         resolveDir:root,
-        contents:'export const catalog=['+registry+'];export const startAt=new URLSearchParams(location.search).get("shop")||'+JSON.stringify(shop)
+        contents:'export const catalog=['+registry+'];export const packs=['+modules+'];'+
+          'export const startAt=new URLSearchParams(location.search).get("shop")||'+JSON.stringify(shop)
       }))
     }
   }
@@ -71,7 +82,7 @@ export async function compileTown({shop='tsukimi',localModel=null}={}){
     .replace('<!--LOCAL_ASSET-->',()=>asset)
     .replace('/*TOWN_SCRIPT*/',()=>js.text.replace(/<\/script/gi,'<\\/script'))
   if(!localModel && html.includes('id="night-clerk"'))throw Error('共享版不得嵌入私有模型')
-  return {html,entries}
+  return {html,entries,extensions}
 }
 
 if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url){

@@ -434,7 +434,7 @@ function makeProduct(item,category,code){
     mesh.position.y-=bounds.min.y
     mesh.position.multiply(scale)
   }
-  return {model,name,price,category,size}
+  return {model,name,price,category,size,sku:category+'-'+code}
 }
 
 export function makeGoods(){

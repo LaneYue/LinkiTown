@@ -212,7 +212,7 @@ function makeProduct(category,[name,price,color],kind){
   model.name=name
   const map=artwork(coffee,kind,name,color,labelHeight)
   model.add(new T.Mesh(geometry,new T.MeshBasicMaterial({map,vertexColors:true})))
-  return {model,name,price,category,size}
+  return {model,name,price,category,size,sku:category+'-'+kind}
 }
 
 export function makeHotFood(){

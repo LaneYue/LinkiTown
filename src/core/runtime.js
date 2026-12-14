@@ -1,8 +1,10 @@
+import {createRegistry} from './context.js'
+
 // Check the entire graph before any module acquires resources.
-function startupOrder(modules) {
+export function startupOrder(modules) {
   const byId = new Map()
   for (const module of modules) {
-    if (!module.id || typeof module.setup !== 'function') throw Error('模块需要 id 和 setup')
+    if (!module.id) throw Error('模块需要 id')
     if (byId.has(module.id)) throw Error('重复的模块 ID ' + module.id)
     byId.set(module.id, module)
   }
@@ -42,6 +44,11 @@ export function createScope(id) {
 
 export function createRuntime(modules) {
   const active = new Map()
+  const registry = createRegistry()
+  const ordered = startupOrder(modules)
+  for (const module of ordered) {
+    if (typeof module.setup !== 'function') throw Error(module.id + ' 缺少 setup')
+  }
 
   // Stop dependents before releasing the service they use.
   function stop(id) {
@@ -56,12 +63,18 @@ export function createRuntime(modules) {
     }
   }
 
-  for (const module of startupOrder(modules)) {
+  for (const module of ordered) {
     const {id, requires = []} = module
     const scope = createScope(id)
     try {
-      const hooks = module.setup({id, onDispose: scope.onDispose}) ?? {}
-      if (typeof hooks !== 'object' || hooks.then ||
+      const missing = requires.find(dep => !active.has(dep))
+      if (missing) throw Error('依赖未启动 ' + missing)
+      const hooks = module.setup(registry.connect(scope, requires)) ?? {}
+      if (typeof hooks.then === 'function') {
+        Promise.resolve(hooks).catch(error => console.error('异步模块初始化失败', id, error))
+        throw Error('setup 必须同步返回')
+      }
+      if (typeof hooks !== 'object' ||
           (hooks.update !== undefined && typeof hooks.update !== 'function')) {
         throw Error('setup 应同步返回更新和清理回调')
       }
@@ -69,6 +82,10 @@ export function createRuntime(modules) {
       active.set(id, {scope, requires, update: hooks.update})
     } catch (error) {
       scope.dispose()
+      if (module.optional) {
+        console.error('扩展启动失败', id, error)
+        continue
+      }
       stop()
       throw Error('启动模块失败 ' + id, {cause: error})
     }
@@ -76,7 +93,13 @@ export function createRuntime(modules) {
 
   function update(frame) {
     for (const [id, entry] of active) {
-      try { entry.update?.(frame) } catch (error) {
+      try {
+        const result = entry.update?.(frame)
+        if (typeof result?.then === 'function') {
+          Promise.resolve(result).catch(error => console.error('异步帧更新失败', id, error))
+          throw Error('update 必须同步返回')
+        }
+      } catch (error) {
         console.error('模块暂停运行', id, error)
         stop(id)
       }

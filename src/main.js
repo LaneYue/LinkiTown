@@ -4,8 +4,9 @@ import {createPointerLock} from './city/pointer-lock.mjs'
 import {createHomeBlock} from './tsukimi/block.js'
 import {createStreet} from './city/street.js'
 import {createRuntime} from './core/runtime.js'
+import {tradingModule,createCheckout} from './modules/trading.js'
 import {RADIUS,SIDE} from './city/shop.js'
-import {catalog,startAt} from 'town:shops'
+import {catalog,startAt,packs} from 'town:shops'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 
 const {sin,cos,PI:pi}=Math,V=T.Vector3,up=new V(0,1,0)
@@ -27,16 +28,20 @@ controls.screenSpacePanning=true
 const home=createHomeBlock(scene)
 const {obstacles,radius,store,clock,reflection,mirror,city,moveRain,doors,signs,rand}=home
 let street
-const runtime=createRuntime([{
+const shops=[{id:'tsukimi',offers:store.offers},...catalog.map(({meta,offers})=>({id:meta.id,offers}))]
+const runtime=createRuntime([tradingModule({shops}),{
   id:'town:street',
-  setup(){
-    street=createStreet(scene,home,catalog,startAt)
+  requires:['economy'],
+  setup(ctx){
+    const checkout=createCheckout(ctx)
+    store.connectCheckout(checkout)
+    street=createStreet(scene,home,catalog,startAt,checkout)
     return {
-      update({time,dt,walker,rain}){street.frame(time,dt,walker,rain)},
+      update({time,dt,rain}){street.frame(time,dt,walking?walker:null,rain)},
       dispose:street.dispose
     }
   }
-}])
+},...packs])
 controls.target.x=street.x
 let orbitLot=street.x
 function alignOrbit(){
@@ -329,7 +334,7 @@ function animate(ms){
   const rain=.89+.245*sin(t*.071)+.102*cos(t*.21)
   moveRain(t,rain)
   store.update(t,dt,walking?walker:null,inside,slide>.125,rain)
-  runtime.update({time:t,dt,walker:walking?walker:null,rain})
+  runtime.update(Object.freeze({time:t,dt,rain}))
   city.visible=walking
   view.updateMatrixWorld()
   if(ms-lastReflection>84 || !lastView.equals(view.matrixWorld)){
