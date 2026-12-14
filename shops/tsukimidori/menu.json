@@ -1,0 +1,92 @@
+[
+  {
+    "id": "momo",
+    "ja": "もも",
+    "zh": "鸡腿肉串",
+    "priceJPY": 180
+  },
+  {
+    "id": "negima",
+    "ja": "ねぎま",
+    "zh": "葱鸡肉串",
+    "priceJPY": 200
+  },
+  {
+    "id": "tsukune",
+    "ja": "つくね",
+    "zh": "鸡肉丸串",
+    "priceJPY": 220
+  },
+  {
+    "id": "kawa",
+    "ja": "かわ",
+    "zh": "鸡皮串",
+    "priceJPY": 150
+  },
+  {
+    "id": "sunagimo",
+    "ja": "砂肝",
+    "zh": "鸡胗串",
+    "priceJPY": 180
+  },
+  {
+    "id": "bonjiri",
+    "ja": "ぼんじり",
+    "zh": "鸡尾串",
+    "priceJPY": 180
+  },
+  {
+    "id": "tebasaki",
+    "ja": "手羽先",
+    "zh": "烤鸡翅",
+    "priceJPY": 280
+  },
+  {
+    "id": "mentaiko_zucchini",
+    "ja": "ズッキーニの明太子焼き",
+    "zh": "明太子西葫芦",
+    "priceJPY": 320
+  },
+  {
+    "id": "assorted_yakitori",
+    "ja": "焼き鳥盛り合わせ",
+    "zh": "烧鸟拼盘",
+    "priceJPY": 980
+  },
+  {
+    "id": "edamame",
+    "ja": "枝豆",
+    "zh": "盐水毛豆",
+    "priceJPY": 300
+  },
+  {
+    "id": "yaki_onigiri",
+    "ja": "焼きおにぎり",
+    "zh": "炭火烤饭团",
+    "priceJPY": 280
+  },
+  {
+    "id": "chicken_shoyu_ramen",
+    "ja": "鶏だし醤油ラーメン",
+    "zh": "鸡汤酱油拉面",
+    "priceJPY": 880
+  },
+  {
+    "id": "draft_beer",
+    "ja": "生ビール",
+    "zh": "生啤",
+    "priceJPY": 500
+  },
+  {
+    "id": "highball",
+    "ja": "ハイボール",
+    "zh": "威士忌苏打",
+    "priceJPY": 450
+  },
+  {
+    "id": "oolong_tea",
+    "ja": "ウーロン茶",
+    "zh": "乌龙茶",
+    "priceJPY": 250
+  }
+]
