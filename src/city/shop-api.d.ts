@@ -1,4 +1,4 @@
-import type { ColorRepresentation, Group, Mesh, Vector3 } from 'three'
+import type { ColorRepresentation, Group, Mesh, Object3D, Vector3 } from 'three'
 
 /** 以米为单位。Y 向上，正 Z 面向街道。 */
 export interface ShopMeta {
@@ -15,6 +15,14 @@ export interface ShopContext {
   readonly root: Group
   /** 当前会话中只有本店使用。只存可序列化的数据。 */
   readonly state: Record<string, unknown>
+  readonly storage: {
+    readonly profile: string
+    read<Data>(key:string, version:number): Promise<Data | undefined>
+    transact<Data,Result>(key:string, version:number, change:(previous:Data|undefined)=>{data:Data,result:Result}): Promise<Result>
+  }
+  readonly signal: AbortSignal
+  onDispose(cleanup:()=>void): void
+  loadModel(key:string,loader:(signal:AbortSignal)=>Object3D|Promise<Object3D>,parent?:Object3D): Promise<Object3D|null>
   box(x:number,y:number,z:number,w:number,h:number,d:number,color:ColorRepresentation,
       options?:{solid?:boolean,opacity?:number,outline?:boolean,yaw?:number}): Mesh
   sign(text:string,x:number,y:number,z:number,w:number,h:number,

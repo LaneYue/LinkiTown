@@ -29,7 +29,8 @@ const {obstacles,radius,store,clock,reflection,mirror,city,moveRain,doors,signs,
 let street
 const runtime=createRuntime([{
   id:'town:street',
-  setup(){
+  setup(ctx){
+    ctx.onDispose(store.dispose)
     street=createStreet(scene,home,catalog,startAt)
     return {
       update({time,dt,walker,rain}){street.frame(time,dt,walker,rain)},

@@ -67,6 +67,9 @@ export function createShop(ctx) {
 | `ctx.interact(mesh,callback,range)` | 注册单个可见 Mesh，不能传 Group 或 InstancedMesh。默认 2.8 米，最多 4 米。移动到目标自动描边，按 E 或单击调用同步回调 |
 | `ctx.say(text)` | 在玩家所在街区显示短字幕，最多 100 字。遵循字幕开关 |
 | `ctx.state` | 每家店独立的内存对象，远离后返回仍有效，刷新页面即清空。只保留数据，不存网格、纹理、DOM 或闭包 |
+| `ctx.storage` | [档案存储](STORAGE.md) 按当前档案和本店 ID 隔离。持久化使用 `read(key,version)` 或 `transact(key,version,change)` |
+| `ctx.loadModel(key,loader,parent?)` | [共享模型](SCENES.md) 按键复用底层资源，异步返回独立场景实例。挂载取消时返回 null。模型键使用店名或团队约定的前缀 |
+| `ctx.signal`、`ctx.onDispose(fn)` | 本店卸载时中止异步工作，逆序执行清理回调 |
 
 `box`、`sign`、`block`、`interact` 在初始化阶段注册。动画修改已创建网格，不会移动静态碰撞体。入口可以不返回内容，也可返回以下可选回调。
 

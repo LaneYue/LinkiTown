@@ -108,6 +108,7 @@ export function createWorld(parent, {assets} = {}) {
   }
   return {
     assets: pool, load, switchTo, dispose,
+    get closed() { return closed },
     unload: id => scenes.get(id)?.dispose(),
     get size() { return scenes.size },
     get pending() { return [...scenes.values()].reduce((sum, scene) => sum + scene.pending, 0) }
