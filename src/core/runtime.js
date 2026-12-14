@@ -1,3 +1,5 @@
+import {createRegistry} from './context.js'
+
 // Check the entire graph before any module acquires resources.
 function startupOrder(modules) {
   const byId = new Map()
@@ -42,6 +44,7 @@ export function createScope(id) {
 
 export function createRuntime(modules) {
   const active = new Map()
+  const registry = createRegistry()
 
   // Stop dependents before releasing the service they use.
   function stop(id) {
@@ -60,7 +63,7 @@ export function createRuntime(modules) {
     const {id, requires = []} = module
     const scope = createScope(id)
     try {
-      const hooks = module.setup({id, onDispose: scope.onDispose}) ?? {}
+      const hooks = module.setup(registry.connect(scope, requires)) ?? {}
       if (typeof hooks !== 'object' || hooks.then ||
           (hooks.update !== undefined && typeof hooks.update !== 'function')) {
         throw Error('setup 应同步返回更新和清理回调')
