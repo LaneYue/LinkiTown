@@ -146,7 +146,7 @@ export function mountShop(info,createShop,announce,state={}){
     check(within(min.x,min.z) && within(max.x,max.z) && min.y>=-.02 && max.y<=7.001,'模型为空或超出用地')
     for(let z=2.8;z>=-.001;z-=.05)check(accessible(0,z),'门口中央通道被阻挡')
     root.position.y=SIDEWALK
-    return {root,meta,pick,update,accessible,dispose}
+    return {root,meta,pick,update,accessible,dispose,blocks:walls}
   }catch(error){
     dispose()
     throw error

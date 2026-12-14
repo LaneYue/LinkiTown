@@ -75,13 +75,14 @@ export function createStreet(scene,home,catalog,startAt){
     return !tile.walls.some(b=>Math.abs(local-b.x)<b.w && Math.abs(z-b.z)<b.d) &&
       (!tile.shop || tile.shop.accessible(local,z))
   }
-  function frame(time,dt,walker,rainLevel){
+  function frame(time,dt,walker,rainLevel,visitLot){
     focus(walker?lotAt(walker.position.x):active,!!walker)
     if(walker)home.city.position.x=walker.position.x
     for(const tile of loaded.values()){
       if(!tile.ground.visible)continue
       tile.rain(time,rainLevel)
       try{tile.shop?.update(time,dt,walker?.position)}catch(error){failed(tile,error)}
+      if(walker)visitLot?.(tile.meta.lot,tile.walls,tile.shop)
     }
   }
   function pick(camera,x=0,y=0){
