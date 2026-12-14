@@ -44,6 +44,22 @@ npm run dev:shop -- my-shop
 
 `npm run build:town` 产生可独立打开的 `dist/index.html`，采用原创店员あかり。提交到 GitHub 的是源码。PR 和 `main` 的检查工作流不会部署网站。每日发布由维护者另行配置。
 
-维护者可在本机运行 `npm run build:local -- <已获许可的配套模型路径>`，使用原项目转换的千咲 GLB，在 `local/index.html` 生成个人预览。模型、私人预览、站点配置和凭证不随 Git 仓库分享。不要用含私有模型的页面替换公开构建。
+模型、私人预览、站点配置和凭证不随 Git 仓库分享。不要用含私有模型的页面替换公开构建。
 
 依赖及版本见 [package.json](package.json) 与锁文件。页面保留 Three.js 许可说明。原有合成日语台词使用 Kokoro-82M 生成。提交新素材时请注明来源与授权范围。
+
+### 在本机使用千咲店员
+
+如已获准使用[鸣潮 / 1010浣发布的千咲 1.03 模型](https://www.aplaybox.com/details/model/7KkisVs42Ofv)，请自行取得原始 ZIP，无需解压。发布页禁止商业使用和二次配布。请仅在本机预览，勿分享原包、贴图、转换后的 GLB 或含模型的网页。
+
+完成上面的 `npm ci` 后，在仓库根目录运行以下命令。转换工具需要 Python 3.9 或更高版本，建议使用虚拟环境。把示例路径换成本机 ZIP 路径。
+
+```sh
+python -m pip install -r scripts/requirements-chisa.txt
+npm run import:chisa -- "path/to/千咲1.03.zip"
+npm run build:local
+```
+
+打开 `local/index.html`，按 V 走进月见便利店。首次导入生成 `local/chisa.glb`，以后更新代码只需重新运行 `npm run build:local`。已有本工具转换的 GLB 时，也可以跳过 Python 步骤，直接运行 `npm run build:local -- "path/to/chisa.glb"`。
+
+如果系统只有 `python3` 命令，请用它安装依赖，再运行 `python3 -X utf8 scripts/import_chisa.py "path/to/千咲1.03.zip"`。本机有模型时，`npm run dev` 和 `npm run build:town` 仍使用原创店员。
