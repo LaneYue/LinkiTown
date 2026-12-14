@@ -163,7 +163,10 @@ function toggleView(useMouse=true){
     // Refresh the walk camera before the first click or physics frame.
     walker.updateMatrixWorld()
   }else if(overview)street.suspend()
-  else alignOrbit()
+  else {
+    street.restoreView()
+    alignOrbit()
+  }
   lastReflection=-100
   syncView()
   mouse.set(walking && useMouse?'look':'off')

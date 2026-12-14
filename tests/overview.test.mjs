@@ -70,3 +70,27 @@ test('从总览进入单店只加载目标，返回总览释放模型但保留�
   assert.deepEqual(events,[['mount',4,1],['unmount',4],['mount',4,2]])
   street.dispose()
 })
+
+test('步行经过其他店或空地后，退出回到出发前选中的店铺', () => {
+  const {catalog}=fixture()
+  const scene=new T.Scene()
+  const home={ground:new T.Group(),town:new T.Group(),city:new T.Group(),glowMap:new T.Texture(),
+    reflection:{texture:new T.Texture()},clock:{value:0},store:{announce(){}}}
+  const street=createStreet(scene,home,catalog,'shop-1')
+  const walkTo=lot=>street.frame(1,.016,{position:new T.Vector3(lot*SIDE,1.58,7.55)},.7)
+  walkTo(4)
+  assert.equal(street.lot,4)
+  street.restoreView()
+  assert.equal(street.lot,1)
+  street.cycle(1)
+  assert.equal(street.lot,4)
+  walkTo(2) // Empty lot, not an available shop view.
+  assert.equal(street.lot,2)
+  street.restoreView()
+  assert.equal(street.lot,4)
+  street.select(0)
+  walkTo(1)
+  street.restoreView()
+  assert.equal(street.lot,0)
+  street.dispose()
+})
