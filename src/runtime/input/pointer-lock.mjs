@@ -5,6 +5,9 @@ const controllers=new WeakMap()
 // this small guard (not the input or scene) while a detached request settles.
 const guards=new WeakMap()
 function guardLateLock(canvas){
+  // Merely mounting a controller does not settle an earlier request. Only
+  // another pending request needs to renew this canvas's cleanup deadline.
+  guards.get(canvas)?.()
   const doc=canvas.ownerDocument
   function clear(){
     clearTimeout(timer)
@@ -24,7 +27,6 @@ function guardLateLock(canvas){
   doc.addEventListener('pointerlockerror',clear)
 }
 export function createPointerLock(canvas,resetInput,exitView,onFallback){
-  guards.get(canvas)?.()
   const doc=canvas.ownerDocument
   const ownsLock=()=>doc.pointerLockElement===canvas
   let mode='off',generation=0,timer,disposed=false,legacyPending=false

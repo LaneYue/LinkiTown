@@ -212,3 +212,19 @@ test('旧浏览器迟到事件不能释放同画布新场景持有的锁',t=>{
   assert.equal(doc.pointerLockElement,canvas)
   assert.equal(current.mode,'look')
 })
+
+test('同画布的第二个控制器未请求锁就卸载，仍释放第一个控制器的迟到授权',t=>{
+  const {root,canvas,doc,press,base,grant}=fixture(t)
+  canvas.requestPointerLock=()=>undefined
+  const exit=t.mock.method(doc,'exitPointerLock')
+  press('KeyV')
+  root.dispose()
+  const next=scope()
+  createInput(next,canvas,base)
+  next.dispose()
+  grant()
+  assert.equal(exit.mock.callCount(),1)
+  assert.equal(doc.pointerLockElement,null)
+  assert.equal(getEventListeners(doc,'pointerlockchange').length,0)
+  assert.equal(getEventListeners(doc,'pointerlockerror').length,0)
+})
