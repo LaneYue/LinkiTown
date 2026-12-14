@@ -14,7 +14,7 @@ import {makeRegister} from './register.js'
 const {PI:pi,sin,cos}=Math,H=pi/2,V=T.Vector3
 const ink=0x253048,latte=0xfbe5af,oak=0xb76c43,cyan=0x20c8ba
 const navy='#15365e',milk='#fff6df'
-export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,texture,rect,disc,text,label,logo,ads}){
+export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,texture,rect,disc,text,label,logo,ads,profile}){
   const goods={...makeGoods(),...makeBakery(),...makeDeli()},stock=[]
   const menu=makeHotFood()
   const offers=Object.values({...goods,...menu}).flat().map(({sku,name,price})=>({id:sku,name,price}))
@@ -259,18 +259,10 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
   const subs=document.createElement('div')
   subs.id='sub';subs.setAttribute('role','status')
   document.body.appendChild(subs)
-  let visits=0,star=false,subtitles=true,metChisa=false
-  try{
-    visits=Number(localStorage.getItem('tsukimi.visits'))||0
-    star=localStorage.getItem('tsukimi.candy')==='yes'
-    metChisa=localStorage.getItem('tsukimi.chisa')==='yes'
-  }catch{}
+  let {visits,star,metChisa}=profile.history
+  let subtitles=true
   function remember(){
-    try{
-      localStorage.setItem('tsukimi.visits',String(visits))
-      if(star)localStorage.setItem('tsukimi.candy','yes')
-      if(metChisa)localStorage.setItem('tsukimi.chisa','yes')
-    }catch{}
+    profile.remember({visits,star,metChisa})
   }
   const dialogue={
     intro:'晚上好，我是值夜班的千咲。雨还没停呢。',
@@ -681,6 +673,11 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
   }
   return {update,draw,pick,action,rotate,reset,explainDrag,announce,audio,drinks:goods.drink,offers,
     connectCheckout(checkout){trade=checkout},
+    dispose(){
+      reset()
+      clerk.dispose?.()
+      subs.remove()
+    },
     heat(view){if(wasInside && !selected && atTill(view.position))action('heat')},
     get inspecting(){return selected!==null},
     mute(){audio.toggle()},

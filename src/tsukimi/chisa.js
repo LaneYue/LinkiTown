@@ -2,6 +2,7 @@ import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {counterArms} from './arms.js'
 import {makeClerk} from './clerk.js'
+import {createScene} from '../runtime/world/index.js'
 
 const {damp,clamp}=T.MathUtils
 const {sin,cos,PI}=Math
@@ -122,7 +123,8 @@ export function makeNightClerk(onFallback){
     clerk.root.position.set(1.19,.275,-2.35)
     return clerk
   }
-  const root=new T.Group()
+  const owner=createScene('tsukimi:clerk')
+  const {root}=owner
   root.position.set(1.19,.275,-2.145)
   root.scale.setScalar(.086)
   let step=()=>{},active=false
@@ -131,13 +133,18 @@ export function makeNightClerk(onFallback){
     const src=atob(data.textContent)
     const bytes=new Uint8Array(src.length)
     for(let i=0;i<src.length;i++)bytes[i]=src.charCodeAt(i)
-    const {scene}=await new GLTFLoader().parseAsync(bytes.buffer,'')
+    const scene=await owner.loadModel('tsukimi:clerk',async()=>{
+      const gltf=await new GLTFLoader().parseAsync(bytes.buffer,'')
+      return gltf.scene
+    })
+    if(!scene || owner.closed)return
     step=rig(root,scene)
-    root.add(scene)
     active=true
   }
   load().catch(e=>{
+    if(owner.closed)return
     console.error('Unable to load the local PMX conversion',e)
+    root.clear()
     const backup=makeClerk()
     root.scale.setScalar(1)
     root.position.set(0,0,0)
@@ -146,5 +153,5 @@ export function makeNightClerk(onFallback){
     step=backup.update
     onFallback?.('あかり')
   })
-  return {root,name:'千 咲',get isChisa(){return active},update(...args){step(...args)}}
+  return {root,name:'千 咲',dispose:owner.dispose,get isChisa(){return active},update(...args){step(...args)}}
 }

@@ -33,10 +33,11 @@ const walker=new T.PerspectiveCamera(66,1,.035,50)
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
 let street,input,session,walk,eye,inside=false,slide=0
 const shops=[{id:'tsukimi',offers:store.offers},...catalog.map(({meta,offers})=>({id:meta.id,offers}))]
-const runtime=createRuntime([tradingModule({shops}),{
+const runtime=createRuntime([tradingModule({shops,storage:home.storage}),{
   id:'town:street',
   requires:['economy'],
   setup(ctx){
+    ctx.onDispose(store.dispose)
     const checkout=createCheckout(ctx)
     store.connectCheckout(checkout)
     street=createStreet(scene,home,catalog,startAt,checkout)
