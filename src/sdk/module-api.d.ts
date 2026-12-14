@@ -1,6 +1,16 @@
 export type Component = Record<string, unknown>
 export type EntitySnapshot = {id: string, components: Record<string, Component>}
-export type Frame = {time: number, dt: number}
+export type Frame = Readonly<{time: number, dt: number, rain: number}>
+export interface PurchaseReceipt {
+  requestId: string
+  actor: string
+  shopId: string
+  items: {itemId: string, name: string, price: number, quantity: number}[]
+  total: number
+  balance: number
+  ownerId: string | null
+  share: number
+}
 
 /** 注册传短名，引用传完整的「模块 ID:短名」。 */
 export interface ModuleContext {
@@ -20,11 +30,13 @@ export interface ModuleContext {
     execute<R = unknown>(key: string, payload?: unknown): Promise<R>
   }
   events: {
+    on(key: 'economy:purchased', listener: (receipt: PurchaseReceipt) => void): () => void
     on<T>(key: string, listener: (data: T) => void): () => void
     emit(name: string, data?: unknown): void
   }
   services: {
     provide(name: string, version: number, api: object): string
+    get(key: 'economy:account', version: 1): {read(): Promise<{balance: number, items: Record<string, number>}>}
     get<T = unknown>(key: string, version: number): T
   }
 }

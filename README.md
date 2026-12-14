@@ -37,6 +37,7 @@ npm run dev:shop -- my-shop
 - [贡献指南](CONTRIBUTING.md) 介绍分支、PR 和认领铺位的约定。
 - [店铺接口 v1](docs/SHOP_API.md) 说明坐标、碰撞、交互、动画和资源释放。
 - [花店起步模板](templates/shop/index.js) 是小例子。[木漏日咖啡馆](shops/komorebi/index.js) 演示了合批渲染、点单响应与蒸汽。
+- 用 `npm run new:pack -- my-points` 生成一个订阅成交事件的积分扩展。组件、命令和跨模块服务见 [扩展开发指南](docs/PACK_API.md)。
 - [项目架构](docs/ARCHITECTURE.md)、[基础框架设计与开发阶段](docs/FOUNDATION.md) 和 [每日发布设计](docs/DEPLOYMENT.md) 供维护者阅读。
 
 ## 构建与发布

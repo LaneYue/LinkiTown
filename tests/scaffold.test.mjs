@@ -1,11 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtemp, readFile, readdir, realpath, rm} from 'node:fs/promises'
+import {mkdtemp, readFile, readdir, realpath, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {basename, dirname, join} from 'node:path'
 import {PerspectiveCamera} from 'three'
 import {discoverShops} from '../scripts/catalog.mjs'
 import {scaffoldShop} from '../scripts/new-shop.mjs'
+import {scaffoldPack} from '../scripts/new-pack.mjs'
+import {discoverPacks} from '../scripts/packs.mjs'
 import {mountShop, SIDEWALK} from '../src/city/shop.js'
 import {createShop} from '../templates/shop/index.js'
 
@@ -69,4 +71,25 @@ test('生成的模板可载入城镇，入口畅通，可从店内点选花牌',
   assert.ok(target)
   target.use()
   assert.match(line, /小雏菊/)
+})
+
+test('扩展按目录发现，支持空安装、移除、依赖校验和防覆盖', async t => {
+  const root = join(await temporaryShops(t), 'packs')
+  assert.deepEqual(await discoverPacks(root), [])
+  for (const id of ['../outside', 'economy', 'town']) await assert.rejects(scaffoldPack(root, id))
+  await scaffoldPack(root, 'points')
+  await assert.rejects(scaffoldPack(root, 'points'), /已存在/)
+  assert.deepEqual(await discoverPacks(root), [{id: 'points', requires: ['economy']}])
+  assert.equal(await readFile(join(root, 'points', 'index.js'), 'utf8'),
+    await readFile(new URL('../templates/pack/index.js', import.meta.url), 'utf8'))
+  const manifest = join(root, 'points', 'pack.json')
+  for (const [override, message] of [
+    [{id: 'bad'}, /目录名/], [{apiVersion: 2}, /apiVersion/],
+    [{requires: ['unknown']}, /缺少依赖/], [{requires: ['points']}, /循环依赖/]
+  ]) {
+    await writeFile(manifest, JSON.stringify({apiVersion: 1, id: 'points', ...override}))
+    await assert.rejects(discoverPacks(root), message)
+  }
+  await rm(join(root, 'points'), {recursive: true})
+  assert.deepEqual(await discoverPacks(root), [])
 })

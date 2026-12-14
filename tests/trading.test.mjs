@@ -8,6 +8,7 @@ import {createCheckout, tradingModule} from '../src/modules/trading.js'
 import {mountShop, SIDEWALK} from '../src/city/shop.js'
 import {readOffers} from '../scripts/catalog.mjs'
 import {createShop} from '../shops/komorebi/index.js'
+import {setup as setupPoints} from '../templates/pack/index.js'
 import meta from '../shops/komorebi/shop.json' with {type: 'json'}
 
 const menu = await readOffers(fileURLToPath(new URL('../shops/komorebi', import.meta.url)))
@@ -15,6 +16,24 @@ const shops = [
   {id: 'komorebi', offers: menu},
   {id: 'tsukimi', offers: [{id: 'drink-101', name: '月見珈琲', price: 150}]}
 ]
+
+test('积分模板通过公开事件和版本服务工作，整笔订单重试不重复奖励', async t => {
+  t.mock.method(console, 'info', () => {})
+  let street, points
+  const runtime = createRuntime([
+    tradingModule({shops}),
+    {id: 'points', requires: ['economy'], setup: setupPoints},
+    {id: 'town:street', requires: ['points'], setup(ctx) {
+      street = ctx
+      points = ctx.services.get('points:points', 1)
+    }}
+  ])
+  t.after(runtime.dispose)
+  const order = {requestId: 'one', shopId: 'komorebi', lines: [{sku: 'coffee', quantity: 1}]}
+  await street.commands.execute('economy:purchase', order)
+  await street.commands.execute('economy:purchase', order)
+  assert.equal(points.read(), 4)
+})
 
 test('咖啡馆价牌与便利店共用账户，独立扩展能订阅，重复订单只通知一次', async t => {
   let street, checkout, observer
