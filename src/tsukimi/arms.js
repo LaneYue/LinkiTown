@@ -3,7 +3,12 @@ import {Vector3,Quaternion,Matrix4} from 'three'
 export function counterArms(root,bones){
   const up=new Vector3(0,1,0),lateral=new Vector3(1,0,0),forward=new Vector3(0,0,1)
   const arms=['右','左'].map((side,i)=>{
-    const s=i?1:-1,get=name=>bones.get(side+name)
+    const s=i?1:-1
+    function get(name){
+      const bone=bones.get(side+name)
+      if(!bone)throw Error('千咲模型缺少骨骼 '+side+name)
+      return bone
+    }
     const upper=get('腕'),elbow=get('ひじ'),twist=get('手捩'),wrist=get('手首')
     const cuff=side==='右' && bones.get('Bone_HandTwist_R')
     const a=get('腕捩').position.clone().add(elbow.position)

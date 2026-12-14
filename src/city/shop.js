@@ -1,4 +1,7 @@
 import * as T from 'three'
+import {createScene} from '../runtime/world/index.js'
+import {createStorage} from '../runtime/storage/index.js'
+import {shopStorage} from '../runtime/storage/profile.js'
 
 export const SIDE = 16
 export const SIDEWALK = .159
@@ -45,10 +48,10 @@ export function disposeTree(root){
 
 // A shop always builds in metres around its own origin. Only the street
 // knows its world offset. No camera, renderer or mutable city state is passed in.
-export function mountShop(info,createShop,announce,state={},checkout){
+export function mountShop(info,createShop,announce,state={},checkout,{assets,storage=createStorage()}={}){
   const meta=Object.freeze({...info,indoor:Object.freeze([...info.indoor])})
-  const root=new T.Group()
-  root.name=meta.id
+  const scene=createScene(meta.id,null,assets)
+  const {root,signal,onDispose,loadModel}=scene
   const walls=[],targets=new Map(),raycaster=new T.Raycaster()
   const player=new T.Vector3(),point=new T.Vector3(),origin=new T.Vector3()
   let live=true,building=true,hooks={}
@@ -145,12 +148,20 @@ export function mountShop(info,createShop,announce,state={},checkout){
   function dispose(){
     if(!live)return
     live=false
-    try{hooks.dispose?.()}finally{targets.clear();walls.length=0;disposeTree(root)}
+    try{hooks.dispose?.()}finally{
+      // Detach borrowed meshes before collecting the shop's own resources.
+      scene.dispose()
+      targets.clear()
+      walls.length=0
+      disposeTree(root)
+    }
   }
   try{
     check(typeof createShop==='function','缺少 createShop(ctx) 导出')
     const say=s=>{if(live && !building)announce(String(s).slice(0,100))}
-    hooks=createShop(Object.freeze({meta,root,box,block,sign,interact,say,state,sell:checkout?sell:undefined}))??{}
+    hooks=createShop(Object.freeze({meta,root,box,block,sign,interact,say,state,
+      sell:checkout?sell:undefined,signal,onDispose,loadModel,storage:shopStorage(storage,meta.id)
+    }))??{}
     building=false
     check(typeof hooks==='object' && !hooks.then && ['update','dispose'].every(k=>hooks[k]===undefined || typeof hooks[k]==='function'),'createShop 必须同步返回生命周期对象或不返回')
     check(root.position.lengthSq()===0 && root.quaternion.w===1 && root.scale.equals(new T.Vector3(1,1,1)),'不要变换根节点')
@@ -159,7 +170,7 @@ export function mountShop(info,createShop,announce,state={},checkout){
     check(within(min.x,min.z) && within(max.x,max.z) && min.y>=-.02 && max.y<=7.001,'模型为空或超出用地')
     for(let z=2.8;z>=-.001;z-=.05)check(accessible(0,z),'门口中央通道被阻挡')
     root.position.y=SIDEWALK
-    return {root,meta,pick,update,accessible,dispose}
+    return {root,meta,pick,update,accessible,dispose,blocks:walls}
   }catch(error){
     dispose()
     throw error

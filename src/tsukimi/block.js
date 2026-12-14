@@ -3,6 +3,7 @@ import {nightSky} from '../city/night.js'
 import {cityBike} from './bike.js'
 import {vending} from './vending.js'
 import {plantPots} from './plants.js'
+import {createProfile} from '../runtime/storage/profile.js'
 import * as T from 'three'
 
 // The original corner occupies lot zero. Its shop interactions stay private to this module.
@@ -358,7 +359,8 @@ export function createHomeBlock(scene){
     // Undo the walking clearance for the actual shelf boards and counter.
     if(obstacles.length>count)fixtures.push(obstacles.at(-1).clone().expandByScalar(-radius))
   }
-  const store=openStore({town,local,box:shopBox,fixtures,cyl,rod,panel,shade,glow,texture,rect,disc,text,label,logo,ads})
+  const profile=createProfile(new URLSearchParams(location.search).get('profile'))
+  const store=openStore({town,local,box:shopBox,fixtures,cyl,rod,panel,shade,glow,texture,rect,disc,text,label,logo,ads,profile})
   for(let i=0;i<3;i++){
     box(-.77,.28,-.48-i*.63,.35,.006,.075,0xf68443)
     for(let s of [-1,1])box(-.77+s*.09,.283,-.63-i*.63,.262,.007,.052,0xf68443,false,-s*.56)
@@ -820,5 +822,5 @@ export function createHomeBlock(scene){
     })
   }
 
-  return {ground,town,obstacles,radius,store,clock,reflection,mirror,city,moveRain,doors,signs,rand,wetShader,glowMap}
+  return {ground,town,obstacles,radius,store,clock,reflection,mirror,city,moveRain,doors,signs,rand,wetShader,glowMap,storage:profile.storage}
 }

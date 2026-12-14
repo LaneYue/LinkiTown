@@ -116,3 +116,22 @@ test('卸载前已经提交的订单可以完成，旧店不再播放反馈', as
   await setImmediate()
   assert.deepEqual(captions, [])
 })
+
+test('跨店结账后重开档案保留同一账户，其他档案不继承余额或商品',async t=>{
+  const {createProfile}=await import('../src/runtime/storage/profile.js')
+  const {createMemoryBackend}=await import('../src/runtime/storage/index.js')
+  const db=createMemoryBackend()
+  function open(id){
+    let checkout
+    const runtime=createRuntime([
+      tradingModule({shops,storage:createProfile(id,db).storage,balance:1000}),
+      {id:'town:street',requires:['economy'],setup(ctx){checkout=createCheckout(ctx)}}
+    ])
+    t.after(runtime.dispose)
+    return checkout
+  }
+  await open('a').buy('komorebi',[{sku:'coffee',quantity:1}])
+  await open('a').buy('tsukimi',[{sku:'drink-101',quantity:1}])
+  assert.deepEqual(await open('b').read(),{balance:1000,items:{}})
+  assert.deepEqual(await open('a').read(),{balance:400,items:{'komorebi:coffee':1,'tsukimi:drink-101':1}})
+})
