@@ -77,7 +77,6 @@ export function film(renderer){
   })
   const mask=new T.Group()
   mask.renderOrder=100
-  let marked=null
   const mat=new T.ShaderMaterial({
     uniforms:{picture:{value:target.texture},focus:{value:0},flash:{value:0},outline:{value:0}},
     vertexShader:'varying vec2 v; void main(){v=uv; gl_Position=vec4(position.xy,0.,1.);}',
@@ -116,18 +115,23 @@ export function film(renderer){
   return (scene,camera,inspect,flash,item)=>{
     renderer.getDrawingBufferSize(size)
     target.setSize(size.x,size.y)
-    if(item && item!==marked){
-      marked=item
+    if(mask.children.length!==(item?.children.length??0)){
       mask.clear()
-      for(const part of item.children){
+      for(const part of item?.children??[]){
         const mesh=new T.Mesh(part.geometry,mark)
         mesh.matrixAutoUpdate=false
-        mesh.matrix.copy(part.matrixWorld)
         mask.add(mesh)
       }
     }
     const alpha=renderer.getClearAlpha()
     if(item){
+      // A shop may move or rebuild the same target while it stays under the cursor.
+      for(let i=0;i<item.children.length;i++){
+        const part=item.children[i],mesh=mask.children[i]
+        mesh.geometry=part.geometry
+        mesh.matrix.copy(part.matrixWorld)
+        mesh.matrixWorldNeedsUpdate=true
+      }
       renderer.setClearAlpha(1)
       scene.add(mask)
     }

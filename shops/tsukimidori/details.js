@@ -21,7 +21,8 @@ export function shopDetails(h,ctx){
      for(const x of [-3.65,-2.8])barrier(x,-4.005,.074,5.91);
      barrier(stairs.x,stairs.back,.925,.075);
    }else barrier(stairs.x,-4.005,.93,5.91);
-   const plaque=board(canClimb?-3.68:stairs.x,.77,-1.12,canClimb?.3:.68,.22,'#262638',(c,w,h)=>
+   // In v1 the stair blocker also stops sight rays. Keep the plaque in front.
+   const plaque=board(canClimb?-3.68:stairs.x,.77,canClimb?-1.12:stairs.start+.03,canClimb?.3:.68,.22,'#262638',(c,w,h)=>
      label(c,canClimb?'二階　↑':'二楼暂未开放',w/2,h/2,h*.54,'#ffdf99',w*.9));
    plaque.name='二楼指示牌';
    if(canClimb)b(-3.68,.43,-1.15,.046,.84,.045,iron);

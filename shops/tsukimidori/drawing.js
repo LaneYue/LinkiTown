@@ -58,10 +58,18 @@ export function drawingTools(){
     shape(tube,(x+u)/2,(y+v)/2,(z+t)/2,r,length,r,color,false,q)
   }
   function texture(w,h,draw){
-    if(typeof OffscreenCanvas==='undefined')return null
     const k=Math.min(1,640/Math.max(w,h))
-    const canvas=new OffscreenCanvas(Math.ceil(w*k),Math.ceil(h*k))
-    const c=canvas.getContext('2d')
+    const width=Math.ceil(w*k),height=Math.ceil(h*k)
+    let c=typeof OffscreenCanvas==='function' && new OffscreenCanvas(width,height).getContext('2d')
+    if(!c){
+      if(typeof document==='undefined')return null
+      const fallback=T.createCanvasElement()
+      fallback.width=width
+      fallback.height=height
+      c=fallback.getContext('2d')
+      if(!c)return null
+    }
+    const canvas=c.canvas
     c.scale(canvas.width/w,canvas.height/h)
     draw(c,w,h)
     const map=new T.CanvasTexture(canvas)
