@@ -39,6 +39,7 @@ npm run dev:shop -- my-shop
 - [花店起步模板](templates/shop/index.js) 是小例子。[木漏日咖啡馆](shops/komorebi/index.js) 演示了合批渲染、点单响应与蒸汽。
 - 用 `npm run new:pack -- my-points` 生成一个订阅成交事件的积分扩展。组件、命令和跨模块服务见 [扩展开发指南](docs/PACK_API.md)。
 - [项目架构](docs/ARCHITECTURE.md)、[基础框架设计与开发阶段](docs/FOUNDATION.md) 和 [每日发布设计](docs/DEPLOYMENT.md) 供维护者阅读。
+- [第二轮开发计划](docs/ROUND_2.md) 记录玩家、个人资产、店铺经营和世界时间的交付范围与验收路线。
 
 ## 构建与发布
 
