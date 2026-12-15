@@ -5,6 +5,7 @@ import {createPlayer} from './controller.js'
 
 const insideHome=p=>p.x>-6.55 && p.x<2.85 && p.z> -6.2 && p.z<.62
 const doorX=-.725,doorZ=.62
+const roadZ=7.55
 
 // This predicate also covers the street boundary and v1 shop floor plans.
 // The Rapier capsule can slide, but it cannot cut a corner that v1 forbids.
@@ -16,14 +17,33 @@ export function canPass(street,obstacles,x,z,opening){
   return !obstacles.some(({min,max})=>x>min.x && x<max.x && z>min.z && z<max.z)
 }
 
+// Stay on the flat road, clear of the curb at z=3.64. Prefer the entrance
+// line so holding W after landing still takes the player through the door.
+function roadSpawn(street,obstacles,center){
+  const entrance=center===0?doorX:center
+  for(let dx=0;dx<SIDE/2;dx+=.5){
+    for(const x of dx?[entrance-dx,entrance+dx]:[entrance]){
+      if(Math.abs(x-center)>SIDE/2-RADIUS)continue
+      for(let z=roadZ;z>=3.64+RADIUS;z-=.5){
+        if(canPass(street,obstacles,x,z,0))return {x,z}
+      }
+    }
+  }
+}
+
 // A walking session owns its simulation. Only neighbours supply colliders.
 // V1 rectangles already include a player margin, removed once for Rapier.
 export function createWalk(ctx,street,home){
+  let landing=roadSpawn(street,home.obstacles,street.lot?street.x:0)
+  if(!landing && street.lot!==0){
+    street.setLot?.(0)
+    landing=roadSpawn(street,home.obstacles,0)
+  }
   const physics=createPhysics(ctx)
   const tiles=new Map()
   let opening=0
   const player=createPlayer(ctx,physics,{
-    spawn:{x:street.lot?street.x:doorX,y:.005,z:7.55,pitch:.025},
+    spawn:{x:doorX,z:roadZ,...landing,y:.005,pitch:.025},
     canWalk:(x,z)=>canPass(street,home.obstacles,x,z,opening)
   })
   function load(lot,walls,shop){

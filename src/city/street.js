@@ -9,20 +9,12 @@ export const lotAt=x=>Math.max(0,Math.floor((x+SIDE/2)/SIDE))
 export function createStreet(scene,home,catalog,startAt,checkout){
   const world=createWorld(scene)
   const tenants=new Map(catalog.map(shop=>[shop.meta.lot,shop]))
-  const addresses=[0,...[...tenants.keys()].sort((a,b)=>a-b)]
-  const last=addresses.at(-1)
-  const loaded=new Map(),states=new Map()
+  const last=Math.max(0,...tenants.keys())
+  const loaded=new Map()
   let active=catalog.find(s=>s.meta.id===startAt)?.meta.lot??0
-  // Walking moves the active tile, not the last selected shop view.
-  let viewedLot=active
-  const homeBlock={ground:home.ground,objects:home.town}
   function removeTenant(tile){
     try{tile.shop?.dispose()}catch(e){console.error(tile.meta.id,e)}
     tile.shop=null
-  }
-  function dispose(){
-    world.dispose()
-    states.clear()
   }
   function failed(tile,error){
     console.error('店铺暂停运行',tile.meta.id,error)
@@ -44,9 +36,8 @@ export function createStreet(scene,home,catalog,startAt,checkout){
     tile.rain=makeScenery({ground,objects,home,meta,block})
     if(entry){
       try{
-        if(!states.has(meta.id))states.set(meta.id,{})
         const announce=text=>{if(lot===active)home.store.announce(text)}
-        tile.shop=mountShop(meta,entry.factory(),announce,states.get(meta.id),checkout,{
+        tile.shop=mountShop(meta,entry.factory(),announce,{},checkout,{
           assets:world.assets,storage:home.storage
         })
         objects.add(tile.shop.root)
@@ -54,20 +45,19 @@ export function createStreet(scene,home,catalog,startAt,checkout){
     }
     loaded.set(lot,tile)
   }
-  let lastActive=-1,lastWalking=false
-  function focus(lot,walking){
-    if(world.closed || (lastActive===lot && lastWalking===walking))return
-    lastActive=active=lot
-    lastWalking=walking
-    const radius=walking?1:0
-    homeBlock.ground.visible=homeBlock.objects.visible=lot<=radius
-    // Acquire the next street before releasing any shared assets on the old one.
-    for(let n=Math.max(1,lot-radius);n<=Math.min(last,lot+radius);n++){
-      if(!loaded.has(n))world.load('lot:'+n,scope=>load(n,scope))
-    }
-    for(const n of loaded.keys())if(Math.abs(n-lot)>radius)world.unload('lot:'+n)
+  // Keep the actual shops and the road across vacant lots in one scene.
+  // Only the ground player's collision neighbourhood changes as they travel.
+  try{
+    for(let n=1;n<=last;n++)world.load('lot:'+n,scope=>load(n,scope))
+  }catch(error){
+    world.dispose()
+    throw error
+  }
+  function setLot(lot){
+    if(!world.closed && Number.isInteger(lot) && lot>=0 && lot<=last)active=lot
   }
   function canWalk(x,z){
+    if(!Number.isFinite(x) || !Number.isFinite(z))return false
     if(Math.abs(z)>SIDE/2-RADIUS || x< -SIDE/2+RADIUS || x>(last+.5)*SIDE-RADIUS)return false
     const n=lotAt(x)
     if(n===0)return true
@@ -78,13 +68,11 @@ export function createStreet(scene,home,catalog,startAt,checkout){
       (!tile.shop || tile.shop.accessible(local,z))
   }
   function frame(time,dt,walker,rainLevel,visitLot){
-    focus(walker?lotAt(walker.position.x):active,!!walker)
-    if(walker)home.city.position.x=walker.position.x
+    if(walker)setLot(lotAt(walker.position.x))
     for(const tile of loaded.values()){
-      if(!tile.ground.visible)continue
       tile.rain(time,rainLevel)
       try{tile.shop?.update(time,dt,walker?.position)}catch(error){failed(tile,error)}
-      if(walker)visitLot?.(tile.meta.lot,tile.walls,tile.shop)
+      if(walker && Math.abs(tile.meta.lot-active)<=1)visitLot?.(tile.meta.lot,tile.walls,tile.shop)
     }
   }
   function pick(camera,x=0,y=0){
@@ -99,30 +87,11 @@ export function createStreet(scene,home,catalog,startAt,checkout){
       if(tile)failed(tile,error)
     }
   }
-  function cycle(delta){
-    const list=delta>0?addresses:[...addresses].reverse()
-    select(list.find(n=>(n-active)*delta>0)??list[0])
-  }
   function mirrorPass(mirroring){
     home.ground.visible=!mirroring && home.town.visible
     for(const tile of loaded.values())tile.ground.visible=!mirroring && tile.objects.visible
   }
-  function select(lot){
-    if(lot!==0 && !tenants.has(lot))return
-    viewedLot=lot
-    focus(lot,false)
-  }
-  function restoreView(){
-    select(viewedLot)
-  }
-  function suspend(){
-    homeBlock.ground.visible=homeBlock.objects.visible=false
-    for(const n of loaded.keys())world.unload('lot:'+n)
-    lastActive=-1
-  }
-  if(startAt===null)suspend()
-  else focus(active,false)
-  return {frame,pick,action,canWalk,cycle,select,restoreView,suspend,mirrorPass,dispose,
+  return {frame,pick,action,canWalk,setLot,mirrorPass,dispose:world.dispose,
     get pending(){return world.assets.pending},
     get lot(){return active},get x(){return active*SIDE}}
 }
