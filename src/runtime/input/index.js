@@ -1,13 +1,14 @@
 import {createPointerLock} from './pointer-lock.mjs'
 
 const movementKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'])
+const flightKeys=new Set([...movementKeys,'Space','ShiftLeft','ShiftRight','ControlLeft','ControlRight'])
 const buttons={KeyQ:'putBack',KeyB:'basket',KeyH:'heat',KeyE:'action'}
 
 // Actions are synchronous. The character controller consumes motion on its
 // fixed ticks; input events never start another animation loop.
 export function createInput(ctx,canvas,base){
   const doc=canvas.ownerDocument,win=doc.defaultView
-  const keys=new Set(),layers=[]
+  const keys=new Set(),layers=[],flightPointers=new Map()
   let walking=false,disposed=false,drag,stick,target,altTap,tapTimer,productClick
   let lastPointer='mouse',cursor=null
   const aim=doc.createElement('div')
@@ -21,15 +22,17 @@ export function createInput(ctx,canvas,base){
   const inspecting=()=>active().inspect?.()
   function reset(){
     keys.clear()
-    for(const p of [drag,stick]){
+    for(const p of [drag,stick,...flightPointers.values()]){
       if(p && canvas.hasPointerCapture?.(p.id))canvas.releasePointerCapture(p.id)
     }
+    flightPointers.clear()
     drag=stick=target=null
     aim.hidden=true
     altTap=productClick=false
     clearTimeout(tapTimer)
   }
   function view(next,useMouse=true){
+    if(next)base.stopFlight?.()
     walking=next
     if(!next)clearContexts()
     base.view(next)
@@ -37,11 +40,21 @@ export function createInput(ctx,canvas,base){
   }
   function pause(){
     cursor=null
+    if(!walking)base.stopFlight?.()
     if(mouse.mode==='look' || mouse.mode==='pending')mouse.set('paused')
     else reset()
   }
   function canWalk(){
     return walking && (mouse.looking || mouse.mode==='off' || mouse.mode==='drag')
+  }
+  function flightMotion(){
+    if(walking || disposed)return {x:0,y:0,z:0,boost:false}
+    return {
+      x:(keys.has('KeyD')||keys.has('ArrowRight'))-(keys.has('KeyA')||keys.has('ArrowLeft')),
+      z:(keys.has('KeyS')||keys.has('ArrowDown'))-(keys.has('KeyW')||keys.has('ArrowUp')),
+      y:keys.has('Space')-(keys.has('ShiftLeft')||keys.has('ShiftRight')),
+      boost:keys.has('ControlLeft')||keys.has('ControlRight')
+    }
   }
   function motion(layer){
     if(layer!==layers.at(-1) || !canWalk() || inspecting())return {x:0,z:0,turn:0}
@@ -86,9 +99,29 @@ export function createInput(ctx,canvas,base){
     const x=e.clientX,y=e.clientY
     cursor=x>=0 && x<win.innerWidth && y>=0 && y<win.innerHeight?{x,y}:null
   }
-  function bind(node,name,handler){
-    node.addEventListener(name,handler)
-    ctx.onDispose(()=>node.removeEventListener(name,handler))
+  function flyDrag(e){
+    const p=flightPointers.get(e.pointerId)
+    if(!p)return
+    const dx=e.clientX-p.x,dy=e.clientY-p.y
+    if(!dx && !dy)return
+    if(flightPointers.size===2){
+      const [a,b]=flightPointers.values(),other=p===a?b:a
+      const before=Math.hypot(p.x-other.x,p.y-other.y)
+      const after=Math.hypot(e.clientX-other.x,e.clientY-other.y)
+      // Each finger contributes half of the change in the midpoint.
+      base.flyPan?.(dx/2,dy/2)
+      if(before>1 && after>1 && before!==after)base.flyZoom?.(Math.log(before/after))
+    }else if(p.pan)base.flyPan?.(dx,dy)
+    else{
+      const scale=3/Math.min(win.innerWidth,win.innerHeight)
+      base.flyLook?.(-dx*scale,-dy*scale)
+    }
+    p.x=e.clientX
+    p.y=e.clientY
+  }
+  function bind(node,name,handler,options){
+    node.addEventListener(name,handler,options)
+    ctx.onDispose(()=>node.removeEventListener(name,handler,options))
   }
   ctx.onDispose(()=>{
     disposed=true
@@ -107,6 +140,14 @@ export function createInput(ctx,canvas,base){
       return
     }
     altTap=false
+    if(!walking && !e.metaKey && !e.altKey && flightKeys.has(e.code)){
+      // Preserve browser shortcuts and keyboard activation of focused buttons.
+      if(e.ctrlKey && e.code.startsWith('Key') && !keys.has(e.code))return
+      if(e.code==='Space' && e.target?.tagName==='BUTTON')return
+      if(movementKeys.has(e.code) || e.code==='Space')e.preventDefault()
+      if(!e.repeat)keys.add(e.code)
+      return
+    }
     if(e.ctrlKey || e.metaKey || e.altKey)return
     if(canWalk() && movementKeys.has(e.code)){
       e.preventDefault()
@@ -137,7 +178,13 @@ export function createInput(ctx,canvas,base){
   bind(canvas,'dblclick',e=>{
     if(!walking || !productClick)view(!walking,lastPointer==='mouse' && !e.sourceCapabilities?.firesTouchEvents)
   })
-  bind(canvas,'contextmenu',e=>{if(walking)e.preventDefault()})
+  bind(canvas,'contextmenu',e=>e.preventDefault())
+  bind(canvas,'wheel',e=>{
+    if(walking || !base.flyZoom || !e.deltaY)return
+    e.preventDefault()
+    const unit=e.deltaMode===1?16:e.deltaMode===2?win.innerHeight:1
+    base.flyZoom(e.deltaY*unit*.001)
+  },{passive:false})
   bind(canvas,'pointerenter',track)
   bind(canvas,'pointerleave',e=>{if(e.pointerType==='mouse' && !doc.pointerLockElement)cursor=null})
   bind(canvas,'pointerdown',e=>{
@@ -145,7 +192,14 @@ export function createInput(ctx,canvas,base){
     altTap=productClick=false
     lastPointer=e.pointerType
     base.unlock?.()
-    if(!walking || mouse.mode==='pending')return
+    if(!walking){
+      if(e.button!==0 && e.button!==2)return
+      if(flightPointers.size>=2)return
+      canvas.setPointerCapture(e.pointerId)
+      flightPointers.set(e.pointerId,{id:e.pointerId,x:e.clientX,y:e.clientY,pan:e.button===2})
+      return
+    }
+    if(mouse.mode==='pending')return
     if(e.button===2){clearTimeout(tapTimer);active().putBack?.();return}
     if(e.button!==0)return
     if(mouse.mode==='paused' && e.pointerType==='mouse'){mouse.set('look');return}
@@ -157,6 +211,7 @@ export function createInput(ctx,canvas,base){
     else drag={...start,target:mouse.pointing?pointerTarget(cursor):target}
   })
   function release(e){
+    flightPointers.delete(e.pointerId)
     if(e.pointerId===drag?.id)drag=null
     if(e.pointerId===stick?.id)stick=null
   }
@@ -195,6 +250,7 @@ export function createInput(ctx,canvas,base){
   })
   bind(canvas,'pointermove',e=>{
     track(e)
+    if(!walking)return flyDrag(e)
     if(mouse.mode!=='off' && e.pointerType==='mouse')return
     if(e.pointerId===stick?.id){
       stick.dx=(e.clientX-stick.x)/48
@@ -207,7 +263,7 @@ export function createInput(ctx,canvas,base){
       turn(dx,dy,3/Math.min(win.innerWidth,win.innerHeight),true)
     }
   })
-  return {motion:()=>motion(),updateAim,pushContext,
+  return {motion:()=>motion(),flightMotion,updateAim,pushContext,
     toggleView(useMouse=true){if(!disposed)view(!walking,useMouse)},
     get walking(){return walking},get mode(){return mouse.mode}}
 }

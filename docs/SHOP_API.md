@@ -76,7 +76,7 @@ export function createShop(ctx) {
 ```js
 return {
   update({time, dt, player, inside}) {
-    // time、dt 为秒。player 是本地坐标，模型模式为 null。
+    // time、dt 为秒。player 是本地坐标，空中飞行时为 null。
     // 此向量复用，需保存时用 player.clone()。
     lamp.rotation.y = .1 * Math.sin(time)
   },
@@ -86,14 +86,14 @@ return {
 }
 ```
 
-玩家在相邻地块时也可能收到 `update`。进入欢迎语应在 `inside` 从假变真时触发，不能每帧调用。城镇回收根节点下的几何、材质和常见纹理，不同店之间别共享这些对象。
+空中和步行共用同一批店铺，玩家远离后也会收到 `update`。进入欢迎语应在 `inside` 从假变真时触发，不能每帧调用。城镇回收根节点下的几何、材质和常见纹理，不同店之间别共享这些对象。
 
 ## 4. 素材、代码与验证
 
 - 允许从本店用相对路径导入 JS、MJS、JSON、PNG、JPG、JPEG、WebP 和 GLB。图片、GLB 以内联数据 URL 导入。使用带贴图的自包含 GLB，不附带外部网址。单店目录所有文件合计上限 4 MiB。
 - 可导入 `three` 与 `three/addons/`。不引用其他店铺、引擎内部模块或远程脚本。禁止读写页面全局状态、请求外部服务、启动第二个渲染循环、私自监听按键。模型和动态物体在运行时也须保持在边界内。
 - 实店检查使用 Node 调用入口和更新函数。浏览器专有的贴图加载应加环境判断；交互代理和碰撞请同步创建，异步资源完成时检查本店是否已卸载。审核前先看代码，自动检查不提供沙箱。
-- 用 `npm run dev:shop -- my-shop` 定位到本店，按 `V` 入街，测试进出、碰撞、互动、返回邻店。按 `Esc` 回模型，再用左右方括号切换。提交前执行 `npm test`、`npm run build:town`。
+- 用 `npm run dev:shop -- my-shop` 定位到本店，按 `V` 入街，测试进出、碰撞、互动、返回邻店。按 `Esc` 回到空中，再用左右方括号切换。提交前执行 `npm test`、`npm run build:town`。
 
 ## 5. 可选的商品结算
 
