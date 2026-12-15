@@ -8,6 +8,33 @@ import {serve} from './service.js'
 // Original shop coordinates are measured from the facade. Center its sliding
 // door on the town walkway and apply the same transform to every footprint.
 export function createShop(ctx) {
+  // The street owns the camera. Mirror its rest state only for the active
+  // seat, including when movement, a menu action or leaving the view ends it.
+  let occupied=null;
+  function clearSeat(){
+    const previous=occupied;
+    occupied=null;
+    previous?.onStand();
+  }
+  if(ctx.rest && !ctx.sit){
+    const {rest}=ctx;
+    function stand(){
+      if(!occupied)return false;
+      rest(occupied.position,occupied.lookAt);
+      clearSeat();
+      return true;
+    }
+    ctx={...ctx,stand,sit(seat){
+      stand();
+      if(!rest(seat.position,seat.lookAt)){
+        ctx.say('请靠近座位，直接点击坐垫。');
+        return false;
+      }
+      occupied=seat;
+      return true;
+    }};
+  }
+  ctx.state.seatId=null;
   const host=drawingTools()
   const {T,batch,paint,texture,plane,box:b,shape,cylinder:cy,rod,glow,cube,sphere}=host;
   const X=0, Z=0, Y=0, PI=Math.PI;
@@ -57,7 +84,7 @@ export function createShop(ctx) {
       if(ctx.sit && !sat)return;
       ctx.state.seatId=s.id;paintSeats();
       const isBar=s.id.startsWith('bar-');
-      ctx.say((isBar?'吧台 '+(Number(s.id.split('-')[1])+1)+' 号':'靠窗座位')+'已入座。点桌上「お品書き」点单'+(sat?'；按 Q 或移动键起身。':'。'));
+      ctx.say((isBar?'吧台 '+(Number(s.id.split('-')[1])+1)+' 号':'靠窗座位')+(sat?'已入座。点桌上「お品書き」点单，移动即可起身。':'已选中。点桌上「お品書き」点单。'));
     },1.55);
     paintSeats();
   }
@@ -377,7 +404,8 @@ export function createShop(ctx) {
   const service=serve(ctx,context);
   let opening=0,wasInside=false;
   function inside(x,z){return Math.abs(x)<2.75&&z<0&&z> -8}
-  return {dispose:service.dispose,update({time,dt,player,inside}){
+  return {dispose:service.dispose,update({time,dt,player,inside,resting}){
+    if(occupied && resting===false)clearSeat();
     const p=player?eye.copy(player).sub(shop.position).divide(shop.scale):null;
     if(inside&&!wasInside)ctx.say('欢迎光临月見鳥！点坐垫入座，点桌上的「お品書き」立牌看菜单。')
     wasInside=inside;

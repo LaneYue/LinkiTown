@@ -6,10 +6,19 @@ export function shopDetails(h,ctx){
  const notice='二楼 · 当前区域暂未开放';
  let atLanding=false,privacy=false,inWashroom=false;
  let doorLabel,doorControl,updateWashroom;
- // Only the local preview offers a walking surface. A flat v1 street must
- // stop at the foot of the stairs instead of walking through the treads.
- const canClimb=typeof ctx.walkSurface==='function';
- if(canClimb)ctx.walkSurface((lotX,lotZ)=>{
+ // Align the collision steps with the rendered treads. Only older preview
+ // hosts need the continuous surface. Flat streets retain the foot barrier.
+ const surface=typeof ctx.walkSurface==='function';
+ const steps=!surface && typeof ctx.cuboid==='function';
+ const canClimb=surface||steps;
+ const closeDoor=ctx.gate?.(shop.position.x+1.357*shop.scale.x,shop.position.z-6.185*shop.scale.z,
+   1.15*shop.scale.x,.06*shop.scale.z);
+ function tread(z,y,depth){
+   const height=shop.position.y+y*shop.scale.y;
+   ctx.cuboid(shop.position.x+stairs.x*shop.scale.x,height/2,shop.position.z+z*shop.scale.z,
+     .897*shop.scale.x,height,depth*shop.scale.z)
+ }
+ if(surface)ctx.walkSurface((lotX,lotZ)=>{
    const x=(lotX-shop.position.x)/shop.scale.x,z=(lotZ-shop.position.z)/shop.scale.z;
    if(privacy && x>.77 && x<1.95 && Math.abs(z+6.185)<.245)return null;
    if(Math.abs(x-stairs.x)>.425 || z>=stairs.start || z<stairs.back)return 0;
@@ -22,13 +31,14 @@ export function shopDetails(h,ctx){
      barrier(stairs.x,stairs.back,.925,.075);
    }else barrier(stairs.x,-4.005,.93,5.91);
    // In v1 the stair blocker also stops sight rays. Keep the plaque in front.
-   const plaque=board(canClimb?-3.68:stairs.x,.77,canClimb?-1.12:stairs.start+.03,canClimb?.3:.68,.22,'#262638',(c,w,h)=>
+   const plaque=board(canClimb?-3.68:stairs.x,.77,canClimb?stairs.start+.10:stairs.start+.03,canClimb?.3:.68,.22,'#262638',(c,w,h)=>
      label(c,canClimb?'二階　↑':'二楼暂未开放',w/2,h/2,h*.54,'#ffdf99',w*.9));
    plaque.name='二楼指示牌';
-   if(canClimb)b(-3.68,.43,-1.15,.046,.84,.045,iron);
-   else ctx.interact(plaque,()=>ctx.say(notice),2.5);
+   if(canClimb)b(-3.68,.43,stairs.start+.07,.046,.84,.045,iron);
+   ctx.interact(plaque,()=>ctx.say(notice),2.5);
    for(let j=0;j<18;j++){
      const z=stairs.start+(stairs.end-stairs.start)*(j+.5)/18,y=stairs.top*(j+1)/18;
+     if(steps)tread(z,y,(stairs.start-stairs.end)/18);
      b(-3.224,y-.041,z,.897,.082,.29,slate,true);
      b(-3.224,y-.018,z+.14,.898,.037,.018,0xb29977);
      if(j%2===0)rod(-3.65,y,z,-3.65,y+.93,z,.023,iron)
@@ -38,6 +48,7 @@ export function shopDetails(h,ctx){
      rod(x,1.034,-1.08,x,4.13,-5.91,.036,iron);
      for(let z of [-5.91,-6.94])b(x,1.6,z,.074,3.2,.074,iron)
    }
+   if(steps)tread((stairs.end+stairs.back)/2,stairs.top,stairs.end-stairs.back);
    b(-3.21,3.138,-6.44,.927,.123,1.137,slate,true);
    for(let z of [-5.91,-6.44,-6.96])b(-3.65,3.65,z,.047,.93,.047,iron);
    for(let y of [3.59,4.12]){b(-3.65,y,-6.44,.051,.05,1.12,iron);b(-3.22,y,-6.96,.91,.05,.052,iron)}
@@ -142,6 +153,7 @@ export function shopDetails(h,ctx){
  function toggleDoor(){
    if(!inWashroom){ctx.say('请先走进卫生间，再按内侧开关。');return}
    privacy=!privacy;
+   closeDoor?.(privacy);
    ctx.say(privacy?'门已关好。再按墙上开关或门内的牌子开门。':'门已打开。')
  }
 
@@ -153,7 +165,7 @@ export function shopDetails(h,ctx){
    if(inside&&!inWashroom)ctx.say('点击马桶坐下，点击水龙头开关水。转身可按墙上的开关关门。');
    inWashroom=!!inside;
    updateWashroom(t,inWashroom);
-   if(!inside)privacy=false;
+   if(!inside&&privacy){privacy=false;closeDoor?.(false)}
    doorLabel.visible=privacy;
    doorControl.visible=!privacy;
    for(const {x,w,d} of doors){
