@@ -31,6 +31,9 @@ test('订单使用目录价格，抽成与留存之和等于实付，重复提�
   assert.equal(shops.cafe.turnover, 450)
   assert.equal(shops.cafe.stock['cafe:coffee'], 0)
   assert.deepEqual(containers.buyer.items, {'cafe:coffee': 1})
+  assert.deepEqual(await ledger.statement('buyer'), {
+    balance: 550, transactions: [{title: '手冲 ×1', delta: -450, balance: 550}]
+  })
 })
 
 test('竞争最后一件库存只成功一次，整单失败回滚所有变更', async () => {

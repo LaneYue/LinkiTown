@@ -499,7 +499,7 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
     if(!cart.length){
       trade.read().then(({balance,items})=>{
         const count=Object.values(items).reduce((sum,n)=>sum+n,0)
-        announce('余额 ¥'+balance+' · 已购 '+count+' 件')
+        announce('余额 ¥'+balance+' · 随身 '+count+' 件')
       },error=>announce(error.message))
       if(!bagged)return
     }

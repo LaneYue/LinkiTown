@@ -77,7 +77,10 @@ export interface ModuleContext {
     get(key: 'economy:items', version: 1): {define(name: string, definition: ItemDefinition): string}
     get(key: 'economy:inventory', version: 1): InventoryService
     get(key: 'town:ui:apps', version: 1): AppService
-    get(key: 'economy:account', version: 1): {read(): Promise<{balance: number, items: Record<string, number>}>}
+    get(key: 'economy:account', version: 1): {
+      read(): Promise<{balance: number, items: Record<string, number>}>
+      statement(): Promise<{balance: number, transactions: Array<{title: string, delta: number, balance: number}>}>
+    }
     get<T = unknown>(key: string, version: number): T
   }
 }

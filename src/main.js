@@ -9,6 +9,7 @@ import {createTownOverview,entryShop,overviewDirection,overviewFrame} from './ci
 import {createRuntime,createScope} from './core/runtime.js'
 import {tradingModule,createCheckout} from './modules/trading.js'
 import {createPanels} from './ui/panels.js'
+import {setupPhone} from './ui/phone.js'
 import {catalog,startAt,packs} from 'town:shops'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 
@@ -116,6 +117,10 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage}),{
     panels=createPanels(ctx,input)
     ctx.services.provideScoped('apps',1,panels.bind)
   }
+},{
+  id:'town:phone',
+  requires:['town:ui','economy'],
+  setup(ctx){setupPhone(ctx,panels)}
 },...packs])
 controls.target.x=street.x
 let orbitLot=street.x

@@ -142,6 +142,21 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
       items: counts(data.containers[actor])
     }))
   }
+  function statement(actor) {
+    return read(data => {
+      const transactions = []
+      for (const {receipt} of Object.values(data.orders)) {
+        if (receipt.actor !== actor) continue
+        if (receipt.items) {
+          const title = receipt.items.map(item => item.name + ' ×' + item.quantity).join('、')
+          transactions.push({title, delta: -receipt.total, balance: receipt.balance})
+        } else if (receipt.delta !== undefined) {
+          transactions.push({title: receipt.title, delta: receipt.delta, balance: receipt.balance})
+        }
+      }
+      return {balance: entry(data.wallets, actor), transactions: transactions.reverse()}
+    })
+  }
   const players = createPlayers({read, transact, profile: storage?.profile ?? 'default'})
   function use(actor, {requestId, id}) {
     return order(actor, requestId, ['use', id], data => items.use(data, actor, id, players))
@@ -152,5 +167,5 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
       return data
     })
   }
-  return {purchase, transfer: inventory.transfer, inventory, account, players, items, use, snapshot}
+  return {purchase, transfer: inventory.transfer, inventory, account, statement, players, items, use, snapshot}
 }

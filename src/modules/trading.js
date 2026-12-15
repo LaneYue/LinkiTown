@@ -10,7 +10,10 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
         {id: 'home:fridge', ownerId: playerId, name: '冰箱', capacity: 12, accepts: ['food', 'drink']}
       ]
       const ledger = createEconomy({shops, storage, accounts: [{id: playerId, balance}], containers})
-      ctx.services.provide('account', 1, {read: () => ledger.account(playerId)})
+      ctx.services.provide('account', 1, {
+        read: () => ledger.account(playerId),
+        statement: () => ledger.statement(playerId)
+      })
       ctx.services.provideScoped('player', 1, owner => ledger.players.bind(playerId, owner))
       ctx.services.provideScoped('items', 1, owner => ledger.items.bind(owner))
       ctx.services.provideScoped('inventory', 1, owner => ledger.inventory.bind(playerId, owner))
@@ -43,8 +46,9 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
 export function createCheckout(ctx) {
   const {read} = ctx.services.get('economy:account', 1)
   function buy(shopId, lines) {
-    const requestId = crypto.getRandomValues(new Uint32Array(4)).join('-')
-    return ctx.commands.execute('economy:purchase', {shopId, requestId, lines})
+    return ctx.commands.execute('economy:purchase', {shopId, requestId: newRequestId(), lines})
   }
   return {read, buy}
 }
+
+export const newRequestId = () => crypto.getRandomValues(new Uint32Array(4)).join('-')
