@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {film} from './city/night.js'
 import {createInput} from './runtime/input/index.js'
-import {createWalk,canPass} from './runtime/player/town.js'
+import {createWalk,canPass,updateStreet} from './runtime/player/town.js'
 import {createEye} from './runtime/player/camera.js'
 import {createHomeBlock} from './tsukimi/block.js'
 import {createStreet} from './city/street.js'
@@ -35,7 +35,7 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage}),{
     store.connectCheckout(checkout)
     street=createStreet(scene,home,catalog,startAt,checkout)
     return {
-      update({time,dt,rain}){street.frame(time,dt,input.walking?walker:null,rain,walk?.visit)},
+      update(frame){updateStreet(street,walk,frame)},
       dispose:street.dispose
     }
   }

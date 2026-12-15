@@ -76,6 +76,9 @@ export function createWalk(ctx,street,home){
       for(const {x,z,w,d} of walls)box(x,1,z,w-RADIUS,1,d-RADIUS)
       for(const [x,z,X,Z] of shop?.blocks??[])box((x+X)/2,1,(z+Z)/2,(X-x)/2,1,(Z-z)/2)
     }
+    for(const {center:at,half} of shop?.cuboids??[]){
+      box(at.x,SIDEWALK+at.y,at.z,half.x,half.y,half.z)
+    }
     tiles.set(lot,tile)
   }
   function area({min,max}){return (max.x-min.x)*(max.z-min.z)}
@@ -96,6 +99,9 @@ export function createWalk(ctx,street,home){
         tiles.delete(lot)
       }
     }
+    const shop=tiles.get(street.lot)?.shop
+    if(shop?.restView&&(motion.x||motion.z||motion.turn))shop.stand()
+    player.pose.rest=shop?.restView
     let distance=0
     physics.update(frame,dt=>{
       const p=player.pose
@@ -109,8 +115,24 @@ export function createWalk(ctx,street,home){
     return {distance,opening,inside:insideHome(player.pose)}
   }
   ctx.onDispose(()=>{
-    for(const tile of tiles.values())tile.scope.dispose()
+    for(const tile of tiles.values()){
+      tile.shop?.stand?.()
+      tile.scope.dispose()
+    }
     tiles.clear()
   })
-  return {visit,update,look:player.look,pose:player.pose}
+  function look(yaw,pitch){
+    const rest=player.pose.rest
+    if(!rest)return player.look(yaw,pitch)
+    rest.yaw+=yaw
+    rest.pitch=Math.max(-1.48,Math.min(1.48,rest.pitch+pitch))
+  }
+  const body={position:player.pose}
+  return {visit,update,look,pose:player.pose,body}
+}
+
+// Keep lot selection and shop triggers on the physical player. The view
+// camera can move independently when a player uses a seat or bed.
+export function updateStreet(street,walk,{time,dt,rain}){
+  street.frame(time,dt,walk?.body,rain,walk?.visit)
 }

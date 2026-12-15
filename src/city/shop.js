@@ -10,6 +10,7 @@ const within = (x,z) => x>=-6.001 && x<=6.001 && z>=-6.001 && z<=2.501
 const finite = (...args) => args.every(Number.isFinite)
 const positive = (...args) => args.every(v=>Number.isFinite(v) && v>0)
 const contains = ([a,b,c,d],x,z,r=0) => x>a-r && x<c+r && z>b-r && z<d+r
+const inEntrance = ({min,max}) => min.x<RADIUS && max.x>-RADIUS && min.z<2.8+RADIUS && max.z>-RADIUS
 
 function letterMaterial(text,bg,fg,ratio){
   if(typeof document==='undefined')return new T.MeshBasicMaterial() // geometry tests
@@ -52,7 +53,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,sto
   const meta=Object.freeze({...info,indoor:Object.freeze([...info.indoor])})
   const scene=createScene(meta.id,null,assets)
   const {root,signal,onDispose,loadModel}=scene
-  const walls=[],targets=new Map(),raycaster=new T.Raycaster()
+  const walls=[],cuboids=[],targets=new Map(),raycaster=new T.Raycaster()
   const player=new T.Vector3(),point=new T.Vector3(),origin=new T.Vector3()
   let live=true,building=true,hooks={}
   const check=(ok,msg)=>{if(!ok)throw Error(meta.id+' · '+msg)}
@@ -61,6 +62,42 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,sto
     const bounds=[x-w/2,z-d/2,x+w/2,z+d/2]
     check(within(bounds[0],bounds[1]) && within(bounds[2],bounds[3]),'碰撞体超出铺位')
     walls.push(bounds)
+  }
+  // Keep height-aware bodies out of the legacy XZ wall list.
+  function cuboid(x,y,z,w,h,d,{blocksSight=true}={}){
+    check(building && finite(x,y,z) && positive(w,h,d) && typeof blocksSight==='boolean',
+      '三维碰撞体须在初始化时定义，尺寸须为正数')
+    const half=new T.Vector3(w/2,h/2,d/2)
+    const center=new T.Vector3(x,y,z)
+    const bounds=new T.Box3(center.clone().sub(half),center.clone().add(half))
+    const {min,max}=bounds
+    check(within(min.x,min.z)&&within(max.x,max.z)&&min.y>=-.001&&max.y<=7.001,'三维碰撞体超出铺位')
+    if(inEntrance(bounds)){
+      const step=max.y<=.22
+      check(step || min.y>=1.7,'三维碰撞体阻挡门口中央通道')
+      // A legal step and lintel can still pinch the capsule between them.
+      for(const {bounds:other} of cuboids){
+        if(!inEntrance(other) || step===(other.max.y<=.22))continue
+        if(min.z>=other.max.z+2*RADIUS || other.min.z>=max.z+2*RADIUS)continue
+        const clearance=step?other.min.y-max.y:min.y-other.max.y
+        check(clearance>=1.7-1e-6,'三维碰撞体导致门口中央通道净高不足')
+      }
+    }
+    cuboids.push({center,half,bounds,blocksSight})
+  }
+
+  let resting=null,using=false
+  function stand(){resting=null}
+  function rest(eye,lookAt){
+    if(!using||!live)return false
+    if(resting){stand();return false}
+    const valid=p=>Array.isArray(p)&&p.length===3&&finite(...p)&&within(p[0],p[2])&&p[1]>=0&&p[1]<=7
+    if(!valid(eye)||!valid(lookAt))return false
+    const at=new T.Vector3(...eye),dir=new T.Vector3(...lookAt).sub(at)
+    if(dir.lengthSq()<1e-6||at.distanceTo(origin)>3||!visible(origin,at))return false
+    resting={eye:root.localToWorld(at),yaw:Math.atan2(-dir.x,-dir.z),
+      pitch:Math.atan2(dir.y,Math.hypot(dir.x,dir.z))}
+    return true
   }
   function place(mesh,x,y,z,yaw){
     check(building && finite(x,y,z,yaw),'位置和旋转角度必须为有限数字')
@@ -92,7 +129,11 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,sto
   function interact(mesh,callback,range=2.8){
     check(building && mesh?.isMesh && !mesh.isInstancedMesh && typeof callback==='function','请注册单独的 Mesh 和交互回调')
     check(positive(range) && range<=4 && !targets.has(mesh),'交互点重复或超出 4 米')
-    targets.set(mesh,{obj:{children:[mesh]},range,use:()=>{if(live)callback()}})
+    targets.set(mesh,{obj:{children:[mesh]},range,use:()=>{
+      if(!live)return
+      using=true
+      try{callback()}finally{using=false}
+    }})
   }
   function sell(mesh,sku,onPurchase,range){
     check(typeof sku==='string' && typeof onPurchase==='function','请提供商品编号和成交回调')
@@ -110,7 +151,16 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,sto
   function accessible(x,z){
     return !walls.some(rect=>contains(rect,x,z,RADIUS))
   }
+  const sight=new T.Ray(),entry=new T.Vector3()
   function visible(from,to){
+    if(cuboids.length){
+      sight.origin.copy(from)
+      sight.direction.subVectors(to,from).normalize()
+      const limit=from.distanceTo(to)-.012
+      for(const {bounds,blocksSight} of cuboids){
+        if(blocksSight&&sight.intersectBox(bounds,entry)&&entry.distanceTo(from)<limit)return false
+      }
+    }
     // Intersect the segment with the footprint of each wall. Allow flush signs.
     for(const [x,z,X,Z] of walls){
       const dx=to.x-from.x || 1e-9,dz=to.z-from.z || 1e-9
@@ -141,9 +191,10 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,sto
     return null
   }
   function update(time,dt,position){
+    if(!position)stand()
     if(!live || !hooks.update)return
     if(position)root.worldToLocal(player.copy(position))
-    hooks.update({time,dt,player:position?player:null,inside:!!position && contains(meta.indoor,player.x,player.z)})
+    hooks.update({time,dt,player:position?player:null,resting:!!resting,inside:!!position && contains(meta.indoor,player.x,player.z)})
   }
   function dispose(){
     if(!live)return
@@ -152,6 +203,8 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,sto
       // Detach borrowed meshes before collecting the shop's own resources.
       scene.dispose()
       targets.clear()
+      stand()
+      cuboids.length=0
       walls.length=0
       disposeTree(root)
     }
@@ -159,7 +212,8 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,sto
   try{
     check(typeof createShop==='function','缺少 createShop(ctx) 导出')
     const say=s=>{if(live && !building)announce(String(s).slice(0,100))}
-    hooks=createShop(Object.freeze({meta,root,box,block,sign,interact,say,state,
+    hooks=createShop(Object.freeze({meta,root,box,block,cuboid,rest,sign,interact,say,state,
+      get resting(){return !!resting},
       sell:checkout?sell:undefined,signal,onDispose,loadModel,storage:shopStorage(storage,meta.id)
     }))??{}
     building=false
@@ -170,7 +224,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,sto
     check(within(min.x,min.z) && within(max.x,max.z) && min.y>=-.02 && max.y<=7.001,'模型为空或超出用地')
     for(let z=2.8;z>=-.001;z-=.05)check(accessible(0,z),'门口中央通道被阻挡')
     root.position.y=SIDEWALK
-    return {root,meta,pick,update,accessible,dispose,blocks:walls}
+    return {root,meta,pick,update,accessible,dispose,blocks:walls,cuboids,stand,get restView(){return resting}}
   }catch(error){
     dispose()
     throw error

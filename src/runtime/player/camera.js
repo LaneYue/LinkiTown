@@ -3,6 +3,11 @@ export function createEye(camera,audio,reduceMotion){
   let height,foot=0
   camera.rotation.order='YXZ'
   return function sync(pose,dt=0,distance=0){
+    if(pose.rest){
+      camera.position.copy(pose.rest.eye)
+      camera.rotation.set(pose.rest.pitch,pose.rest.yaw,0)
+      return
+    }
     const last=Math.floor(foot)
     foot+=distance/.794
     if(Math.floor(foot)>last)audio.play('step')

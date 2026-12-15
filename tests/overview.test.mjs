@@ -6,7 +6,7 @@ import {createRuntime,createScope} from '../src/core/runtime.js'
 import {createCheckout,tradingModule} from '../src/modules/trading.js'
 import {createStreet} from '../src/city/street.js'
 import {initPhysics} from '../src/runtime/physics/index.js'
-import {createWalk} from '../src/runtime/player/town.js'
+import {createWalk,updateStreet} from '../src/runtime/player/town.js'
 import {createEye} from '../src/runtime/player/camera.js'
 import {createShop} from '../shops/komorebi/index.js'
 import meta from '../shops/komorebi/shop.json' with {type:'json'}
@@ -215,7 +215,7 @@ test('从空中落到咖啡馆，买咖啡后飞走再落地，店铺实例与�
   const eye=createEye(walker,{play(){}},{matches:true})
   eye(walk.pose)
   for(let i=0;i<210;i++){
-    street.frame(i/60,1/60,walker,.8,walk.visit)
+    updateStreet(street,walk,{time:i/60,dt:1/60,rain:.8})
     walk.update({dt:1/60},{z:-1})
     eye(walk.pose,1/60)
   }
