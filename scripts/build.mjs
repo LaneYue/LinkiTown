@@ -94,5 +94,6 @@ if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url){
   await mkdir(out,{recursive:true})
   await writeFile(join(out,'index.html'),html)
   console.log(local?'仅本地使用 · local/index.html':'共享版 · dist/index.html')
-  console.table(entries.map(({lot,id,name,author})=>({lot,id,name,author})))
+  console.table(entries.map(({lot,id,name,author,position={x:lot,z:0},facing='south'})=>
+    ({lot,id,name,author,...position,facing})))
 }

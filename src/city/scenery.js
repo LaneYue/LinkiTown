@@ -1,7 +1,8 @@
 import * as T from 'three'
+import {ALLEY_EDGE,CURB as curb,SIDE} from './layout.js'
 
 const {PI,sin,cos}=Math
-const curb=3.64, walkY=.159, roadY=.005
+const walkY=.159, roadY=.005
 const ink=0x182541, blue=0x46567a, steel=0x8298af, gold=0xffc462
 
 function paint(w,h,draw){
@@ -43,17 +44,76 @@ function shapes(parent){
   return {box:add(new T.BoxGeometry()),cyl:add(new T.CylinderGeometry(1,1,1,12)),leaf:add(new T.IcosahedronGeometry(1)),finish}
 }
 
-function paving(ground,home,indoor,random){
+function wetMaterial(home,map,isWalk){
+  const material=new T.ShaderMaterial({...home.wetShader,uniforms:{
+    paint:{value:map},mirror:{value:home.reflection.texture},t:home.clock,walk:{value:isWalk?1:0}
+  }})
+  material.addEventListener('dispose',()=>map.dispose())
+  return material
+}
+function wetSurface(ground,material,plane,x,z,isWalk){
+  const mesh=new T.Mesh(plane,material)
+  mesh.position.set(x,isWalk?walkY:roadY,z)
+  mesh.rotation.x=-PI/2
+  ground.add(mesh)
+}
+
+// One repeating surface per vacant strip, without spawning idle shops or rain emitters.
+export function makeVacantLand(ground,home,gaps){
+  const {box,finish}=shapes(ground)
+  const map=paint(512,512,c=>{
+    c.fillStyle='#202541'
+    c.fillRect(0,0,512,512)
+    c.fillStyle='#344462'
+    c.fillRect(44,44,320,320)
+    for(let x=0;x<16;x++)for(let y=0;y<16;y++){
+      c.fillStyle=(x*7+y*13+x*y)%11<5?'#16264d42':'#8295bd19'
+      c.fillRect(44+x*20,44+y*20,19,19)
+    }
+    c.strokeStyle='#8a9cbc'
+    c.lineWidth=2
+    c.strokeRect(44,44,320,320)
+    c.strokeRect(53,53,302,302)
+    c.fillStyle='#aabbd7'
+    for(let i=0;i<6;i++){
+      c.fillRect(163,386+i*21,82,11)
+      c.fillRect(386+i*21,163,11,82)
+    }
+    c.strokeStyle='#efbc62'
+    c.lineWidth=4
+    c.setLineDash([37,28])
+    c.beginPath()
+    for(const start of [0,254]){
+      c.moveTo(start,456);c.lineTo(start+150,456)
+      c.moveTo(456,start);c.lineTo(456,start+150)
+    }
+    c.stroke()
+  })
+  map.wrapS=map.wrapT=T.RepeatWrapping
+  const material=wetMaterial(home,map,false)
+  for(const {x,z,w,d} of gaps){
+    box(x,-.37,z,w*SIDE,.74,d*SIDE,0x1e294a)
+    const plane=new T.PlaneGeometry(w*SIDE,d*SIDE)
+    const uv=plane.attributes.uv
+    for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*w,uv.getY(i)*d)
+    wetSurface(ground,material,plane,x,z,false)
+  }
+  finish()
+}
+
+function paving(ground,home,indoor,random,alleys){
+  const edge=alleys?ALLEY_EDGE:8
   const {box,cyl,finish}=shapes(ground)
   box(0,-.36,0,16,.65,16,0x1e294a)
   box(0,-.695,0,15.84,.12,15.84,0x10162d)
   box(0,-.54,0,16,.036,16,blue)
   box(0,-.045,0,16,.09,16,0x3b4663)
-  box(0,.075,(curb-8)/2,16,.15,8+curb,blue)
+  box(0,.075,(curb-edge)/2,2*edge,.15,edge+curb,blue)
   function surface(z0,z1,isWalk){
     const d=z1-z0,h=isWalk?768:288
+    const width=isWalk?edge*2:16
     const map=paint(1024,h,c=>{
-      c.scale(1024/16,h/d);c.translate(8,-z0)
+      c.scale(1024/width,h/d);c.translate(width/2,-z0)
       const rect=(color,...args)=>{c.fillStyle=color;c.fillRect(...args)}
       function light(x,z,w,h,color){
         c.save();c.translate(x,z);c.scale(w,h)
@@ -78,24 +138,21 @@ function paving(ground,home,indoor,random){
         light(-7,-.38,2.2,3.1,'#101637eb')
         light(7,1.42,1.1,.83,'#0d173bee')
       }else{
+        if(alleys){
+          for(const x of [-edge-.16,edge+.1])rect('#8298af',x,-edge,.06,edge+curb)
+          rect('#8298af',-edge,-edge-.16,edge*2,.06)
+        }
         rect('#aabbd7',-8,4,16,.087)
         for(let i=0;i<7;i++)rect('#efbc62',-7.67+2.285*i,6.24,1.34,.12)
         for(let i=0;i<2800;i++)rect('#12142e55',random()*16-8,z0+random()*d,random()*.09,.023)
       }
       light(6.9,3.05,3.7,4,'#46a6ff89')
     })
-    const material=new T.ShaderMaterial({...home.wetShader,uniforms:{
-      paint:{value:map},mirror:{value:home.reflection.texture},t:home.clock,walk:{value:isWalk?1:0}
-    }})
-    material.addEventListener('dispose',()=>map.dispose())
-    const plane=new T.Mesh(new T.PlaneGeometry(16,d),material)
-    plane.position.set(0,isWalk?walkY:roadY,(z0+z1)/2)
-    plane.rotation.x=-PI/2
-    ground.add(plane)
+    wetSurface(ground,wetMaterial(home,map,isWalk),new T.PlaneGeometry(width,d),0,(z0+z1)/2,isWalk)
   }
-  surface(-8,curb,true)
-  surface(curb,8,false)
-  for(let i=0;i<20;i++)box(i*.8-7.6,.125,3.55,.783,.207,.18,steel)
+  surface(-edge,curb,true)
+  surface(alleys?-8:curb,8,false)
+  for(let i=0;i<20;i++)box((i-9.5)*edge/10,.125,3.55,edge*.098,.207,.18,steel)
   for(const x of [-5.76,3.6]){
     box(x,.017,3.82,.84,.02,.247,ink)
     for(let i=-6;i<=6;i++)box(x+i*.063,.035,3.82,.024,.016,.215,blue)
@@ -109,15 +166,16 @@ function paving(ground,home,indoor,random){
   finish()
 }
 
-function furniture(objects,home,meta,block,random){
+function furniture(objects,home,meta,block,random,alleys){
   const {box,cyl,leaf,finish}=shapes(objects)
   // All furniture is in the side/rear verges. Leave the whole front path open.
   const leaves=[0x1d4956,0x27595c,0x267064,0x417c69,0x2c625c]
   function tree(x,z,h){
-    block(x,z,1.26,1.26)
-    box(x,.34,z,1.26,.37,1.26,blue)
-    box(x,.545,z,1.34,.07,1.34,steel)
-    box(x,.59,z,1.15,.03,1.15,ink)
+    const size=alleys?.69:1.26
+    block(x,z,size,size)
+    box(x,.34,z,size,.37,size,blue)
+    box(x,.545,z,size+.08,.07,size+.08,steel)
+    box(x,.59,z,size-.11,.03,size-.11,ink)
     cyl(x,h/2+.24,z,.117,h,.117,0x56384c)
     for(let i=0;i<3;i++){
       const a=i*2*PI/3
@@ -130,15 +188,18 @@ function furniture(objects,home,meta,block,random){
     }
     for(let i=0;i<14;i++)leaf(x+.42*sin(i*2.4),.65,z+.42*cos(i*2.4),.23,.22,.23,leaves[i%5])
   }
-  tree(-7,-.38,3.46)
-  tree(-4.76,-7,4.56)
-  tree(1.72,-7,4.1)
-  tree(7,-4.72,3.94)
-  box(0,.74,-7.884,16,1.16,.213,blue)
-  box(0,1.34,-7.884,16,.079,.23,steel)
-  block(0,-7.88,16,.21)
+  const verge=alleys?ALLEY_EDGE-.4:7
+  tree(-verge,-.38,3.46)
+  tree(-4.76,-verge,4.56)
+  tree(1.72,-verge,4.1)
+  tree(verge,-4.72,3.94)
+  if(!alleys){
+    box(0,.74,-7.884,16,1.16,.213,blue)
+    box(0,1.34,-7.884,16,.079,.23,steel)
+    block(0,-7.88,16,.21)
+  }
   // The shopkeeper's name belongs on the real street plate, not on the HUD.
-  const x=7,z=1.42
+  const x=verge,z=1.42
   block(x,z,.44,.44)
   cyl(x,2.94,z,.086,5.56,.086,blue)
   cyl(x,.77,z,.168,1.22,.168,ink)
@@ -232,10 +293,10 @@ function weather(ground,indoor,random){
   }
 }
 
-export function makeScenery({ground,objects,home,meta,block}){
-  let seed=883+meta.lot*1249
+export function makeScenery({ground,objects,home,meta,block,alleys=false}){
+  let seed=883+(meta.lot%1000000)*1249
   const random=()=>((seed=seed*16807%2147483647)/2147483647)
-  paving(ground,home,meta.indoor,random)
-  furniture(objects,home,meta,block,random)
+  paving(ground,home,meta.indoor,random,alleys)
+  furniture(objects,home,meta,block,random,alleys)
   return weather(ground,meta.indoor,random)
 }

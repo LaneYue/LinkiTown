@@ -6,6 +6,9 @@ export interface ShopMeta {
   readonly apiVersion: 1
   readonly id: string
   readonly lot: number
+  /** 世界网格坐标。向东 +X，向南 +Z。省略时为 (lot, 0)。 */
+  readonly position?: Readonly<{x: number, z: number}>
+  readonly facing?: 'north' | 'east' | 'south' | 'west'
   readonly name: string
   readonly author: string
   readonly indoor: readonly [minX: number, minZ: number, maxX: number, maxZ: number]

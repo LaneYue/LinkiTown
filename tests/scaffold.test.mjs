@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os'
 import {basename, dirname, join} from 'node:path'
 import {PerspectiveCamera} from 'three'
 import {discoverShops} from '../scripts/catalog.mjs'
-import {scaffoldShop} from '../scripts/new-shop.mjs'
+import {scaffoldShop, parseShopArgs} from '../scripts/new-shop.mjs'
 import {scaffoldPack} from '../scripts/new-pack.mjs'
 import {discoverPacks} from '../scripts/packs.mjs'
 import {mountShop, SIDEWALK} from '../src/city/shop.js'
@@ -41,18 +41,39 @@ test('拒绝重复铺位、覆盖已有店铺、非法路径和不合法的编�
   for (const id of ['../oops', 'con', 'town', 'a/b', '']) {
     await assert.rejects(scaffoldShop(root, id), /id/)
   }
-  for (const value of [0, '13', '3.5', '2x', '0x2', '', null]) {
+  for (const value of [0, '-1', '3.5', '2x', '0x2', '', null]) {
     await assert.rejects(scaffoldShop(root, 'invalid', value), /铺位号/)
   }
   assert.deepEqual(await readdir(root), ['iris'])
   assert.deepEqual(await discoverShops(root), [original])
 })
 
-test('满街时不创建多余目录', async t => {
+test('第 13 家店可继续扩展，旧式编号仍按原顺序分配', async t => {
   const root = await temporaryShops(t)
   for (let n = 1; n <= 12; n++) await scaffoldShop(root, 'shop-' + n)
-  await assert.rejects(scaffoldShop(root, 'extra'), /都已使用/)
-  assert.equal((await readdir(root)).length, 12)
+  assert.equal((await scaffoldShop(root, 'extra')).lot, 13)
+  assert.equal((await readdir(root)).length, 13)
+})
+
+test('新店可指定带符号坐标和方向，旧地址、重复占地和便利店原点均受到保护', async t => {
+  const root = await temporaryShops(t)
+  const {id,lot,options} = parseShopArgs(['tea','25','--at','-2','1','--facing','east'])
+  const tea = await scaffoldShop(root,id,lot,options)
+  assert.deepEqual(tea.position,{x:-2,z:1})
+  assert.equal(tea.facing,'east')
+  assert.deepEqual(await discoverShops(root),[tea])
+  await assert.rejects(scaffoldShop(root,'other',20,options), /坐标重复/)
+  await assert.rejects(scaffoldShop(root,'home',5,{position:{x:0,z:0}}), /tsukimi/)
+  await assert.rejects(scaffoldShop(root,'bad',19,{facing:'up'}), /facing/)
+  assert.deepEqual(await readdir(root),['tea'])
+  await scaffoldShop(root,'moved',18,{position:{x:1,z:0}})
+  assert.equal((await scaffoldShop(root,'auto')).lot,2)
+  await assert.rejects(scaffoldShop(root,'col',1), /坐标重复/)
+  await assert.rejects(scaffoldShop(root,'taken',30,{position:{x:2,z:0}}), /坐标重复/)
+  assert.deepEqual(parseShopArgs(['tea','--at','0','-1']).options.position,{x:0,z:-1})
+  for (const args of [['--at','1'],['--facing'],['--at','1.5','0'],['--at','1','0','--at','2','3']]) {
+    assert.throws(()=>parseShopArgs(['tea',...args]),/用法/)
+  }
 })
 
 test('生成的模板可载入城镇，入口畅通，可从店内点选花牌', async t => {

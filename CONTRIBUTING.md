@@ -4,7 +4,7 @@
 
 ## 第一次开店
 
-1. 与维护者在 GitHub Issue 里约定店铺目录名和铺位号 `lot`。0 号是月见便利店，1 号是示例店 `komorebi`。新店从 2 到 12 号中选一个空位。先看现有店铺和待合并的 PR，避免撞号。
+1. 在 GitHub Issue 里约定店铺目录名、唯一铺位号 `lot`、网格坐标 `position` 和店门朝向 `facing`。0 号便利店位于原点。查看现有店铺和待合并的 PR，避免撞号或占用同一格。
 2. 安装 Node.js 22，在仓库根目录运行下列命令。把 `my-shop` 换成约定的目录名。
 
    ```sh
@@ -12,10 +12,10 @@
    git pull --ff-only
    git switch -c shop/my-shop
    npm ci
-   npm run new:shop -- my-shop
+   npm run new:shop -- my-shop --at 0 1 --facing north
    ```
 
-3. 在 `shops/my-shop/shop.json` 核对铺位号、店名和作者。在同目录的 `index.js` 编写店铺造型和交互。运行 `npm run dev:shop -- my-shop`，打开终端显示的预览地址。
+3. 上例把店开在便利店对面。将 `--at 0 1` 换成约定的 X、Z 坐标，将 `north` 换成店门朝向。在 `shops/my-shop/shop.json` 核对编号、坐标、朝向、店名和作者。在同目录的 `index.js` 编写店铺造型和交互。运行 `npm run dev:shop -- my-shop`，打开终端显示的预览地址。
 4. 走进店里试一次互动，再从门口走回街道。检查招牌是否越界、门口是否挡路、离店后能否继续逛邻店。
 
 更新已有店铺时，从最新的 `main` 新建分支，跳过生成步骤即可。保留店铺目录名和原有铺位号，换址前先与维护者协调。

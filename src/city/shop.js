@@ -3,7 +3,7 @@ import {createScene} from '../runtime/world/index.js'
 import {createStorage} from '../runtime/storage/index.js'
 import {shopStorage} from '../runtime/storage/profile.js'
 
-export const SIDE = 16
+export {SIDE} from './layout.js'
 export const SIDEWALK = .159
 export const RADIUS = .21
 const within = (x,z) => x>=-6.001 && x<=6.001 && z>=-6.001 && z<=2.501
@@ -50,7 +50,8 @@ export function disposeTree(root){
 // A shop always builds in metres around its own origin. Only the street
 // knows its world offset. No camera, renderer or mutable city state is passed in.
 export function mountShop(info,createShop,announce,state={},checkout,{assets,openMenu:showMenu,storage=createStorage()}={}){
-  const meta=Object.freeze({...info,indoor:Object.freeze([...info.indoor])})
+  const meta=Object.freeze({...info,indoor:Object.freeze([...info.indoor]),
+    ...(info.position && {position:Object.freeze({...info.position})})})
   const scene=createScene(meta.id,null,assets)
   const {root,signal,onDispose,loadModel}=scene
   const walls=[],cuboids=[],targets=new Map(),raycaster=new T.Raycaster()
@@ -95,7 +96,9 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     if(!valid(eye)||!valid(lookAt))return false
     const at=new T.Vector3(...eye),dir=new T.Vector3(...lookAt).sub(at)
     if(dir.lengthSq()<1e-6||at.distanceTo(origin)>3||!visible(origin,at))return false
-    resting={eye:root.localToWorld(at),yaw:Math.atan2(-dir.x,-dir.z),
+    root.localToWorld(at)
+    dir.transformDirection(root.matrixWorld)
+    resting={eye:at,yaw:Math.atan2(-dir.x,-dir.z),
       pitch:Math.atan2(dir.y,Math.hypot(dir.x,dir.z))}
     return true
   }
