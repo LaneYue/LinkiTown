@@ -1,6 +1,6 @@
 import * as T from 'three'
 
-// Distant windows behind the glass. The collectible view stays on its own plinth.
+// Distant windows behind the street, fading out for the high aerial view.
 export function nightSky(texture,rect,disc,light,rand,pick){
   const sky=texture(4096,1536,(c,w,h)=>{
     const air=c.createLinearGradient(0,0,0,h)
@@ -59,7 +59,9 @@ export function nightSky(texture,rect,disc,light,rand,pick){
     buffer.getContext('2d').drawImage(c.canvas,0,0)
     c.filter='blur(2.6px)';c.drawImage(buffer,0,0);c.filter='none'
   })
-  const horizon=new T.Mesh(new T.CylinderGeometry(18,18,41,96,1,true),new T.MeshBasicMaterial({map:sky,side:T.BackSide,depthWrite:false}))
+  const horizon=new T.Mesh(new T.CylinderGeometry(18,18,41,96,1,true),
+    new T.MeshBasicMaterial({map:sky,side:T.BackSide,transparent:true,depthWrite:false}))
+  horizon.scale.setScalar(5)
   horizon.renderOrder=-3
   return horizon
 }

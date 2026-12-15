@@ -25,7 +25,9 @@ function fixture(t,{lock=true}={}){
   const grant=()=>{doc.pointerLockElement=canvas;emit(doc,'pointerlockchange')}
   if(lock)canvas.requestPointerLock=grant
   function emit(node,event,args={}){
-    node.dispatchEvent(Object.assign(new Event(event,{cancelable:true}),args))
+    const e=Object.assign(new Event(event,{cancelable:true}),args)
+    node.dispatchEvent(e)
+    return e
   }
   const press=(code,key=code)=>{
     emit(win,'keydown',{code,key})
@@ -50,6 +52,29 @@ function fixture(t,{lock=true}={}){
 }
 
 const idle={x:0,z:0,turn:0}
+const hover={x:0,y:0,z:0,boost:false}
+test('空中打开手机时停止飞行、释放拖拽，关闭后不继承按键或缩放',t=>{
+  const {input,base,canvas,win,press,emit,pointer,capture}=fixture(t)
+  let resume
+  base.phone=()=>{resume=input.suspend()}
+  base.stopFlight=t.mock.fn()
+  base.flyZoom=t.mock.fn()
+  emit(win,'keydown',{code:'KeyW'})
+  pointer('pointerdown',1,120,160)
+  assert.equal(input.flightMotion().z,-1)
+  press('KeyP')
+  assert.equal(base.stopFlight.mock.callCount(),1)
+  assert.equal(capture.size,0)
+  emit(win,'keydown',{code:'Space'})
+  emit(canvas,'wheel',{deltaY:120})
+  assert.equal(base.flyZoom.mock.callCount(),0)
+  assert.deepEqual(input.flightMotion(),hover)
+  resume()
+  assert.deepEqual(input.flightMotion(),hover)
+  emit(win,'keydown',{code:'KeyD'})
+  assert.equal(input.flightMotion().x,1)
+})
+
 test('面板暂停步行与快捷键，关闭后恢复原鼠标模式，不延续按键',t=>{
   const {input,win,doc,base,press,emit,log,canvas}=fixture(t)
   let resume
@@ -72,6 +97,96 @@ test('面板暂停步行与快捷键，关闭后恢复原鼠标模式，不延�
   resume()
   assert.equal(input.mode,'free')
 })
+
+test('空中方向键和 WASD 可斜飞，同向不叠加，Ctrl 加速不抢浏览器快捷键',t=>{
+  const {input,win,emit}=fixture(t)
+  const down=(code,ctrlKey=false)=>emit(win,'keydown',{code,ctrlKey})
+  const up=code=>emit(win,'keyup',{code})
+  down('KeyW')
+  down('ArrowUp')
+  down('Space')
+  down('ControlLeft',true)
+  assert.ok(down('ArrowRight',true).defaultPrevented)
+  assert.deepEqual(input.flightMotion(),{x:1,y:1,z:-1,boost:true})
+  assert.deepEqual(input.motion(),idle)
+  up('ArrowUp')
+  up('Space')
+  down('ShiftRight',true)
+  assert.equal(down('KeyA',true).defaultPrevented,false)
+  assert.deepEqual(input.flightMotion(),{x:1,y:-1,z:-1,boost:true})
+  up('ControlLeft')
+  down('KeyA')
+  down('ArrowDown')
+  up('ShiftRight')
+  assert.deepEqual(input.flightMotion(),hover)
+  win.tagName='BUTTON'
+  assert.equal(down('Space').defaultPrevented,false)
+  assert.deepEqual(input.flightMotion(),hover)
+})
+
+test('飞行失焦、隐藏和切换步行时清除惯性、按键和拖动捕获',t=>{
+  const {input,base,canvas,doc,win,press,pointer,emit,capture}=fixture(t)
+  const stop=t.mock.fn()
+  base.stopFlight=stop
+  for(const pause of [
+    ()=>emit(win,'blur'),
+    ()=>{doc.hidden=true;emit(doc,'visibilitychange');doc.hidden=false},
+    ()=>press('KeyV')
+  ]){
+    emit(win,'keydown',{code:'KeyD'})
+    pointer('pointerdown',9,220,320)
+    assert.ok(capture.has(9))
+    pause()
+    assert.equal(capture.size,0)
+    emit(win,'keydown',{code:'KeyD',repeat:true})
+    assert.deepEqual(input.motion(),idle)
+    assert.deepEqual(input.flightMotion(),hover)
+  }
+  assert.equal(stop.mock.callCount(),3)
+  emit(win,'keydown',{code:'ArrowLeft'})
+  assert.equal(input.motion().turn,1)
+  assert.deepEqual(input.flightMotion(),hover)
+  press('Escape')
+  assert.deepEqual(input.flightMotion(),hover)
+  emit(win,'keydown',{code:'ArrowLeft'})
+  assert.deepEqual(input.flightMotion(),{...hover,x:-1})
+})
+
+test('飞行中左拖转向、右拖平移、滚轮缩放不影响步行',t=>{
+  const {base,canvas,pointer,emit,log,press,root}=fixture(t)
+  base.flyLook=(x,y)=>log.push(['look',x,y])
+  base.flyPan=(x,y)=>log.push(['pan',x,y])
+  base.flyZoom=value=>log.push(['zoom',value])
+  pointer('pointerdown',1,240,400,'mouse')
+  pointer('pointermove',1,304,368,'mouse')
+  pointer('pointerup',1,304,368,'mouse')
+  emit(canvas,'pointerdown',{pointerId:1,pointerType:'mouse',button:2,clientX:70,clientY:170})
+  pointer('pointermove',1,60,184,'mouse')
+  pointer('pointercancel',1,60,184,'mouse')
+  pointer('pointermove',1,80,170,'mouse')
+  assert.ok(emit(canvas,'wheel',{deltaY:120,deltaMode:0}).defaultPrevented)
+  emit(canvas,'wheel',{deltaY:-3,deltaMode:1})
+  assert.deepEqual(log,[['look',-.3,.15],['pan',-10,14],['zoom',.12],['zoom',-.048]])
+  press('KeyV')
+  emit(canvas,'wheel',{deltaY:120})
+  assert.deepEqual(log.at(-1),['view',true])
+  root.dispose()
+  assert.equal(getEventListeners(canvas,'wheel').length,0)
+})
+
+test('空中双指平移并捏合，抬起一指后从另一指的当前位置继续旋转',t=>{
+  const {base,pointer,log}=fixture(t)
+  base.flyLook=(x,y)=>log.push(['look',x,y])
+  base.flyPan=(x,y)=>log.push(['pan',x,y])
+  base.flyZoom=value=>log.push(['zoom',value])
+  pointer('pointerdown',1,100,100)
+  pointer('pointerdown',2,300,100)
+  pointer('pointermove',1,120,100)
+  pointer('pointercancel',2,300,100)
+  pointer('pointermove',1,56,132)
+  assert.deepEqual(log,[['pan',10,0],['zoom',Math.log(200/180)],['look',.3,-.15]])
+})
+
 test('Alt frees the real mouse, rejects key chords and clears movement on transitions',t=>{
   const {input,win,canvas,doc,aim,log,emit,press,pointer}=fixture(t)
   press('BracketRight')

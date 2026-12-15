@@ -32,6 +32,12 @@ export interface ShopContext {
   priceTag?(offer:{id:string,name:string,price:number},x:number,y:number,z:number,w:number,h:number,
        options?:{bg?:string,fg?:string,yaw?:number}): Mesh
   block(x:number,z:number,w:number,d:number): void
+  /** 静态长方体，位置是本地中心点。默认遮挡视线。 */
+  cuboid?(x:number,y:number,z:number,w:number,h:number,d:number,options?:{blocksSight?:boolean}):void
+  /** 仅同步交互时可用。再次调用或移动时恢复站位，返回是否正在休息。 */
+  rest?(eye:[number,number,number],lookAt:[number,number,number]):boolean
+  /** 实时状态，可在交互前区分起身和坐卧请求被拒绝。 */
+  readonly resting?:boolean
   interact(mesh:Mesh,callback:()=>void,range?:number): void
   /** 绑定本店 offers.json 中的一项。独立预览可只提供 interact。 */
   sell?(mesh:Mesh,sku:string,onPurchase:(receipt:PurchaseReceipt)=>void,range?:number): void
@@ -39,7 +45,8 @@ export interface ShopContext {
 }
 
 export interface ShopHooks {
-  update?(frame: {time:number,dt:number,player:Vector3|null,inside:boolean}): void
+  /** player 为角色脚底的铺位局部坐标，inside 按其 XZ 判定。坐卧只改变视角。 */
+  update?(frame: {time:number,dt:number,player:Vector3|null,inside:boolean,resting?:boolean}): void
   dispose?(): void
 }
 

@@ -1,48 +1,31 @@
 import * as T from 'three'
 import {film} from './city/night.js'
 import {createInput} from './runtime/input/index.js'
-import {createWalk,canPass} from './runtime/player/town.js'
+import {createWalk,canPass,updateStreet} from './runtime/player/town.js'
 import {createEye} from './runtime/player/camera.js'
 import {createHomeBlock} from './tsukimi/block.js'
 import {createStreet} from './city/street.js'
-import {createTownOverview,entryShop,overviewDirection,overviewFrame} from './city/overview.js'
+import {createFlight} from './city/overview.js'
 import {createRuntime,createScope} from './core/runtime.js'
 import {tradingModule,createCheckout} from './modules/trading.js'
 import {createPanels} from './ui/panels.js'
 import {setupPhone} from './ui/phone.js'
 import {catalog,startAt,packs} from 'town:shops'
-import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 
-const {sin,cos}=Math,V=T.Vector3
+const {sin,cos}=Math
 const renderer=new T.WebGLRenderer({alpha:true,antialias:true})
 const renderFilm=film(renderer)
 const canvas=renderer.domElement
-canvas.setAttribute('aria-label','月见坂雨夜商店街。默认展示全镇，可用街区导航选择店铺。左右方括号切换店铺。左键旋转，右键平移，滚轮缩放。按 V 或双击切换第一人称，WASD 移动，移动鼠标环顾，轻按 Alt 释放鼠标选货，再按 Alt 恢复环顾。单击或按 E 互动。便利店内 Q 放回，B 看购物篮，H 加热便当结账。C 字幕，M 静音，Esc 返回上一个观赏视角。')
+canvas.setAttribute('aria-label','月见坂雨夜商店街。方向键或 WASD 飞行，空格升高，Shift 降低，Ctrl 加速。左键拖动转向，右键平移，滚轮缩放。方括号定位店铺，V 或双击切换步行，P 打开手机。步行时按 E 互动，Alt 切换光标，Q 放回，B 看购物篮，H 加热便当，C 字幕，M 静音。Esc 关闭手机或回到空中。')
 document.body.append(canvas)
-const scene=new T.Scene(), camera=new T.PerspectiveCamera(23,1,.05,150)
-const controls=new OrbitControls(camera,canvas)
-controls.target.set(0,1.68,0)
-controls.maxPolarAngle=Math.PI*.498
-controls.minDistance=3
-controls.enableDamping=true
-controls.dampingFactor=.12
-controls.zoomToCursor=true
-controls.rotateSpeed=.65
-controls.screenSpacePanning=true
-const initialShop=entryShop(catalog,startAt)
-let overview=initialShop===null
-const preview=createTownOverview(catalog)
-const overviewCamera=new T.PerspectiveCamera(32,1,.05,150)
-const overviewControls=new OrbitControls(overviewCamera,canvas)
-overviewControls.enableDamping=true
-overviewControls.enablePan=false
-overviewControls.rotateSpeed=.55
-overviewControls.maxPolarAngle=Math.PI*.46
+const scene=new T.Scene()
+const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
+const flight=createFlight(catalog,startAt,reduceMotion)
+const {camera}=flight
 const home=createHomeBlock(scene)
 const {store,clock,reflection,mirror,city,moveRain,doors,signs,rand}=home
 const {audio}=store
-const walker=new T.PerspectiveCamera(66,1,.035,50)
-const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
+const walker=new T.PerspectiveCamera(66,1,.035,150)
 let street,input,panels,session,walk,eye,inside=false,slide=0
 const shops=[{id:'tsukimi',offers:store.offers},...catalog.map(({meta,offers,business})=>({
   id:meta.id,name:meta.name,offers,business
@@ -54,9 +37,9 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
     ctx.onDispose(store.dispose)
     const checkout=createCheckout(ctx)
     store.connectCheckout(checkout)
-    street=createStreet(scene,home,catalog,initialShop,checkout)
+    street=createStreet(scene,home,catalog,startAt,checkout)
     return {
-      update({time,dt,rain}){street.frame(time,dt,input.walking?walker:null,rain,walk?.visit)},
+      update(frame){updateStreet(street,walk,frame)},
       dispose:street.dispose
     }
   }
@@ -64,7 +47,6 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
   id:'town:controls',
   requires:['town:street'],
   setup(ctx){
-    ctx.onDispose(()=>controls.dispose())
     addEventListener('resize',resize)
     ctx.onDispose(()=>removeEventListener('resize',resize))
     ctx.onDispose(()=>session?.dispose())
@@ -77,25 +59,18 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
         session?.dispose()
         walk=session=eye=null
         if(next){
-          if(overview)street.select(0)
+          street.setLot(flight.lot)
           session=createScope('town:walk')
           walk=createWalk(session,street,home)
           eye=createEye(walker,audio,reduceMotion)
           eye(walk.pose)
-        }else if(overview)street.suspend()
-        else {
-          street.restoreView()
-          alignOrbit()
         }
         lastReflection=-100
         syncView()
       },
-      cycle(delta){
-        overview=false
-        street.cycle(delta)
-        alignOrbit()
-        syncView()
-      },
+      cycle:flight.cycle,
+      flyLook:flight.look,flyPan:flight.pan,flyZoom:flight.zoom,
+      stopFlight:flight.stop,
       look:(yaw,pitch)=>walk.look(yaw,pitch),
       pick:(x,y)=>pick(walker,x,y),
       action:item=>street.action(item),
@@ -124,66 +99,44 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
   requires:['town:ui','economy'],
   setup(ctx){setupPhone(ctx,panels)}
 },...packs])
-controls.target.x=street.x
-let orbitLot=street.x
-function alignOrbit(){
-  const dx=street.x-orbitLot
-  controls.target.x+=dx
-  camera.position.x+=dx
-  orbitLot=street.x
-  lastReflection=-100
-}
 function pick(view,x=0,y=0){
   // The original store keeps its own inventory, checkout and inspection modes.
   return store.pick(view,x,y)??street.pick(view,x,y)
 }
-const navigation=document.createElement('nav')
-navigation.className='town-navigation'
-navigation.setAttribute('aria-label','街区导航')
-const navigationButtons=[]
-function navButton(label,show){
+const navigation=document.querySelector('.town-navigation')
+const walkButton=navigation.querySelector('.walk')
+const navigationButtons=[null,...flight.shops].map(shop=>{
   const button=document.createElement('button')
   button.type='button'
-  button.textContent=label
-  button.dataset.townView=show===null?'overview':show.id
-  button.addEventListener('click',()=>{
-    if(input.walking)return
-    if(show===null){
-      overview=true
-      street.suspend()
-    }else {
-      overview=false
-      street.select(show.lot)
-      alignOrbit()
-    }
-    syncView()
+  button.textContent=shop?.name??'全镇总览'
+  button.dataset.townView=shop?.id??'overview'
+  button.addEventListener('click',e=>{
+    if(e.detail)button.blur()
+    flight.goTo(shop)
   })
-  navigation.append(button)
-  navigationButtons.push(button)
-}
-navButton('全镇总览',null)
-for(const shop of preview.shops)navButton(shop.name,shop)
-const walkButton=document.createElement('button')
-walkButton.type='button'
-walkButton.textContent='开始步行'
+  navigation.insertBefore(button,walkButton)
+  return button
+})
 walkButton.addEventListener('click',e=>{
+  if(e.detail)walkButton.blur()
   audio.unlock()
   input.toggleView(e.detail===0 || e.pointerType==='mouse')
 })
-navigation.append(walkButton,panels.trigger)
-document.body.append(navigation)
+navigation.append(panels.trigger)
+let lastSelection
 function syncView(){
   const walking=input.walking
-  controls.enabled=!walking && !overview
-  overviewControls.enabled=!walking && overview
+  document.body.classList.toggle('walking',walking)
   walkButton.textContent=walking?'退出步行':'开始步行'
-  const id=overview?'overview':preview.shops.find(shop=>shop.lot===street.lot)?.id
-  for(const button of navigationButtons){
-    button.hidden=walking
-    button.setAttribute('aria-pressed',String(button.dataset.townView===id))
-  }
+  for(const button of navigationButtons)button.hidden=walking
+  updateSelection()
 }
-syncView()
+function updateSelection(){
+  const id=flight.selection
+  if(id===lastSelection)return
+  lastSelection=id
+  for(const button of navigationButtons)button.setAttribute('aria-pressed',String(button.dataset.townView===id))
+}
 const clearPath=(x,z,opening)=>canPass(street,home.obstacles,x,z,opening)
 console.assert(!clearPath(-.725,.62,0) && !clearPath(.42,-1.55,.92) && !clearPath(-8,0,.92),
   'Closed doors, shelves and the edge of the model must block walking')
@@ -195,59 +148,37 @@ for(let i=1;i<aisleRoute.length;i++){
   const [x,z]=aisleRoute[i-1],[X,Z]=aisleRoute[i]
   for(let j=0;j<=40;j++)console.assert(clearPath(x+(X-x)*j/40,z+(Z-z)*j/40,.92),'Blocked aisle',i,j)
 }
-const initial=new V(.49,.432,1).normalize()
-let fit=0
 function resize(){
   const w=Math.max(1,innerWidth),h=Math.max(1,innerHeight)
   renderer.setPixelRatio(Math.min(2,devicePixelRatio,2070/Math.max(w,h)))
   renderer.setSize(w,h)
   const s=Math.min(1,1344/w,1000/h)
   reflection.setSize(Math.round(w*s),Math.round(h*s))
-  camera.aspect=w/h
+  // A resize while walking must preserve the exact aerial pose for Esc.
+  flight.resize(w,h,{reframe:!input.walking})
   walker.aspect=w/h
   walker.updateProjectionMatrix()
-  camera.far=Math.max(150,140/camera.aspect)
-  camera.updateProjectionMatrix()
-  const distance=Math.max(44.5,58.5/camera.aspect)
-  if(!fit)camera.position.copy(controls.target).addScaledVector(initial,distance)
-  else camera.position.sub(controls.target).multiplyScalar(distance/fit).add(controls.target)
-  fit=distance
-  controls.maxDistance=distance*1.8
-  controls.update()
-  overviewCamera.aspect=w/h
-  const frame=overviewFrame(preview.bounds,overviewCamera.fov,overviewCamera.aspect)
-  overviewControls.target.copy(frame.target)
-  overviewCamera.position.copy(frame.target).addScaledVector(overviewDirection,frame.distance)
-  overviewCamera.far=Math.max(150,frame.distance*2.5)
-  overviewCamera.updateProjectionMatrix()
-  overviewControls.minDistance=frame.distance*.45
-  overviewControls.maxDistance=frame.distance*1.8
-  overviewControls.update()
 }
 resize()
+syncView()
 let lastReflection=-100,previous=0,nextStorm=52,litUntil=-1,thunderAt=Infinity
-const lastView=new T.Matrix4(),look=new V()
+const lastView=new T.Matrix4(),look=new T.Vector3()
 function animate(ms){
   const t=clock.value=ms*.001
   const dt=Math.min(.05,t-previous)
   previous=t
   const walking=input.walking
-  if(overview && !walking){
-    overviewControls.update()
-    renderer.render(preview.scene,overviewCamera)
-    return
+  if(!walking){
+    flight.update(dt,input.flightMotion())
+    street.setLot(flight.lot)
+    updateSelection()
   }
   const view=walking?walker:camera
   const rain=.89+.245*sin(t*.071)+.102*cos(t*.21)
   runtime.update(Object.freeze({time:t,dt,rain}))
   if(!walking){
-    controls.update()
     const phase=t%15
     slide=.92*T.MathUtils.smoothstep(phase,4,5)*(1-T.MathUtils.smoothstep(phase,7,8.5))
-  }
-  if(camera.position.y<.42){
-    controls.target.y+=.42-camera.position.y
-    camera.position.y=.42
   }
   doors.forEach((d,i)=>d.position.set(-.725+(i?1:-1)*(.546+slide),0,.62))
   const brightness=.97+.029*sin(t*3.1)-(t%8.7<.13?.145:0)
@@ -260,7 +191,10 @@ function animate(ms){
   const flash=reduceMotion.matches?0:Math.max(0,litUntil-t)**3
   moveRain(t,rain)
   store.update(t,dt,walking?walker:null,inside,slide>.125,rain)
-  city.visible=walking
+  // The skyline recedes gradually as the camera rises above the roofs.
+  city.material.opacity=1-T.MathUtils.smoothstep(view.position.y,3,12)
+  city.visible=city.material.opacity>0
+  city.position.set(view.position.x,0,view.position.z)
   view.updateMatrixWorld()
   if(ms-lastReflection>84 || !lastView.equals(view.matrixWorld)){
     lastView.copy(view.matrixWorld)
@@ -283,8 +217,6 @@ renderer.setAnimationLoop(animate)
 addEventListener('pagehide',event=>{
   if(event.persisted)return
   renderer.setAnimationLoop(null)
-  overviewControls.dispose()
-  preview.dispose()
   navigation.remove()
   runtime.dispose()
 })

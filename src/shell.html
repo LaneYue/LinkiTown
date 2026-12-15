@@ -1,10 +1,22 @@
 <!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>月见坂 · 雨夜商店街</title>
 <style>*{margin:0}body{overflow:hidden;background:radial-gradient(ellipse at 48% 47%,#273565 0,#151f42 48%,#070c20 90%)}canvas{display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}#sub{position:fixed;left:4%;right:4%;bottom:6.2%;text-align:center;text-wrap:balance;font:600 clamp(16px,2.4vh,26px)/1.6 "Microsoft YaHei",sans-serif;color:#fffbf0;text-shadow:0 2px 3px #1a1325,0 0 9px #1a1325,0 1px 18px #1a1325;opacity:0;transition:opacity .3s;pointer-events:none;user-select:none;letter-spacing:.055em}#sub.speak{opacity:1}
-.town-navigation{position:fixed;z-index:1;top:max(12px,env(safe-area-inset-top));left:12px;right:12px;display:flex;justify-content:center;flex-wrap:wrap;gap:6px;padding:4px;pointer-events:none}
-.town-navigation[hidden]{display:none}
-.town-navigation button{pointer-events:auto;min-height:44px;padding:6px 11px;border:1px solid #8591ae;border-radius:8px;background:#172442f0;color:#f4f1e8;font:600 14px/1.2 system-ui,sans-serif;cursor:pointer}
-.town-navigation button[aria-pressed=true]{background:#f6d9a7;color:#172442;border-color:#f6d9a7}
+.town-navigation,.flight-guide{position:fixed;z-index:1;left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;font:500 14px/1.4 system-ui,sans-serif;user-select:none}
+.town-navigation{top:max(18px,env(safe-area-inset-top));gap:3px;padding:5px;border-radius:14px;background:#0b152de6;border:1px solid #b6cbff40;box-shadow:0 6px 24px #01061545;flex-wrap:wrap}
+.town-navigation button{min-height:40px;padding:7px 15px;border:0;border-radius:9px;background:transparent;color:#dde7ff;font:inherit;font-weight:600;cursor:pointer}
+.town-navigation button:hover{background:#263758}
+.town-navigation button[aria-pressed=true]{background:#ffe0a8;color:#1e2236}
 .town-navigation button:focus-visible{outline:2px solid white;outline-offset:2px}
+.town-navigation .walk{color:#ffe0a8;border:1px solid #ffd69850}
+.flight-guide{bottom:max(16px,env(safe-area-inset-bottom));gap:22px;padding:8px 16px;flex-wrap:wrap;border-radius:12px;color:#d0dbf2;background:#091329cf;pointer-events:none;text-shadow:0 1px 4px #050c21}
+.flight-guide kbd{display:inline-block;padding:2px 6px;border:1px solid #afcaff55;border-bottom-width:2px;border-radius:5px;color:#f2f5ff;background:#101e37a6;font:600 12px/16px system-ui,sans-serif}
+.walking .flight-guide,.flight-guide .touch{display:none}
+@media(pointer:coarse){.flight-guide .desktop{display:none}.flight-guide .touch{display:block}}
+@media(max-width:680px){
+  .town-navigation{top:max(9px,env(safe-area-inset-top));gap:2px;padding:4px;max-width:calc(100vw - 12px)}
+  .town-navigation button{font-size:clamp(12px,3vw,14px);padding:6px clamp(5px,1.5vw,10px)}
+  .flight-guide{font-size:12px;gap:7px 12px;bottom:max(10px,env(safe-area-inset-bottom))}
+}
+@media(max-height:480px){.flight-guide{display:none}.town-navigation{top:6px}}
 </style>
 <style>
 #aim{position:fixed;left:50%;top:50%;pointer-events:none;user-select:none;filter:drop-shadow(0 1px 2px #1221399c);width:5px;height:5px;border-radius:50%;background:#fffce8;box-shadow:0 0 0 1.25px #192235c9;transform:translate(-50%,-50%)}
@@ -12,6 +24,14 @@
 </style>
 <!--PANEL_STYLES-->
 <body>
+<nav class="town-navigation" aria-label="街区导航"><button type="button" class="walk">开始步行</button></nav>
+<div class="flight-guide">
+  <span class="desktop"><kbd>WASD</kbd> / <kbd>方向键</kbd> 飞行</span>
+  <span class="desktop"><kbd>空格</kbd> 升高　<kbd>Shift</kbd> 降低</span>
+  <span class="desktop"><kbd>Ctrl</kbd> 加速</span>
+  <span class="desktop">拖动转向 · 滚轮缩放</span>
+  <span class="touch">单指转向 · 双指平移或缩放</span>
+</div>
 <!--THREE_LICENSE-->
 <!--LOCAL_ASSET-->
 <script>/*TOWN_SCRIPT*/</script>

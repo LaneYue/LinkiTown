@@ -5,6 +5,7 @@ import {createPlayer} from './controller.js'
 
 const insideHome=p=>p.x>-6.55 && p.x<2.85 && p.z> -6.2 && p.z<.62
 const doorX=-.725,doorZ=.62
+const roadZ=7.55
 
 // This predicate also covers the street boundary and v1 shop floor plans.
 // The Rapier capsule can slide, but it cannot cut a corner that v1 forbids.
@@ -16,14 +17,33 @@ export function canPass(street,obstacles,x,z,opening){
   return !obstacles.some(({min,max})=>x>min.x && x<max.x && z>min.z && z<max.z)
 }
 
+// Stay on the flat road, clear of the curb at z=3.64. Prefer the entrance
+// line so holding W after landing still takes the player through the door.
+function roadSpawn(street,obstacles,center){
+  const entrance=center===0?doorX:center
+  for(let dx=0;dx<SIDE/2;dx+=.5){
+    for(const x of dx?[entrance-dx,entrance+dx]:[entrance]){
+      if(Math.abs(x-center)>SIDE/2-RADIUS)continue
+      for(let z=roadZ;z>=3.64+RADIUS;z-=.5){
+        if(canPass(street,obstacles,x,z,0))return {x,z}
+      }
+    }
+  }
+}
+
 // A walking session owns its simulation. Only neighbours supply colliders.
 // V1 rectangles already include a player margin, removed once for Rapier.
 export function createWalk(ctx,street,home){
+  let landing=roadSpawn(street,home.obstacles,street.lot?street.x:0)
+  if(!landing && street.lot!==0){
+    street.setLot?.(0)
+    landing=roadSpawn(street,home.obstacles,0)
+  }
   const physics=createPhysics(ctx)
   const tiles=new Map()
   let opening=0
   const player=createPlayer(ctx,physics,{
-    spawn:{x:street.lot?street.x:doorX,y:.005,z:7.55,pitch:.025},
+    spawn:{x:doorX,z:roadZ,...landing,y:.005,pitch:.025},
     canWalk:(x,z)=>canPass(street,home.obstacles,x,z,opening)
   })
   function load(lot,walls,shop){
@@ -56,6 +76,9 @@ export function createWalk(ctx,street,home){
       for(const {x,z,w,d} of walls)box(x,1,z,w-RADIUS,1,d-RADIUS)
       for(const [x,z,X,Z] of shop?.blocks??[])box((x+X)/2,1,(z+Z)/2,(X-x)/2,1,(Z-z)/2)
     }
+    for(const {center:at,half} of shop?.cuboids??[]){
+      box(at.x,SIDEWALK+at.y,at.z,half.x,half.y,half.z)
+    }
     tiles.set(lot,tile)
   }
   function area({min,max}){return (max.x-min.x)*(max.z-min.z)}
@@ -76,6 +99,9 @@ export function createWalk(ctx,street,home){
         tiles.delete(lot)
       }
     }
+    const shop=tiles.get(street.lot)?.shop
+    if(shop?.restView&&(motion.x||motion.z||motion.turn))shop.stand()
+    player.pose.rest=shop?.restView
     let distance=0
     physics.update(frame,dt=>{
       const p=player.pose
@@ -89,8 +115,24 @@ export function createWalk(ctx,street,home){
     return {distance,opening,inside:insideHome(player.pose)}
   }
   ctx.onDispose(()=>{
-    for(const tile of tiles.values())tile.scope.dispose()
+    for(const tile of tiles.values()){
+      tile.shop?.stand?.()
+      tile.scope.dispose()
+    }
     tiles.clear()
   })
-  return {visit,update,look:player.look,pose:player.pose}
+  function look(yaw,pitch){
+    const rest=player.pose.rest
+    if(!rest)return player.look(yaw,pitch)
+    rest.yaw+=yaw
+    rest.pitch=Math.max(-1.48,Math.min(1.48,rest.pitch+pitch))
+  }
+  const body={position:player.pose}
+  return {visit,update,look,pose:player.pose,body}
+}
+
+// Keep lot selection and shop triggers on the physical player. The view
+// camera can move independently when a player uses a seat or bed.
+export function updateStreet(street,walk,{time,dt,rain}){
+  street.frame(time,dt,walk?.body,rain,walk?.visit)
 }

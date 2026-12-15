@@ -9,6 +9,34 @@ import {PerspectiveCamera} from 'three'
 await initPhysics()
 const street={x:0,lot:0,canWalk:(x,z)=>Math.abs(z)<7.79 && x<23.79 && x> -7.79}
 
+test('空中切入步行时，优先落在所看铺位门前的路面，避开临时遮挡',t=>{
+  const ctx=createScope('landing')
+  t.after(ctx.dispose)
+  const cafe={...street,x:16,lot:1}
+  const {pose}=createWalk(ctx,cafe,{obstacles:[]})
+  assert.deepEqual([pose.x,pose.y,pose.z],[16,.005,7.55])
+  cafe.canWalk=(x,z)=>street.canWalk(x,z) && Math.abs(x-16)>.65
+  const retry=createWalk(ctx,cafe,{obstacles:[]})
+  assert.ok(cafe.canWalk(retry.pose.x,retry.pose.z))
+  assert.ok(Math.abs(retry.pose.x-16)<=1 && retry.pose.z>3.85)
+})
+
+test('目标铺位的路面全部被挡时，回到便利店并检查原店障碍物',t=>{
+  const ctx=createScope('fallback')
+  t.after(ctx.dispose)
+  const scene={lot:2,x:32,canWalk:(x,z)=>x<8 && street.canWalk(x,z),
+    setLot(lot){this.lot=lot;this.x=lot*16}}
+  const obstacles=[{min:{x:-1,z:7.1},max:{x:0,z:8}}]
+  const session=createWalk(ctx,scene,{obstacles})
+  const {pose}=session
+  assert.equal(scene.lot,0)
+  assert.ok(canPass(scene,obstacles,pose.x,pose.z,0))
+  assert.equal(pose.x,-.725)
+  assert.ok(pose.z>3.85 && pose.z<=7.1)
+  for(let i=0;i<30;i++)session.update({dt:1/60},{z:-1})
+  assert.ok(pose.z<6 && Math.abs(pose.y-.005)<.02)
+})
+
 test('根店闭门挡住玩家，接近时门打开，上下两级台阶能原路进出',t=>{
   const ctx=createScope('walk')
   t.after(ctx.dispose)

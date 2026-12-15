@@ -17,30 +17,32 @@ function fixture(setup){
   return {scene,street:createStreet(scene,home,catalog,'shop-1')}
 }
 
-test('模型模式换店会撤销旧请求且不会将迟到的模型挂到新店',async()=>{
+test('飞到邻店保留原店的异步请求，卸载街区时撤销并拒绝迟到的模型',async()=>{
   const task=Promise.withResolvers()
-  let previous,pending
+  let previous,pending,signal
   const {scene,street}=fixture(ctx=>{
     if(ctx.meta.lot===1){
       previous=ctx
-      pending=ctx.loadModel('shop-1:bread',()=>task.promise)
+      pending=ctx.loadModel('shop-1:bread',s=>{signal=s;return task.promise})
     }
   })
   assert.equal(street.pending,1)
-  street.cycle(1)
+  street.setLot(2)
+  assert.equal(previous.signal.aborted,false)
+  assert.equal(signal.aborted,false)
+  assert.equal(street.pending,1)
+  street.dispose()
   assert.equal(previous.signal.aborted,true)
+  assert.equal(signal.aborted,true)
   assert.equal(street.pending,0)
   assert.equal(await pending,null)
   task.resolve(new T.Mesh())
   await task.promise
   assert.equal(previous.root.children.length,0)
-  assert.equal(scene.children.length,1)
-  street.dispose()
-  street.cycle(1)
   assert.equal(scene.children.length,0)
 })
 
-test('相邻店铺切换共用模型，离开整条街才回收，不重复 dispose',async()=>{
+test('相邻店铺共享资源且各有实例，离开整条街才回收，不重复 dispose',async()=>{
   let freed=0,loads=0
   const source=new T.Mesh()
   source.geometry.addEventListener('dispose',()=>freed++)
@@ -48,16 +50,17 @@ test('相邻店铺切换共用模型，离开整条街才回收，不重复 disp
   const {street}=fixture(ctx=>{
     tasks.push(ctx.loadModel('town:awning',()=>{loads++;return source}))
   })
-  const first=await tasks[0]
-  street.cycle(1)
-  const next=await tasks[1]
+  const [first,next]=await Promise.all(tasks)
   assert.equal(street.pending,0)
   assert.equal(loads,1)
-  assert.equal(first.parent,null)
-  assert.ok(next.parent)
+  assert.notEqual(first,next)
+  street.setLot(0)
+  assert.equal(first.parent.name,'shop-1')
+  assert.equal(next.parent.name,'shop-2')
   assert.equal(freed,0)
-  street.cycle(1)
-  assert.equal(freed,1)
+  street.dispose()
+  assert.equal(first.parent,null)
+  assert.equal(next.parent,null)
   street.dispose()
   assert.equal(freed,1)
 })

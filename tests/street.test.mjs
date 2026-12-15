@@ -23,12 +23,12 @@ for(const meta of shops){
   })
 }
 
-function fixture(catalog){
+function fixture(catalog,startAt='tsukimi'){
   const scene=new T.Scene(),lines=[]
   const home={ground:new T.Group(),town:new T.Group(),city:new T.Group(),glowMap:new T.Texture(),
     reflection:{texture:new T.Texture()},clock:{value:0},store:{announce:s=>lines.push(s)}}
   scene.add(home.ground,home.town)
-  return {scene,lines,home,street:createStreet(scene,home,catalog,'tsukimi'),camera:new T.PerspectiveCamera(66,1,.035,50)}
+  return {scene,lines,home,street:createStreet(scene,home,catalog,startAt),camera:new T.PerspectiveCamera(66,1,.035,50)}
 }
 
 test('跨街区走入店内点击商品，走出门后可原路返回',()=>{
@@ -115,23 +115,62 @@ test('墙后目标不可穿透点击，已卸载店铺的旧回调不会执行',
   assert.equal(clicks,1)
 })
 
-test('地块切换只保留邻近场景，重新挂载可读到本店会话状态',()=>{
-  const log=[]
-  const entries=[1,2,3,4].map(n=>({meta:{...demo,id:'shop-'+n,lot:n},factory:()=>ctx=>{
+test('空中和步行连续更新所有实店，跨地块仍保留各自的实例和状态',()=>{
+  const mounts=[],frames=[],released=[]
+  const entries=[1,3,4].map(n=>({meta:{...demo,id:'shop-'+n,lot:n},factory:()=>ctx=>{
     ctx.box(1,1,0,1,1,1,0)
-    const visits=ctx.state.mounts=(ctx.state.mounts??0)+1
-    log.push([n,visits])
-    return {dispose(){log.push([n,'off'])}}
+    mounts.push(n)
+    ctx.state.ticks=0
+    return {
+      update({player}){frames.push([n,++ctx.state.ticks,player?.x??null])},
+      dispose(){released.push(n)}
+    }
   }}))
-  const {street,camera}=fixture(entries)
-  for(const n of [1,2,3,4,3,2,1]){
-    camera.position.x=n*SIDE
-    street.frame(1,.016,camera,.7)
+  const {scene,home,street,camera}=fixture(entries,null)
+  assert.deepEqual(mounts,[1,3,4])
+  const first=scene.getObjectByName('shop-1')
+  assert.ok(first)
+  street.frame(1,.016,null,.7)
+  camera.position.x=4*SIDE
+  street.frame(2,.016,camera,.7)
+  assert.equal(home.town.visible,true)
+  assert.equal(home.ground.visible,true)
+  street.frame(3,.016,null,.7)
+  assert.deepEqual(frames,[
+    [1,1,null],[3,1,null],[4,1,null],
+    [1,2,3*SIDE],[3,2,SIDE],[4,2,0],
+    [1,3,null],[3,3,null],[4,3,null]
+  ])
+  assert.equal(scene.getObjectByName('shop-1'),first)
+  assert.deepEqual(released,[])
+  street.dispose()
+  street.dispose()
+  assert.deepEqual(released,[1,3,4])
+})
+
+test('空铺仍有道路，只有步行时才向物理引擎登记脚下和相邻地块',t=>{
+  const entries=[4,1].map(lot=>({meta:{...demo,id:'shop-'+lot,lot},factory:()=>ctx=>{
+    ctx.box(1,1,0,1,1,1,0)
+  }}))
+  const {street,camera}=fixture(entries,'shop-4')
+  t.after(street.dispose)
+  assert.equal(street.lot,4)
+  assert.equal(street.canWalk(2*SIDE,5),true)
+  assert.equal(street.canWalk(5*SIDE,5),false)
+  street.setLot(2)
+  for(const invalid of [-1,1.5,5])street.setLot(invalid)
+  assert.equal(street.x,2*SIDE)
+  function registered(lot){
+    const visits=[]
+    camera.position.x=lot*SIDE
+    street.frame(1,.016,lot===null?null:camera,.7,(n,walls,shop)=>visits.push([n,!!shop]))
+    return visits
   }
-  assert.deepEqual(log.filter(([n])=>n===1),[[1,1],[1,'off'],[1,2]])
-  street.dispose()
-  street.dispose()
-  assert.equal(log.filter(([,visit])=>visit==='off').length,log.length/2)
+  // createWalk owns the convenience store's special colliders on lot zero.
+  assert.deepEqual(registered(null),[])
+  assert.deepEqual(registered(2),[[1,true],[2,false],[3,false]])
+  assert.deepEqual(registered(4),[[3,false],[4,true]])
+  assert.deepEqual(registered(0),[[1,true]])
 })
 
 test('模块引用仅限店内相对路径和 three',()=>{
