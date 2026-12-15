@@ -608,7 +608,7 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
   }
   function update(t,dt,view,inside,open,rainLevel){
     now=t
-    const seconds=5220+t
+    const seconds=trade.time.seconds()
     handsOfClock[0].rotation.z=-seconds*pi/21600
     handsOfClock[1].rotation.z=-seconds*pi/1800
     handsOfClock[2].rotation.z=-Math.floor(seconds)*pi/30

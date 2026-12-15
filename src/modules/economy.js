@@ -3,6 +3,7 @@ import {counts, createItems} from './items.js'
 import {createInventory} from './inventory.js'
 import {createProperty, startBusiness} from './property.js'
 import {createBusiness, recordSale, takeStock} from './business.js'
+import {createTownTime} from './time.js'
 
 // Monetary values are integer yen. Stock, accounts and orders commit together.
 function amount(value, minimum = 0) {
@@ -22,7 +23,7 @@ function insert(table, id, value) {
   table[id] = value
 }
 
-export function createEconomy({accounts, containers = [], shops, storage}) {
+export function createEconomy({accounts, containers = [], shops, storage, now = Date.now, emit = () => {}}) {
   const initial = {wallets: {}, containers: {}, shops: {}, orders: {}, nextStack: 1}
   const items = createItems()
   const migrations = new Map([[1, items.migrate]])
@@ -88,26 +89,33 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
     return structuredClone(query(hydrate(saved)))
   }
   async function transact(change) {
+    let progress
     function apply(saved) {
       const data = hydrate(saved)
-      return {data, result: structuredClone(change(data))}
+      progress = time.prepare(data)
+      return {data, result: structuredClone(change(data, progress.advance))}
     }
-    if (storage) return storage.transact('town:economy', 2, apply, migrations)
-    const {data, result} = apply(structuredClone(session))
-    session = data
+    let result
+    if (storage) result = await storage.transact('town:economy', 2, apply, migrations)
+    else {
+      const next = apply(structuredClone(session))
+      session = next.data
+      result = next.result
+    }
+    progress.commit()
     return result
   }
 
   function order(actor, requestId, request, execute) {
     const fingerprint = JSON.stringify([actor, ...request])
-    return transact(data => {
+    return transact((data, advance) => {
       entry(data.wallets, actor)
       if (Object.hasOwn(data.orders, requestId)) {
         const previous = data.orders[requestId]
         if (previous.fingerprint !== fingerprint) throw Error('订单号已用于其他操作')
         return {receipt: previous.receipt, repeated: true}
       }
-      const receipt = {requestId, actor, ...execute(data)}
+      const receipt = {requestId, actor, ...execute(data, advance)}
       insert(data.orders, requestId, {fingerprint, receipt})
       return {receipt, repeated: false}
     })
@@ -164,6 +172,20 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
   const players = createPlayers({read, transact, profile: storage?.profile ?? 'default'})
   const property = createProperty({shops, items, read, order, offers})
   const business = createBusiness({read, order, offers, shops, items})
+  const time = createTownTime({now, emit, onHour: business.onHour})
+  function syncTime() {
+    return transact(data => data.clock)
+  }
+  async function reloadTime() {
+    time.observe(await read(data => data.clock))
+  }
+  function rest(actor, {requestId}) {
+    return order(actor, requestId, ['rest'], (data, advance) => {
+      const instant = advance(60)
+      players.apply(data, actor, {stamina: 10, energy: 5})
+      return {instant}
+    })
+  }
   function use(actor, {requestId, id}) {
     return order(actor, requestId, ['use', id], data => items.use(data, actor, id, players))
   }
@@ -173,5 +195,8 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
       return data
     })
   }
-  return {purchase, transfer: inventory.transfer, inventory, account, statement, players, items, use, property, business, snapshot}
+  return {
+    purchase, transfer: inventory.transfer, inventory, account, statement, players, items,
+    use, property, business, snapshot, time, syncTime, reloadTime, rest
+  }
 }

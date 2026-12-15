@@ -104,6 +104,23 @@ export function createBusiness({read, order, offers, shops, items}) {
     }
     return null
   }
+  function onHour(data, time, changed) {
+    for (const {id} of shops) {
+      const op = data.shops[id].operation
+      if (!op) continue
+      if (time.hour === 0) {
+        const end = {turnover: op.turnover, cost: op.cost, share: op.pending + op.collected}
+        const start = op.dayStart ?? {turnover: 0, cost: 0, share: 0}
+        op.lastDay = {
+          day: time.day - 1, turnover: end.turnover - start.turnover,
+          cost: end.cost - start.cost, share: end.share - start.share
+        }
+        op.dayStart = end
+        changed.add(id)
+      }
+      if (visit(data, id)) changed.add(id)
+    }
+  }
   function operate(actor, {requestId, shopId, action, sku = null, value = null}) {
     return order(actor, requestId, ['business', shopId, action, sku, value], data => {
       const shop = managed(data, actor, shopId), op = shop.operation
@@ -140,5 +157,5 @@ export function createBusiness({read, order, offers, shops, items}) {
       return {...receipt, sku, price: value}
     })
   }
-  return {quote, report, visit, operate}
+  return {quote, report, onHour, operate}
 }

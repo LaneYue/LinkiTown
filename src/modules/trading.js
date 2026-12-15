@@ -1,7 +1,7 @@
 import {createEconomy} from './economy.js'
 
 // The host binds the player identity. A shop can only sell its own listed SKUs.
-export function tradingModule({shops, storage, playerId = 'player', balance = 10000}) {
+export function tradingModule({shops, storage, playerId = 'player', balance = 10000, running = false, now}) {
   return {
     id: 'economy',
     setup(ctx) {
@@ -10,7 +10,31 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
         {id: 'home:fridge', ownerId: playerId, name: '冰箱', capacity: 12, accepts: ['food', 'drink']},
         {id: 'home:room', ownerId: playerId, name: '住所', capacity: 8, accepts: ['furniture']}
       ]
-      const ledger = createEconomy({shops, storage, accounts: [{id: playerId, balance}], containers})
+      let live = true
+      const emit = (name, data) => { if (live) ctx.events.emit(name, data) }
+      const ledger = createEconomy({shops, storage, accounts: [{id: playerId, balance}], containers, now, emit})
+      ctx.onDispose(() => { live = false })
+      ctx.services.provideScoped('time', 1, ledger.time.bind)
+      if (running) {
+        let syncing = false
+        const report = error => console.error('同步城镇时间失败', error)
+        const tick = () => {
+          if (syncing) return
+          const pending = ledger.time.tick(ledger.syncTime)
+          if (pending) {
+            syncing = true
+            pending.catch(report).finally(() => { syncing = false })
+          }
+        }
+        const reload = () => ledger.reloadTime().catch(report)
+        const timer = setInterval(tick, 1000)
+        globalThis.addEventListener?.('storage', reload)
+        ctx.onDispose(() => {
+          clearInterval(timer)
+          globalThis.removeEventListener?.('storage', reload)
+        })
+        tick()
+      }
       ctx.services.provide('account', 1, {
         read: () => ledger.account(playerId),
         statement: () => ledger.statement(playerId)
@@ -27,11 +51,12 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
         ctx.commands.handle(name, async (request, {source}) => {
           if (source !== 'town:phone') throw Error('请通过个人面板操作')
           const {receipt, repeated} = await handler(playerId, request)
-          if (!repeated) ctx.events.emit(event, receipt)
+          if (!repeated) emit(event, receipt)
           return receipt
         })
       }
       playerAction('use', ledger.use, 'used')
+      playerAction('rest', ledger.rest, 'rested')
       playerAction('property', ledger.property.change, 'propertyChanged')
       playerAction('furnish', ledger.property.furnish, 'inventoryChanged')
       playerAction('operate', ledger.business.operate, 'businessChanged')
@@ -39,13 +64,13 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
       ctx.commands.handle('editProfile', async (profile, {source}) => {
         if (source !== 'town:phone') throw Error('请通过角色面板修改档案')
         const player = await ledger.players.edit(playerId, profile)
-        ctx.events.emit('profileChanged', player)
+        emit('profileChanged', player)
         return player
       })
       ctx.commands.handle('purchase', async (order, {source}) => {
         if (source !== 'town:street') throw Error('交易需要由城镇交互触发')
         const {receipt, repeated} = await ledger.purchase(playerId, order)
-        if (!repeated) ctx.events.emit('purchased', receipt)
+        if (!repeated) emit('purchased', receipt)
         return receipt
       })
     }
@@ -77,7 +102,7 @@ export function createCheckout(ctx) {
   function buy(shopId, lines) {
     return ctx.commands.execute('economy:purchase', {shopId, requestId: newRequestId(), lines})
   }
-  return {read, buy, watch}
+  return {read, buy, watch, time: ctx.services.get('economy:time', 1)}
 }
 
 export const newRequestId = () => crypto.getRandomValues(new Uint32Array(4)).join('-')

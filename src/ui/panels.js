@@ -34,7 +34,7 @@ function externalRenderer(app) {
 
 export function createPanels(ctx, input) {
   const apps = new Map()
-  let current, resume, generation = 0, busy = false
+  let current, paramsShown, resume, generation = 0, busy = false
   const trigger = button('手机', () => open(), 'phone-launch')
   trigger.hidden = true
   trigger.title = '打开手机 (P)'
@@ -96,6 +96,7 @@ export function createPanels(ctx, input) {
     const app = apps.get(id) ?? {name: '月见坂', render: launcher}
     const version = ++generation
     current = id
+    paramsShown = params
     const scroll = keepScroll ? screen.scrollTop : 0
     status.textContent = message
     title.textContent = app.name
@@ -155,5 +156,10 @@ export function createPanels(ctx, input) {
       return id
     }}
   }
-  return {trigger, open, register, bind}
+  function refreshShop(shopId) {
+    if (current === 'assets' && paramsShown?.shopId === shopId && !document.activeElement?.matches('input')) {
+      open(current, paramsShown, '', true)
+    }
+  }
+  return {trigger, open, register, bind, refreshShop}
 }

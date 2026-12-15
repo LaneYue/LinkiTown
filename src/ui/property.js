@@ -66,6 +66,11 @@ async function management(view, {business, send}) {
     el('small', '', '补货优先用店铺留存。授权后，店员只用留存为售罄商品补货。'),
     el('h3', '', '定价与库存'))
   for (const product of report.products) body.append(productControls(view, product, operate))
+  if (report.lastDay) {
+    const day = report.lastDay
+    body.append(el('div', 'deed', el('h3', '', '第 ' + day.day + ' 天结算'),
+      line('营业额', yen(day.turnover)), line('已售成本', yen(day.cost)), line('店主分成', yen(day.share))))
+  }
   return body
 }
 
@@ -75,6 +80,8 @@ export async function assets(view, services) {
   const body = el('div', 'sheet', line('当前余额', yen(balance)))
   for (const shop of businesses) body.append(shopPanel(view, services, shop))
   const room = el('div', 'deed', el('h3', '', home.name))
+  room.append(button('休息 1 小时', () => view.run(() => services.send('rest', {}),
+    ({instant}) => '休息到 ' + instant.text + '，体力和精神已恢复')))
   room.append(button(line('已摆放家具', home.furniture.length + ' / ' + home.capacity + '  ›'),
     () => view.open('bag', {container: home.id})))
   for (const container of (await services.inventory.list()).slice(1)) {

@@ -95,3 +95,26 @@ export function setup(ctx) {
 ```
 
 `economy:inventory` 的 `list()` 返回本人背包与储物容器快照。可调用 `registerContainer('basket', {name: '花篮', capacity: 6})` 添加容器。用 `economy:items` 的 `define('flower', {name: '雏菊', category: 'plant', stackSize: 10})` 登记物品，店铺的 `offers.json` 可用 `itemId` 引用返回的完整编号。含独立 `properties` 的物品堆叠上限为 1。使用时可同步返回 `{effects: {stamina: 5}}` 消耗一件，或用 `{consume: false, properties: {...}}` 保留实例并更新属性。完整签名见 [模块类型](../src/sdk/module-api.d.ts)。
+
+## 时间与经营
+
+声明依赖 `economy` 后可以读取当前档案的时间、资产与经营信息。时间按游戏内日历计算，`schedule` 每天触发一次，返回取消函数。回调只在扩展运行期间有效。进度和经营结算在同一事务内提交，同步成功后再通知监听者。
+
+```js
+export function setup(ctx) {
+  const time = ctx.services.get('economy:time', 1)
+  const account = ctx.services.get('economy:account', 1)
+  time.schedule('22:00', async instant => {
+    const {balance} = await account.read()
+    console.info(instant.date, instant.text, balance)
+  })
+  ctx.events.on('economy:newDay', day => console.info('新的一天', day.date))
+}
+```
+
+| 服务 | 读取内容 |
+| --- | --- |
+| `economy:time` | `now()` 返回日期、天数、时分，`seconds()` 返回当天已过的游戏秒数 |
+| `economy:account` | `statement()` 返回个人余额和最近的收支明细 |
+| `economy:assets` | `list()` 返回住所、家具目录和可接手店铺 |
+| `economy:business` | `quote(shopId, sku)` 查询售价和库存，`report(shopId)` 读取有管理权的店铺报表 |

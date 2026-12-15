@@ -53,8 +53,21 @@
 .handset .notice:empty { display: none }
 .handset .night-street, .handset .symbol { image-rendering: pixelated; pointer-events: none }
 .handset .night-street { width: 100%; height: auto }
+.handset .skyline { position: relative }
+.handset .world-time {
+  position: absolute;
+  inset: 0;
+  padding: 9px 19px;
+  background: linear-gradient(110deg, #111f41db, transparent 64%);
+  text-shadow: 0 2px 4px #112142;
+}
+.handset .world-time strong { display: block; font: bold 38px/1.18 Consolas, monospace; letter-spacing: .02em }
+.handset .world-time span { font-size: 12px; font-weight: 600 }
 .handset .identity { display: flex; align-items: center; gap: 10px; padding: 16px 20px; background: #203453 }
 .handset .resident { flex: 1; min-width: 0 }
+.handset .vitals { display: flex; justify-content: space-around; text-align: center; color: var(--mint); padding: 0 8px 16px }
+.handset .vitals strong { font: 600 14px Consolas, monospace }
+.handset .change-profile summary { color: var(--mint); margin: 0 18px 12px; cursor: pointer }
 .handset .resident strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .handset .seal {
   display: grid;
@@ -110,6 +123,7 @@
 .handset .pair button { padding: 8px 4px; font-size: 14px }
 .handset .empty { color: var(--muted); font-size: 14px; line-height: 1.8; padding: 15px 0 }
 @media (max-height: 670px) {
+  .handset .world-time strong { font-size: 26px }
   .handset .night-street { max-height: 24dvh; object-fit: cover }
   .handset .identity { padding: 10px 16px }
   .handset .app-link { min-height: 90px; gap: 4px }

@@ -19,7 +19,7 @@ function quantityInput(max) {
 
 async function home(view, services) {
   const [player, wallet] = await Promise.all([services.player.getProfile(), services.account.read()])
-  const cover = el('div', 'skyline', nightStreet())
+  const cover = el('div', 'skyline', nightStreet(), services.clock)
   const identity = el('div', 'identity',
     el('span', 'seal', seals[player.badge]),
     el('div', 'resident', el('strong', '', player.nickname), el('small', '', '月见坂居民')),
@@ -31,7 +31,11 @@ async function home(view, services) {
     link.prepend(symbol(id))
     grid.append(link)
   }
-  return el('div', 'phone-home', cover, identity, grid)
+  const stats = el('div', 'vitals')
+  for (const {label, value, max} of player.attributes.slice(0, 3)) {
+    stats.append(el('div', '', el('small', '', label), el('strong', '', value + ' / ' + max)))
+  }
+  return el('div', 'phone-home', cover, identity, grid, stats)
 }
 
 async function profile(view, {player, send}) {
@@ -60,7 +64,21 @@ async function profile(view, {player, send}) {
     event.preventDefault()
     view.run(() => send('editProfile', {nickname: name.value, badge: badge.value}), '角色已保存')
   }
-  return form
+  const profileName = el('input', '')
+  profileName.placeholder = '档案名称'
+  profileName.required = true
+  profileName.setAttribute('aria-label', '打开的档案名称')
+  const switcher = el('form', 'sheet', profileName, el('button', '', '打开或新建'))
+  switcher.onsubmit = event => {
+    event.preventDefault()
+    const next = profileName.value.trim()
+    if (!next || next === data.profile) return
+    const url = new URL(location.href)
+    url.searchParams.set('profile', next)
+    location.assign(url)
+  }
+  const change = el('details', 'change-profile', el('summary', '', '切换本机档案'), switcher)
+  return el('div', '', form, change)
 }
 
 function itemActions(view, {send}, bags, bag, slot) {
@@ -138,7 +156,19 @@ async function wallet(view, {account}) {
 }
 
 export function setupPhone(ctx, panels) {
+  const time = ctx.services.get('economy:time', 1)
+  const display = el('strong', ''), day = el('span', '')
+  function show(instant) {
+    display.textContent = instant.text
+    day.textContent = instant.date + ' · 第 ' + instant.day + ' 天'
+  }
+  show(time.now())
+  ctx.events.on('economy:minute', show)
+  ctx.events.on('economy:businessChanged', change => {
+    if (change.action === 'hour') panels.refreshShop(change.shopId)
+  })
   const services = {
+    clock: el('time', 'world-time', display, day),
     player: ctx.services.get('economy:player', 1),
     account: ctx.services.get('economy:account', 1),
     inventory: ctx.services.get('economy:inventory', 1),

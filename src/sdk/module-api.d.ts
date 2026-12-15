@@ -59,6 +59,19 @@ export interface BusinessReport {
   collected: number
   reserve: number
   products: Array<{sku: string, name: string, price: number, maxPrice: number, cost: number, stock: number}>
+  lastDay?: {day: number, turnover: number, cost: number, share: number}
+}
+export interface WorldTime {
+  day: number
+  date: string
+  hour: number
+  minute: number
+  text: string
+}
+export interface TimeService {
+  now(): Readonly<WorldTime>
+  seconds(): number
+  schedule(time: string, run: (time: Readonly<WorldTime>) => void): () => void
 }
 export interface PurchaseReceipt {
   requestId: string
@@ -90,6 +103,7 @@ export interface ModuleContext {
   }
   events: {
     on(key: 'economy:purchased', listener: (receipt: PurchaseReceipt) => void): () => void
+    on(key: 'economy:minute' | 'economy:newDay', listener: (time: WorldTime) => void): () => void
     on<T>(key: string, listener: (data: T) => void): () => void
     emit(name: string, data?: unknown): void
   }
@@ -105,6 +119,7 @@ export interface ModuleContext {
       quote(shopId: string, sku: string): Promise<{name: string, price: number, stock: number | null, open: boolean}>
     }
     get(key: 'town:ui:apps', version: 1): AppService
+    get(key: 'economy:time', version: 1): TimeService
     get(key: 'economy:account', version: 1): {
       read(): Promise<{balance: number, items: Record<string, number>}>
       statement(): Promise<{balance: number, transactions: Array<{title: string, delta: number, balance: number}>}>

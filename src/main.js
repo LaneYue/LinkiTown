@@ -47,7 +47,7 @@ let street,input,panels,session,walk,eye,inside=false,slide=0
 const shops=[{id:'tsukimi',offers:store.offers},...catalog.map(({meta,offers,business})=>({
   id:meta.id,name:meta.name,offers,business
 }))]
-const runtime=createRuntime([tradingModule({shops,storage:home.storage}),{
+const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:true}),{
   id:'town:street',
   requires:['economy'],
   setup(ctx){
