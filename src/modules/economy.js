@@ -1,5 +1,6 @@
 import {createPlayers} from './player.js'
 import {counts, createItems} from './items.js'
+import {createInventory} from './inventory.js'
 
 // Monetary values are integer yen. Stock, accounts and orders commit together.
 function amount(value, minimum = 0) {
@@ -23,14 +24,15 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
   const initial = {wallets: {}, containers: {}, shops: {}, orders: {}, nextStack: 1}
   const items = createItems()
   const migrations = new Map([[1, items.migrate]])
+  const inventory = createInventory({items, read, order, containers: initial.containers})
   const offers = new Map()
   for (const {id, balance} of accounts) {
     insert(initial.wallets, id, amount(balance))
-    insert(initial.containers, id, {ownerId: id, slots: []})
+    inventory.register({id, ownerId: id, name: '背包'})
   }
-  for (const {id, ownerId} of containers) {
-    entry(initial.wallets, ownerId)
-    insert(initial.containers, id, {ownerId, slots: []})
+  for (const container of containers) {
+    entry(initial.wallets, container.ownerId)
+    inventory.register(container)
   }
   for (const {id, ownerId = null, ownerBps = 0, offers: menu} of shops) {
     if (ownerId !== null) entry(initial.wallets, ownerId)
@@ -54,11 +56,17 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
   function hydrate(saved) {
     const data = saved ?? structuredClone(initial)
     // A save can predate an added shop, container or limited-stock offer.
-    if (storage && saved) {
+    if (saved) {
       for (const group of ['wallets', 'containers', 'shops']) {
         for (const [id, value] of Object.entries(initial[group])) {
           if (!Object.hasOwn(data[group], id)) data[group][id] = structuredClone(value)
         }
+      }
+      for (const [id, config] of Object.entries(initial.containers)) {
+        const container = data.containers[id]
+        container.capacity = config.capacity
+        container.name = config.name
+        container.accepts = config.accepts
       }
       for (const [id, shop] of Object.entries(initial.shops)) {
         data.shops[id].stock = {...shop.stock, ...data.shops[id].stock}
@@ -128,28 +136,6 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
     })
   }
 
-  function transfer(actor, {requestId, from, to, itemId, quantity}) {
-    return order(actor, requestId, ['transfer', from, to, itemId, quantity], data => {
-      amount(quantity, 1)
-      const source = entry(data.containers, from), destination = entry(data.containers, to)
-      if (from === to || source.ownerId !== actor || destination.ownerId !== actor) {
-        throw Error('无法在指定容器间转移')
-      }
-      let remaining = quantity
-      for (const slot of source.slots) {
-        if (slot.itemId !== itemId) continue
-        const moving = Math.min(remaining, slot.quantity)
-        slot.quantity -= moving
-        items.add(data, destination, itemId, moving, slot.quantity ? null : slot)
-        remaining -= moving
-        if (!remaining) break
-      }
-      if (remaining) throw Error('物品数量不足')
-      source.slots = source.slots.filter(slot => slot.quantity)
-      return {from, to, itemId, quantity}
-    })
-  }
-
   function account(actor) {
     return read(data => ({
       balance: entry(data.wallets, actor),
@@ -166,5 +152,5 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
       return data
     })
   }
-  return {purchase, transfer, account, players, items, use, snapshot}
+  return {purchase, transfer: inventory.transfer, inventory, account, players, items, use, snapshot}
 }

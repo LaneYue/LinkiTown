@@ -5,16 +5,25 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
   return {
     id: 'economy',
     setup(ctx) {
-      const ledger = createEconomy({shops, storage, accounts: [{id: playerId, balance}]})
+      const containers = [
+        {id: 'home:locker', ownerId: playerId, name: '储物柜', capacity: 36},
+        {id: 'home:fridge', ownerId: playerId, name: '冰箱', capacity: 12, accepts: ['food', 'drink']}
+      ]
+      const ledger = createEconomy({shops, storage, accounts: [{id: playerId, balance}], containers})
       ctx.services.provide('account', 1, {read: () => ledger.account(playerId)})
       ctx.services.provideScoped('player', 1, owner => ledger.players.bind(playerId, owner))
       ctx.services.provideScoped('items', 1, owner => ledger.items.bind(owner))
-      ctx.commands.handle('use', async (request, {source}) => {
-        if (source !== 'town:phone') throw Error('请通过背包使用物品')
-        const {receipt, repeated} = await ledger.use(playerId, request)
-        if (!repeated) ctx.events.emit('used', receipt)
-        return receipt
-      })
+      ctx.services.provideScoped('inventory', 1, owner => ledger.inventory.bind(playerId, owner))
+      function playerAction(name, handler, event) {
+        ctx.commands.handle(name, async (request, {source}) => {
+          if (source !== 'town:phone') throw Error('请通过个人面板操作')
+          const {receipt, repeated} = await handler(playerId, request)
+          if (!repeated) ctx.events.emit(event, receipt)
+          return receipt
+        })
+      }
+      playerAction('use', ledger.use, 'used')
+      for (const name of ['transfer', 'split', 'merge']) playerAction(name, ledger.inventory[name], 'inventoryChanged')
       ctx.commands.handle('editProfile', async (profile, {source}) => {
         if (source !== 'town:phone') throw Error('请通过角色面板修改档案')
         const player = await ledger.players.edit(playerId, profile)

@@ -30,6 +30,13 @@ export interface ItemDefinition {
     effects?: Record<string, number>, consume?: boolean, properties?: Record<string, unknown>
   } | null
 }
+export interface InventoryService {
+  list(): Promise<Array<{
+    id: string, name: string, ownerId: string, capacity: number, accepts: string[]
+    slots: Array<ItemSlot & {name: string, category: string, limit: number, usable: boolean, effects: Record<string, number>}>
+  }>>
+  registerContainer(name: string, options: {name: string, capacity?: number, accepts?: string[]}): string
+}
 export interface PurchaseReceipt {
   requestId: string
   actor: string
@@ -68,6 +75,7 @@ export interface ModuleContext {
     provideScoped(name: string, version: number, bind: (owner: Pick<ModuleContext, 'id' | 'onDispose'> & {checkLive(): void}) => object): string
     get(key: 'economy:player', version: 1): PlayerService
     get(key: 'economy:items', version: 1): {define(name: string, definition: ItemDefinition): string}
+    get(key: 'economy:inventory', version: 1): InventoryService
     get(key: 'economy:account', version: 1): {read(): Promise<{balance: number, items: Record<string, number>}>}
     get<T = unknown>(key: string, version: number): T
   }

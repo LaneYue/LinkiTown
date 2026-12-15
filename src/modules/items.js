@@ -35,7 +35,10 @@ export function createItems() {
 
   function add(data, container, itemId, quantity, source) {
     const spec = definitions.get(itemId)
-    const limit = spec?.limit ?? quantity
+    const limit = source?.properties ? 1 : spec?.limit ?? quantity
+    if (container.accepts?.length && !container.accepts.includes(spec?.category)) {
+      throw Error(container.name + ' 无法存放这类物品')
+    }
     if (limit > 1) {
       for (const slot of container.slots) {
         if (slot.itemId !== itemId || slot.quantity >= limit || slot.properties) continue
@@ -45,6 +48,9 @@ export function createItems() {
         if (!quantity) return
       }
     }
+    if (container.slots.length + Math.ceil(quantity / limit) > container.capacity) {
+      throw Error(container.name + ' 空间不足')
+    }
     while (quantity > 0) {
       const count = Math.min(limit, quantity)
       const slot = {id: source?.id ?? 'item-' + data.nextStack++, itemId, quantity: count}
@@ -52,6 +58,7 @@ export function createItems() {
       if (properties) slot.properties = structuredClone(properties)
       container.slots.push(slot)
       quantity -= count
+      source = undefined
     }
   }
 
