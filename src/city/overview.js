@@ -5,6 +5,26 @@ const {clamp,lerp,smoothstep,degToRad}=MathUtils
 const {sin,cos,atan2}=Math
 const up=new Vector3(0,1,0)
 
+// Intersect the forward ray with both slabs of the square lot in XZ.
+// Starting inside counts, but touching an edge while moving away does not.
+function lotEntry(origin,direction,plot){
+  let enter=0,exit=Infinity
+  for(const axis of ['x','z']){
+    const min=plot[axis]-SIDE/2,max=plot[axis]+SIDE/2
+    const p=origin[axis],v=direction[axis]
+    if(Math.abs(v)<1e-10){
+      // Match cellAt's half-open intervals for rays along a shared edge.
+      if(p<min || p>=max)return Infinity
+      continue
+    }
+    const a=(min-p)/v,b=(max-p)/v
+    enter=Math.max(enter,Math.min(a,b))
+    exit=Math.min(exit,Math.max(a,b))
+    if(exit<=enter)return Infinity
+  }
+  return enter
+}
+
 // Fit the real lot envelope, including empty lots, the plinth and the tallest
 // legal roof. Align the longer town axis with the longer screen dimension.
 function aerialFrame(camera,layout,plot){
@@ -71,24 +91,24 @@ export function createFlight(catalog,startAt,reducedMotion,layout=createLayout(c
       place(frame(selected))
     }
   }
-  // In a low horizontal view the ray may not meet the shopfront height.
-  // Find the first lot in front of the camera along either street axis.
-  function sightDistance(){
+  function sight(){
     camera.getWorldDirection(forward)
-    if(position.y>2 && forward.y<-.05)return Math.min((position.y-2)/-forward.y,limit)
-    const length=forward.x**2+forward.z**2
-    if(length<.0001)return 0
-    let nearest=Infinity
-    for(const plot of byLot.values()){
-      const x=plot.x-position.x,z=plot.z-position.z
-      const distance=(x*forward.x+z*forward.z)/length
-      if(distance<0 || distance>limit || distance>=nearest)continue
-      if((x*forward.z-z*forward.x)**2<=length*(SIDE/2)**2)nearest=distance
+    if(position.y>2 && forward.y<-.05)return {distance:Math.min((position.y-2)/-forward.y,limit)}
+    if(forward.x**2+forward.z**2<.0001)return {distance:0}
+    // Keep the hit shop itself. On a shared edge two centres can be equidistant.
+    let hit,distance=Infinity
+    for(const shop of shops){
+      const entry=lotEntry(position,forward,byLot.get(shop.lot))
+      if(entry<=limit && entry<distance){
+        distance=entry
+        hit=shop
+      }
     }
-    return Number.isFinite(nearest)?nearest:0
+    return hit?{distance,hit}:{distance:0}
   }
   function nearest(){
-    const d=sightDistance()
+    const {distance:d,hit}=sight()
+    if(hit)return hit
     const x=position.x+forward.x*d,z=position.z+forward.z*d
     let best,score=Infinity
     for(const shop of shops){
@@ -125,7 +145,7 @@ export function createFlight(catalog,startAt,reducedMotion,layout=createLayout(c
     updateDepth()
     // For a bird's-eye view keep part of the street in frame even on a long
     // key press. Relax the bound near the ground to allow flying behind shops.
-    const d=sightDistance()
+    const d=sight().distance
     const aerial=smoothstep(position.y,4,12)*smoothstep(-forward.y,.12,.42)
     const margin=lerp(limit,SIDE*.65,aerial)
     const dx=forward.x*d*aerial,dz=forward.z*d*aerial
@@ -140,7 +160,7 @@ export function createFlight(catalog,startAt,reducedMotion,layout=createLayout(c
     manual()
     // Orbit the point being observed at altitude, progressively changing to
     // looking around the camera itself down by the doors and windows.
-    const d=sightDistance()*smoothstep(position.y,2,8)
+    const d=sight().distance*smoothstep(position.y,2,8)
     position.addScaledVector(forward,d)
     rotation.y+=yaw
     rotation.x=clamp(rotation.x+pitch,-1.55,1.35)
@@ -149,7 +169,7 @@ export function createFlight(catalog,startAt,reducedMotion,layout=createLayout(c
   }
   function pan(dx,dy){
     manual()
-    const scale=2*Math.tan(degToRad(camera.fov)/2)*Math.max(3,sightDistance())/height
+    const scale=2*Math.tan(degToRad(camera.fov)/2)*Math.max(3,sight().distance)/height
     intent.set(-dx,0,-dy/Math.max(.3,Math.abs(forward.y))).applyAxisAngle(up,rotation.y)
     position.addScaledVector(intent,scale)
     constrain()
@@ -180,7 +200,7 @@ export function createFlight(catalog,startAt,reducedMotion,layout=createLayout(c
       const amount=scroll*(1-Math.exp(-dt*16))
       scroll-=amount
       if(Math.abs(scroll)<.0001)scroll=0
-      const d=Math.max(3,sightDistance())
+      const d=Math.max(3,sight().distance)
       position.addScaledVector(forward,-d*Math.expm1(amount))
     }
     constrain()

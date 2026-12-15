@@ -83,6 +83,39 @@ test('横竖屏鸟瞰覆盖所有象限，店铺直达与自由视角按 X 和 Z
   }
 })
 
+test('低空斜穿地块角部时，导航和步行落点均选中射线进入的店铺',t=>{
+  const entries=[entry(21,0,1,'north'),entry(22,-1,-1,'east')]
+  const f=createFlight(entries)
+  f.resize(1280,720)
+  f.camera.position.set(-20.5,1.6,7)
+  f.camera.lookAt(-19.5,1.6,8)
+  f.look(0,0)
+  // The ray enters at (-8,19.5) and misses the inscribed circle by 13 cm.
+  assert.equal(f.selection,'shop-21')
+  assert.equal(f.lot,21)
+  const {street,walk}=town(t,entries,f.selection)
+  assert.equal(street.lot,21)
+  assert.equal(walk.pose.x,0)
+  assert.equal(walk.pose.z,SIDE-7.55)
+})
+
+test('低空瞄准取最近的前向交点，处理平行射线、共边和空地',()=>{
+  const f=createFlight([entry(1,1,3),entry(2,-1,0),entry(21,0,1)])
+  f.resize(1280,720)
+  function aim(x,z,dx,dz){
+    f.camera.position.set(x,1.6,z)
+    f.camera.lookAt(x+dx,1.6,z+dz)
+    return f.lot
+  }
+  assert.equal(aim(-19,8.5,1,1),21) // Later crosses lot 1.
+  assert.equal(aim(-30,8.1,1,0),21) // Skims past lots 2 and 0.
+  assert.equal(aim(-30,8,1,0),21) // Along the boundary, z=8 belongs to row 1.
+  assert.equal(aim(-8,0,-1,0),2) // On a shared edge, looking away from lot 0.
+  assert.equal(aim(-8,0,1,0),0)
+  assert.equal(aim(0,20,0,1),21) // Camera is inside the plot.
+  assert.equal(aim(-20.5,10,0,1),2) // No hit, use the nearest shop to the camera.
+})
+
 for(const [facing,dx,dz] of [['north',0,-1],['east',1,0],['south',0,1],['west',-1,0]]){
   test(facing+' 店铺门前落地，按 W 进店，坐下瞄准，起身后由柜台拦住',t=>{
     let local,inside,ordered=false
