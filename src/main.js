@@ -137,7 +137,8 @@ function resize(){
   renderer.setSize(w,h)
   const s=Math.min(1,1344/w,1000/h)
   reflection.setSize(Math.round(w*s),Math.round(h*s))
-  flight.resize(w,h)
+  // A resize while walking must preserve the exact aerial pose for Esc.
+  flight.resize(w,h,{reframe:!input.walking})
   walker.aspect=w/h
   walker.updateProjectionMatrix()
 }

@@ -52,7 +52,7 @@ export function createFlight(catalog,startAt,reducedMotion){
     position.copy(pose.position)
     rotation.set(pose.pitch,pose.yaw,0)
   }
-  function resize(w,h){
+  function resize(w,h,{reframe=true}={}){
     height=h
     camera.aspect=w/h
     // A portrait shot may be farther out than a landscape frame. Rotating a
@@ -60,7 +60,7 @@ export function createFlight(catalog,startAt,reducedMotion){
     limit=Math.max(limit,frame(null).distance*1.45)
     camera.far=limit*4+last*SIDE
     camera.updateProjectionMatrix()
-    if(selected!==undefined){
+    if(reframe && selected!==undefined){
       trip=null
       place(frame(selected))
     }

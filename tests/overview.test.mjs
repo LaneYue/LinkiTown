@@ -46,6 +46,28 @@ test('全景和店铺直达按真实地块取景，横竖屏都包含道路、�
   }
 })
 
+for(const preset of [null,'shop-1']){
+  test(`${preset??'全景'}预设进入步行，横屏转竖屏后退出仍恢复原机位`,()=>{
+    const f=createFlight(catalog,preset)
+    f.resize(1440,900)
+    const {camera}=f
+    const position=camera.position.clone(),orientation=camera.quaternion.clone()
+    const projection=camera.projectionMatrix.clone()
+    f.stop()
+    f.resize(390,844,{reframe:false})
+    assert.equal(camera.aspect,390/844)
+    assert.ok(!camera.projectionMatrix.equals(projection))
+    advance(f,1)
+    assert.ok(camera.position.equals(position))
+    assert.ok(camera.quaternion.equals(orientation))
+    assert.equal(f.selection,preset??'overview')
+
+    // A later resize in flight should still fit the selected preset.
+    f.resize(412,915)
+    assert.ok(!camera.position.equals(position))
+  })
+}
+
 test('竖屏远处平视仍可选中目标，横竖屏切换不改变自由机位',()=>{
   const f=flight('shop-1')
   f.resize(390,844)
