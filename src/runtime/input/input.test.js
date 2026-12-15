@@ -50,6 +50,28 @@ function fixture(t,{lock=true}={}){
 }
 
 const idle={x:0,z:0,turn:0}
+test('面板暂停步行与快捷键，关闭后恢复原鼠标模式，不延续按键',t=>{
+  const {input,win,doc,base,press,emit,log,canvas}=fixture(t)
+  let resume
+  base.phone=()=>{resume=input.suspend()}
+  press('KeyV')
+  emit(win,'keydown',{code:'KeyW'})
+  assert.equal(input.motion().z,-1)
+  press('KeyP')
+  assert.equal(doc.pointerLockElement,null)
+  press('KeyV')
+  press('KeyE')
+  press('Escape')
+  assert.deepEqual(log,[['view',true]])
+  assert.deepEqual(input.motion(),idle)
+  resume()
+  assert.equal(doc.pointerLockElement,canvas)
+  assert.deepEqual(input.motion(),idle)
+  press('AltLeft','Alt')
+  press('KeyP')
+  resume()
+  assert.equal(input.mode,'free')
+})
 test('Alt frees the real mouse, rejects key chords and clears movement on transitions',t=>{
   const {input,win,canvas,doc,aim,log,emit,press,pointer}=fixture(t)
   press('BracketRight')

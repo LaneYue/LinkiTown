@@ -71,4 +71,27 @@ export function setup(ctx) {
 
 内置 `economy` 提供版本 1 的 `economy:account` 服务。使用 `await account.read()` 查看当前玩家余额与按物品 ID 统计的数量。订阅 `economy:purchased` 可获得每笔成功订单的凭证，包含店铺、商品、数量、整数日元金额和订单号。重新提交同一订单只返回原凭证。购买由城镇交互入口发起，店铺通过 `ctx.sell` 绑定商品。
 
-当前扩展与账本均在页面会话中运行。交易的存储适配约定、场景和物理的并行分工见 [基础框架设计](FOUNDATION.md)。提交之前运行 `npm test` 和 `npm run build:town`，在 PR 写清依赖、体验路线、预期结果以及移除扩展时的行为。
+交易账本按本机档案保存。扩展变量的生命周期由模块控制。提交之前运行 `npm test` 和 `npm run build:town`，在 PR 写清依赖、体验路线、预期结果以及移除扩展时的行为。
+
+## 玩家与手机扩展
+
+在 `pack.json` 声明 `"requires": ["economy", "town:ui"]`。以下示例在手机上提供一张园艺卡。城镇负责渲染、键盘焦点、挂起移动和恢复鼠标模式。操作完成后，面板会重新调用 `open`，卸载时注销本模块的应用。
+
+```js
+export function setup(ctx) {
+  const player = ctx.services.get('economy:player', 1)
+  const skill = player.registerAttribute('skill', {label: '园艺', max: 10})
+  const ui = ctx.services.get('town:ui:apps', 1)
+  ui.registerApp({
+    id: 'garden', name: '园艺手册',
+    async open() {
+      return {
+        rows: [{label: '园艺', value: await player.getAttribute(skill.id)}],
+        actions: [{label: '练习', async run() { await skill.adjust(1) }}]
+      }
+    }
+  })
+}
+```
+
+`economy:inventory` 的 `list()` 返回本人背包与储物容器快照。可调用 `registerContainer('basket', {name: '花篮', capacity: 6})` 添加容器。用 `economy:items` 的 `define('flower', {name: '雏菊', category: 'plant', stackSize: 10})` 登记物品，店铺的 `offers.json` 可用 `itemId` 引用返回的完整编号。含独立 `properties` 的物品堆叠上限为 1。使用时可同步返回 `{effects: {stamina: 5}}` 消耗一件，或用 `{consume: false, properties: {...}}` 保留实例并更新属性。完整签名见 [模块类型](../src/sdk/module-api.d.ts)。

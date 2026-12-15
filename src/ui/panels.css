@@ -1,0 +1,61 @@
+.phone-launch kbd { margin-left: 8px; opacity: .72; font: 12px Consolas, monospace }
+.handset {
+  --sky: #192944;
+  --panel: #273b59;
+  --light: #fff4db;
+  --muted: #b7cbe0;
+  --gold: #ffcf83;
+  --mint: #90e0ce;
+  position: fixed;
+  margin: auto max(3vw, 20px) auto auto;
+  padding: 0;
+  width: min(368px, 94vw);
+  height: min(690px, 92dvh);
+  max-height: 92dvh;
+  max-width: 94vw;
+  color-scheme: dark;
+  color: var(--light);
+  background: var(--sky);
+  border: 6px solid #0e192e;
+  outline: 1px solid #6b7c98;
+  border-radius: 31px;
+  box-shadow: 0 22px 60px #070e2199, inset 0 0 0 1px #405575;
+  font: 15px/1.55 'Microsoft YaHei', 'Yu Gothic', system-ui, sans-serif;
+  overflow: hidden;
+}
+.handset[open] { display: flex; flex-direction: column }
+.handset::backdrop { background: #09112761 }
+.handset, .handset * { box-sizing: border-box }
+.handset header { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px }
+.handset h2 { font-size: 16px; letter-spacing: .09em; text-align: center }
+.handset button, .handset input, .handset select {
+  color: inherit;
+  font: inherit;
+  padding: 9px 12px;
+  background: var(--panel);
+  min-height: 42px;
+  border: 1px solid #48607c;
+  border-radius: 12px;
+}
+.handset button { cursor: pointer; font-weight: 600 }
+.handset button:hover { border-color: var(--gold) }
+.handset button:disabled { opacity: .5; cursor: default }
+.handset :focus-visible { outline: 2px solid var(--mint); outline-offset: 2px }
+.handset .nav-icon { padding: 0; font: 26px/1 system-ui; width: 42px; background: none; border-color: transparent }
+.handset .nav-icon:hover { background: var(--panel) }
+.handset .screen { overflow: auto; flex: 1; overscroll-behavior: contain; scrollbar-width: thin }
+.handset .sheet { display: grid; gap: 12px; padding: 8px 18px 24px }
+.handset .apps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 18px }
+.handset .line { display: flex; align-items: center; justify-content: space-between; gap: 10px; overflow-wrap: anywhere }
+.handset .line span { color: var(--muted) }
+.handset .primary { background: var(--gold); border-color: var(--gold); color: var(--sky) }
+.handset .notice { color: var(--gold); padding: 12px 18px; background: #101e35; overflow-wrap: anywhere }
+.handset .notice:empty { display: none }
+@media(max-width: 640px) {
+  .handset { margin: auto; height: 94dvh }
+  .phone-launch kbd { display: none }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .handset[open] { animation: pick-up .18s ease-out }
+  @keyframes pick-up { from { transform: translateY(22px); opacity: .45 } }
+}

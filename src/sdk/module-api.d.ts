@@ -76,6 +76,7 @@ export interface ModuleContext {
     get(key: 'economy:player', version: 1): PlayerService
     get(key: 'economy:items', version: 1): {define(name: string, definition: ItemDefinition): string}
     get(key: 'economy:inventory', version: 1): InventoryService
+    get(key: 'town:ui:apps', version: 1): AppService
     get(key: 'economy:account', version: 1): {read(): Promise<{balance: number, items: Record<string, number>}>}
     get<T = unknown>(key: string, version: number): T
   }
@@ -88,4 +89,17 @@ export interface TownModule {
     update?(frame: Frame): void
     dispose?(): void
   }
+}
+
+export interface AppService {
+  registerApp(app: {
+    id: string
+    name: string
+    open(): AppPage | Promise<AppPage>
+  }): string
+}
+export interface AppPage {
+  text?: string
+  rows?: {label: string, value: string | number}[]
+  actions?: {label: string, run(): void | Promise<void>}[]
 }

@@ -8,7 +8,7 @@ const buttons={KeyQ:'putBack',KeyB:'basket',KeyH:'heat',KeyE:'action'}
 export function createInput(ctx,canvas,base){
   const doc=canvas.ownerDocument,win=doc.defaultView
   const keys=new Set(),layers=[]
-  let walking=false,disposed=false,drag,stick,target,altTap,tapTimer,productClick
+  let walking=false,disposed=false,suspended=false,drag,stick,target,altTap,tapTimer,productClick
   let lastPointer='mouse',cursor=null
   const aim=doc.createElement('div')
   aim.id='aim'
@@ -41,7 +41,17 @@ export function createInput(ctx,canvas,base){
     else reset()
   }
   function canWalk(){
-    return walking && (mouse.looking || mouse.mode==='off' || mouse.mode==='drag')
+    return !suspended && walking && (mouse.looking || mouse.mode==='off' || mouse.mode==='drag')
+  }
+  function suspend(){
+    const previous=mouse.mode
+    suspended=true
+    mouse.set(previous==='off'?'off':'free')
+    return ()=>{
+      if(!suspended || disposed)return
+      suspended=false
+      mouse.set(previous==='pending'?'look':previous)
+    }
   }
   function motion(layer){
     if(layer!==layers.at(-1) || !canWalk() || inspecting())return {x:0,z:0,turn:0}
@@ -76,6 +86,7 @@ export function createInput(ctx,canvas,base){
     return p?active().pick?.(2*p.x/win.innerWidth-1,1-2*p.y/win.innerHeight):null
   }
   function updateAim(){
+    if(suspended)return null
     target=mouse.looking?active().pick?.(0,0):mouse.pointing?pointerTarget(cursor):null
     aim.hidden=!mouse.looking || inspecting() || !target
     if(!aim.hidden)aim.classList.toggle('active',target!=='shelf')
@@ -100,6 +111,11 @@ export function createInput(ctx,canvas,base){
   bind(win,'blur',pause)
   bind(doc,'visibilitychange',()=>{if(doc.hidden)pause()})
   bind(win,'keydown',e=>{
+    if(suspended || e.defaultPrevented)return
+    if(e.code==='KeyP' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat){
+      base.phone?.()
+      return
+    }
     // A lone Alt switches the real cursor on release. Alt+Tab does not.
     if(mouse.mode!=='off' && e.key==='Alt' && !e.ctrlKey && !e.metaKey && !e.shiftKey){
       e.preventDefault()
@@ -135,12 +151,14 @@ export function createInput(ctx,canvas,base){
     }
   })
   bind(canvas,'dblclick',e=>{
+    if(suspended)return
     if(!walking || !productClick)view(!walking,lastPointer==='mouse' && !e.sourceCapabilities?.firesTouchEvents)
   })
   bind(canvas,'contextmenu',e=>{if(walking)e.preventDefault()})
   bind(canvas,'pointerenter',track)
   bind(canvas,'pointerleave',e=>{if(e.pointerType==='mouse' && !doc.pointerLockElement)cursor=null})
   bind(canvas,'pointerdown',e=>{
+    if(suspended)return
     track(e)
     altTap=productClick=false
     lastPointer=e.pointerType
@@ -207,7 +225,7 @@ export function createInput(ctx,canvas,base){
       turn(dx,dy,3/Math.min(win.innerWidth,win.innerHeight),true)
     }
   })
-  return {motion:()=>motion(),updateAim,pushContext,
-    toggleView(useMouse=true){if(!disposed)view(!walking,useMouse)},
+  return {motion:()=>motion(),updateAim,pushContext,suspend,
+    toggleView(useMouse=true){if(!disposed && !suspended)view(!walking,useMouse)},
     get walking(){return walking},get mode(){return mouse.mode}}
 }

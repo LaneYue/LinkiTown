@@ -8,6 +8,7 @@ import {createStreet} from './city/street.js'
 import {createTownOverview,entryShop,overviewDirection,overviewFrame} from './city/overview.js'
 import {createRuntime,createScope} from './core/runtime.js'
 import {tradingModule,createCheckout} from './modules/trading.js'
+import {createPanels} from './ui/panels.js'
 import {catalog,startAt,packs} from 'town:shops'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 
@@ -41,7 +42,7 @@ const {store,clock,reflection,mirror,city,moveRain,doors,signs,rand}=home
 const {audio}=store
 const walker=new T.PerspectiveCamera(66,1,.035,50)
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
-let street,input,session,walk,eye,inside=false,slide=0
+let street,input,panels,session,walk,eye,inside=false,slide=0
 const shops=[{id:'tsukimi',offers:store.offers},...catalog.map(({meta,offers})=>({id:meta.id,offers}))]
 const runtime=createRuntime([tradingModule({shops,storage:home.storage}),{
   id:'town:street',
@@ -65,6 +66,7 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage}),{
     ctx.onDispose(()=>removeEventListener('resize',resize))
     ctx.onDispose(()=>session?.dispose())
     input=createInput(ctx,canvas,{
+      phone:()=>panels.open(),
       unlock:()=>audio.unlock(),
       view(next){
         store.reset()
@@ -106,6 +108,13 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage}),{
       inside=indoors
       eye(walk.pose,frame.dt,distance)
     }}
+  }
+},{
+  id:'town:ui',
+  requires:['town:controls'],
+  setup(ctx){
+    panels=createPanels(ctx,input)
+    ctx.services.provideScoped('apps',1,panels.bind)
   }
 },...packs])
 controls.target.x=street.x
@@ -154,7 +163,7 @@ walkButton.addEventListener('click',e=>{
   audio.unlock()
   input.toggleView(e.detail===0 || e.pointerType==='mouse')
 })
-navigation.append(walkButton)
+navigation.append(walkButton,panels.trigger)
 document.body.append(navigation)
 function syncView(){
   const walking=input.walking
