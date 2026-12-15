@@ -11,6 +11,22 @@ export interface ShopMeta {
   readonly indoor: readonly [minX: number, minZ: number, maxX: number, maxZ: number]
 }
 
+export interface ShopMenu {
+  title?:string
+  note?:string
+  items:readonly {
+    id:string
+    group:string
+    label:string
+    detail?:string
+    image:string
+    priceJPY:number
+  }[]
+  capacity?():number
+  onConfirm(cart:{id:string,quantity:number}[]):boolean|void
+  onPay?():boolean
+}
+
 export interface ShopContext {
   readonly meta: ShopMeta
   readonly root: Group
@@ -39,6 +55,10 @@ export interface ShopContext {
   interact(mesh:Mesh,callback:()=>void,range?:number): void
   /** 绑定本店 offers.json 中的一项。独立预览可只提供 interact。 */
   sell?(mesh:Mesh,sku:string,onPurchase:(receipt:PurchaseReceipt)=>void,range?:number): void
+  /** 在 interact 的同步回调中打开街区菜单。图片限内嵌 WebP、JPEG 或 PNG。 */
+  openMenu?(config:ShopMenu):boolean
+  /** 建店时注册室内门。传 true 关门，玩家与门重叠时拒绝关门并返回 false。 */
+  gate?(x:number,z:number,w:number,d:number):(closed:boolean)=>boolean
   say(text:string): void
 }
 

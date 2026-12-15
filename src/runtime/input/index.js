@@ -10,6 +10,7 @@ export function createInput(ctx,canvas,base){
   const doc=canvas.ownerDocument,win=doc.defaultView
   const keys=new Set(),layers=[],flightPointers=new Map()
   let walking=false,disposed=false,drag,stick,target,altTap,tapTimer,productClick
+  let modal=false
   let lastPointer='mouse',cursor=null
   const aim=doc.createElement('div')
   aim.id='aim'
@@ -32,6 +33,7 @@ export function createInput(ctx,canvas,base){
     clearTimeout(tapTimer)
   }
   function view(next,useMouse=true){
+    if(modal)return
     if(next)base.stopFlight?.()
     walking=next
     if(!next)clearContexts()
@@ -45,10 +47,10 @@ export function createInput(ctx,canvas,base){
     else reset()
   }
   function canWalk(){
-    return walking && (mouse.looking || mouse.mode==='off' || mouse.mode==='drag')
+    return !modal && walking && (mouse.looking || mouse.mode==='off' || mouse.mode==='drag')
   }
   function flightMotion(){
-    if(walking || disposed)return {x:0,y:0,z:0,boost:false}
+    if(modal || walking || disposed)return {x:0,y:0,z:0,boost:false}
     return {
       x:(keys.has('KeyD')||keys.has('ArrowRight'))-(keys.has('KeyA')||keys.has('ArrowLeft')),
       z:(keys.has('KeyS')||keys.has('ArrowDown'))-(keys.has('KeyW')||keys.has('ArrowUp')),
@@ -89,6 +91,7 @@ export function createInput(ctx,canvas,base){
     return p?active().pick?.(2*p.x/win.innerWidth-1,1-2*p.y/win.innerHeight):null
   }
   function updateAim(){
+    if(modal)return null
     target=mouse.looking?active().pick?.(0,0):mouse.pointing?pointerTarget(cursor):null
     aim.hidden=!mouse.looking || inspecting() || !target
     if(!aim.hidden)aim.classList.toggle('active',target!=='shelf')
@@ -133,6 +136,7 @@ export function createInput(ctx,canvas,base){
   bind(win,'blur',pause)
   bind(doc,'visibilitychange',()=>{if(doc.hidden)pause()})
   bind(win,'keydown',e=>{
+    if(modal)return
     // A lone Alt switches the real cursor on release. Alt+Tab does not.
     if(mouse.mode!=='off' && e.key==='Alt' && !e.ctrlKey && !e.metaKey && !e.shiftKey){
       e.preventDefault()
@@ -180,7 +184,7 @@ export function createInput(ctx,canvas,base){
   })
   bind(canvas,'contextmenu',e=>e.preventDefault())
   bind(canvas,'wheel',e=>{
-    if(walking || !base.flyZoom || !e.deltaY)return
+    if(modal || walking || !base.flyZoom || !e.deltaY)return
     e.preventDefault()
     const unit=e.deltaMode===1?16:e.deltaMode===2?win.innerHeight:1
     base.flyZoom(e.deltaY*unit*.001)
@@ -188,6 +192,7 @@ export function createInput(ctx,canvas,base){
   bind(canvas,'pointerenter',track)
   bind(canvas,'pointerleave',e=>{if(e.pointerType==='mouse' && !doc.pointerLockElement)cursor=null})
   bind(canvas,'pointerdown',e=>{
+    if(modal)return
     track(e)
     altTap=productClick=false
     lastPointer=e.pointerType
@@ -265,5 +270,16 @@ export function createInput(ctx,canvas,base){
   })
   return {motion:()=>motion(),flightMotion,updateAim,pushContext,
     toggleView(useMouse=true){if(!disposed)view(!walking,useMouse)},
+    pauseForDialog(){
+      const previous=mouse.mode
+      modal=true
+      cursor=null
+      mouse.set('free')
+      return ()=>{
+        if(!modal)return
+        modal=false
+        if(!disposed)mouse.set(!walking?'off':previous==='pending'?'look':previous)
+      }
+    },
     get walking(){return walking},get mode(){return mouse.mode}}
 }
