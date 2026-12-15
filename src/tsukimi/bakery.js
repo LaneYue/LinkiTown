@@ -2,18 +2,19 @@ import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 
 const {PI,cos,sin}=Math
+// The first column is part of the saved SKU. Keep it with the product when reordering.
 const breads=[
-  ['メロンパン',158,'#227657','MELON BUN','melon'],
-  ['粒あんぱん',145,'#993950','RED BEAN','bean'],
-  ['チョコリング',169,'#693754','CHOCOLATE','ring'],
-  ['クロワッサン',179,'#24589a','CROISSANT','croissant'],
-  ['カレーパン',192,'#b44e19','CURRY BUN','curry']
+  [180,'メロンパン',158,'#227657','MELON BUN','melon'],
+  [181,'粒あんぱん',145,'#993950','RED BEAN','bean'],
+  [182,'チョコリング',169,'#693754','CHOCOLATE','ring'],
+  [183,'クロワッサン',179,'#24589a','CROISSANT','croissant'],
+  [184,'カレーパン',192,'#b44e19','CURRY BUN','curry']
 ]
 const sandwiches=[
-  ['たまごサンド',268,'#c26a12','EGG SALAD','egg'],
-  ['ハムレタス',298,'#168172','HAM & LETTUCE','ham'],
-  ['ロースカツ',398,'#973c2c','PORK CUTLET','pork'],
-  ['いちごサンド',378,'#ca3864','STRAWBERRY','berry']
+  [185,'たまごサンド',268,'#c26a12','EGG SALAD','egg'],
+  [186,'ハムレタス',298,'#168172','HAM & LETTUCE','ham'],
+  [187,'ロースカツ',398,'#973c2c','PORK CUTLET','pork'],
+  [188,'いちごサンド',378,'#ca3864','STRAWBERRY','berry']
 ]
 
 // The two stickers and the solid vertex colours share one atlas per flavour.
@@ -214,7 +215,7 @@ function pack(item,category,code){
 
 export function makeBakery(){
   return {
-    bread:breads.map((item,i)=>pack(item,'bread',180+i)),
-    sandwich:sandwiches.map((item,i)=>pack(item,'sandwich',185+i))
+    bread:breads.map(([code,...item])=>pack(item,'bread',code)),
+    sandwich:sandwiches.map(([code,...item])=>pack(item,'sandwich',code))
   }
 }

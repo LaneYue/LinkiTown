@@ -25,7 +25,7 @@ stamp(ctx).then(
 
 ## 城镇模块
 
-从 [存储模块](../src/runtime/storage/index.js) 导入 `createStorage`。创建时绑定档案，可为各模块声明逐版本迁移。下面的迁移仅用于说明，现有 `town:economy` 合约使用版本 1。
+从 [存储模块](../src/runtime/storage/index.js) 导入 `createStorage`。创建时绑定档案，可为各模块声明逐版本迁移。`town:economy` 版本 2 在首次读写时将 v1 的物品数量迁移为带编号的堆叠，保留余额、订单和原有商品编号。旧客户端会拒绝覆盖新版本。
 
 ```js
 const storage = createStorage({

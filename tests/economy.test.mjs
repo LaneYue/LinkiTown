@@ -69,7 +69,7 @@ test('外部事务失败时可原订单重试，重新创建模块后仍能读�
   const storage = {
     async transact(key, version, change) {
       assert.equal(key, 'town:economy')
-      assert.equal(version, 1)
+      assert.equal(version, 2)
       const {data, result} = change(structuredClone(saved))
       if (fail) throw Error('写入失败')
       saved = JSON.parse(JSON.stringify(data))

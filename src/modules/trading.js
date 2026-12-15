@@ -8,6 +8,13 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
       const ledger = createEconomy({shops, storage, accounts: [{id: playerId, balance}]})
       ctx.services.provide('account', 1, {read: () => ledger.account(playerId)})
       ctx.services.provideScoped('player', 1, owner => ledger.players.bind(playerId, owner))
+      ctx.services.provideScoped('items', 1, owner => ledger.items.bind(owner))
+      ctx.commands.handle('use', async (request, {source}) => {
+        if (source !== 'town:phone') throw Error('请通过背包使用物品')
+        const {receipt, repeated} = await ledger.use(playerId, request)
+        if (!repeated) ctx.events.emit('used', receipt)
+        return receipt
+      })
       ctx.commands.handle('editProfile', async (profile, {source}) => {
         if (source !== 'town:phone') throw Error('请通过角色面板修改档案')
         const player = await ledger.players.edit(playerId, profile)

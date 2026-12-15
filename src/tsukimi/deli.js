@@ -3,24 +3,25 @@ import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 
 const {PI:pi,sin,cos}=Math
+// The first column is part of the saved SKU. Keep it with the product when reordering.
 const menu={
   salad:[
-    ['彩りサラダ',248,'#2c955e','GARDEN'],
-    ['蒸し鶏サラダ',328,'#dc8135','CHICKEN'],
-    ['ポテトサラダ',218,'#bc9531','POTATO'],
-    ['海老サラダ',358,'#dd5a52','SHRIMP']
+    [201,'彩りサラダ',248,'#2c955e','GARDEN'],
+    [202,'蒸し鶏サラダ',328,'#dc8135','CHICKEN'],
+    [203,'ポテトサラダ',218,'#bc9531','POTATO'],
+    [204,'海老サラダ',358,'#dd5a52','SHRIMP']
   ],
   pasta:[
-    ['ナポリタン',438,'#ce4730','NAPOLITAN'],
-    ['カルボナーラ',498,'#ba7626','CARBONARA'],
-    ['ざるそば',398,'#245c65','SOBA'],
-    ['冷し中華',518,'#236fab','HIYASHI']
+    [205,'ナポリタン',438,'#ce4730','NAPOLITAN'],
+    [206,'カルボナーラ',498,'#ba7626','CARBONARA'],
+    [207,'ざるそば',398,'#245c65','SOBA'],
+    [208,'冷し中華',518,'#236fab','HIYASHI']
   ],
   dessert:[
-    ['苺ショート',318,'#d13f62','STRAWBERRY'],
-    ['抹茶パフェ',295,'#477539','MATCHA'],
-    ['みかんゼリー',228,'#ec8725','MANDARIN'],
-    ['珈琲ゼリー',258,'#6d3d43','COFFEE']
+    [209,'苺ショート',318,'#d13f62','STRAWBERRY'],
+    [210,'抹茶パフェ',295,'#477539','MATCHA'],
+    [211,'みかんゼリー',228,'#ec8725','MANDARIN'],
+    [212,'珈琲ゼリー',258,'#6d3d43','COFFEE']
   ]
 }
 const clear=new T.MeshBasicMaterial({color:0xc9ebff,transparent:true,opacity:.115,depthWrite:false})
@@ -279,8 +280,7 @@ function pack(item,category,index,code){
 }
 
 export function makeDeli(){
-  let code=201
   return Object.fromEntries(Object.entries(menu).map(([category,list])=>[
-    category,list.map((item,index)=>pack(item,category,index,code++))
+    category,list.map(([code,...item],index)=>pack(item,category,index,code))
   ]))
 }

@@ -17,7 +17,11 @@ const navy='#15365e',milk='#fff6df'
 export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,texture,rect,disc,text,label,logo,ads,profile}){
   const goods={...makeGoods(),...makeBakery(),...makeDeli()},stock=[]
   const menu=makeHotFood()
-  const offers=Object.values({...goods,...menu}).flat().map(({sku,name,price})=>({id:sku,name,price}))
+  const offers=Object.values({...goods,...menu}).flat().map(({sku,name,price,category})=>{
+    if(category==='daily')return {id:sku,name,price,category:'goods'}
+    const drink=category==='drink' || category==='coffee'
+    return {id:sku,name,price,category:drink?'drink':'food',effects:drink?{stamina:15}:{satiety:20}}
+  })
   let trade
   const audio=makeSound(),clerk=makeNightClerk(updateBadge)
 

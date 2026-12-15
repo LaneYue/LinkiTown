@@ -90,6 +90,19 @@ export async function readOffers(folder) {
         (offer.stock !== undefined && (!Number.isSafeInteger(offer.stock) || offer.stock < 0))) {
       throw Error(folder + '/offers.json 请检查商品编号、名称、整数价格和库存')
     }
+    if (offer.itemId !== undefined && !/^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/.test(offer.itemId)) {
+      throw Error(folder + '/offers.json 扩展物品需要完整的 itemId')
+    }
+    const {stackSize, properties, effects} = offer
+    if (stackSize !== undefined && (!Number.isSafeInteger(stackSize) || stackSize < 1 || (properties && stackSize !== 1))) {
+      throw Error(folder + '/offers.json 堆叠上限无效')
+    }
+    for (const value of [properties, effects]) {
+      if (value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value))) {
+        throw Error(folder + '/offers.json 物品属性与效果须为对象')
+      }
+    }
+    if (effects && !Object.values(effects).every(Number.isFinite)) throw Error(folder + '/offers.json 效果须为数值')
     ids.add(offer.id)
   }
   return offers

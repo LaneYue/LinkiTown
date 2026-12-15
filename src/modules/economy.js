@@ -1,4 +1,5 @@
 import {createPlayers} from './player.js'
+import {counts, createItems} from './items.js'
 
 // Monetary values are integer yen. Stock, accounts and orders commit together.
 function amount(value, minimum = 0) {
@@ -18,30 +19,30 @@ function insert(table, id, value) {
   table[id] = value
 }
 
-function addItems(items, itemId, count) {
-  items[itemId] = amount((items[itemId] ?? 0) + count)
-}
-
 export function createEconomy({accounts, containers = [], shops, storage}) {
-  const initial = {wallets: {}, containers: {}, shops: {}, orders: {}}
+  const initial = {wallets: {}, containers: {}, shops: {}, orders: {}, nextStack: 1}
+  const items = createItems()
+  const migrations = new Map([[1, items.migrate]])
   const offers = new Map()
   for (const {id, balance} of accounts) {
     insert(initial.wallets, id, amount(balance))
-    insert(initial.containers, id, {ownerId: id, items: {}})
+    insert(initial.containers, id, {ownerId: id, slots: []})
   }
   for (const {id, ownerId} of containers) {
     entry(initial.wallets, ownerId)
-    insert(initial.containers, id, {ownerId, items: {}})
+    insert(initial.containers, id, {ownerId, slots: []})
   }
   for (const {id, ownerId = null, ownerBps = 0, offers: menu} of shops) {
     if (ownerId !== null) entry(initial.wallets, ownerId)
     if (amount(ownerBps) > 10000 || (ownerBps && !ownerId)) throw Error('店主抽成配置无效')
     insert(initial.shops, id, {ownerId, ownerBps, turnover: 0, balance: 0, stock: {}})
     const catalog = new Map()
-    for (const {id: sku, name, price, stock} of menu) {
+    for (const offer of menu) {
+      const {id: sku, name, price, stock} = offer
       if (typeof sku !== 'string' || !sku || catalog.has(sku)) throw Error('商品编号无效或重复')
-      const itemId = id + ':' + sku
-      catalog.set(sku, {itemId, name, price: amount(price, 1)})
+      const itemId = offer.itemId ?? id + ':' + sku
+      if (!offer.itemId) items.define(itemId, offer)
+      catalog.set(sku, {itemId, name: name ?? sku, price: amount(price, 1)})
       if (stock !== undefined) initial.shops[id].stock[itemId] = amount(stock)
     }
     offers.set(id, catalog)
@@ -66,8 +67,8 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
     return data
   }
   async function read(query) {
-    if (storage && !storage.read) return transact(query)
-    const saved = storage ? await storage.read('town:economy', 1) : structuredClone(session)
+    if (storage && !storage.read) return transact(data => query(structuredClone(data)))
+    const saved = storage ? await storage.read('town:economy', 2, migrations) : structuredClone(session)
     return structuredClone(query(hydrate(saved)))
   }
   async function transact(change) {
@@ -75,7 +76,7 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
       const data = hydrate(saved)
       return {data, result: structuredClone(change(data))}
     }
-    if (storage) return storage.transact('town:economy', 1, apply)
+    if (storage) return storage.transact('town:economy', 2, apply, migrations)
     const {data, result} = apply(structuredClone(session))
     session = data
     return result
@@ -103,7 +104,7 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
       const shop = entry(data.shops, shopId)
       const backpack = data.containers[actor]
       let total = 0
-      const items = cart.map(({sku, quantity}) => {
+      const purchased = cart.map(({sku, quantity}) => {
         const offer = offers.get(shopId)?.get(sku)
         if (!offer) throw Error('商品不存在 ' + sku)
         const {itemId, price} = offer
@@ -111,18 +112,19 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
           if (shop.stock[itemId] < quantity) throw Error('库存不足')
           shop.stock[itemId] -= quantity
         }
-        addItems(backpack.items, itemId, quantity)
+        if (!items.has(itemId)) throw Error('物品定义尚未加载 ' + itemId)
         total = amount(total + price * quantity)
+        if (total > data.wallets[actor]) throw Error('余额不足')
+        items.add(data, backpack, itemId, quantity)
         return {...offer, quantity}
       })
-      if (data.wallets[actor] < total) throw Error('余额不足')
       data.wallets[actor] -= total
       const share = Number(BigInt(total) * BigInt(shop.ownerBps) / 10000n)
       const {ownerId} = shop
       if (share) data.wallets[ownerId] = amount(data.wallets[ownerId] + share)
       shop.turnover = amount(shop.turnover + total)
       shop.balance = amount(shop.balance + (total - share))
-      return {shopId, items, total, ownerId, share, balance: data.wallets[actor]}
+      return {shopId, items: purchased, total, ownerId, share, balance: data.wallets[actor]}
     })
   }
 
@@ -133,10 +135,17 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
       if (from === to || source.ownerId !== actor || destination.ownerId !== actor) {
         throw Error('无法在指定容器间转移')
       }
-      if (entry(source.items, itemId) < quantity) throw Error('物品数量不足')
-      source.items[itemId] -= quantity
-      if (!source.items[itemId]) delete source.items[itemId]
-      addItems(destination.items, itemId, quantity)
+      let remaining = quantity
+      for (const slot of source.slots) {
+        if (slot.itemId !== itemId) continue
+        const moving = Math.min(remaining, slot.quantity)
+        slot.quantity -= moving
+        items.add(data, destination, itemId, moving, slot.quantity ? null : slot)
+        remaining -= moving
+        if (!remaining) break
+      }
+      if (remaining) throw Error('物品数量不足')
+      source.slots = source.slots.filter(slot => slot.quantity)
       return {from, to, itemId, quantity}
     })
   }
@@ -144,9 +153,18 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
   function account(actor) {
     return read(data => ({
       balance: entry(data.wallets, actor),
-      items: data.containers[actor].items
+      items: counts(data.containers[actor])
     }))
   }
   const players = createPlayers({read, transact, profile: storage?.profile ?? 'default'})
-  return {purchase, transfer, account, players, snapshot: () => read(data => data)}
+  function use(actor, {requestId, id}) {
+    return order(actor, requestId, ['use', id], data => items.use(data, actor, id, players))
+  }
+  function snapshot() {
+    return read(data => {
+      for (const container of Object.values(data.containers)) container.items = counts(container)
+      return data
+    })
+  }
+  return {purchase, transfer, account, players, items, use, snapshot}
 }

@@ -14,6 +14,22 @@ export interface PlayerService {
   registerAttribute(name: string, spec: {label: string, min?: number, max?: number, initial?: number}):
     {id: string, adjust(delta: number): Promise<number>}
 }
+export interface ItemSlot {
+  id: string
+  itemId: string
+  quantity: number
+  properties?: Record<string, unknown>
+}
+export interface ItemDefinition {
+  name: string
+  category?: string
+  stackSize?: number
+  properties?: Record<string, unknown>
+  effects?: Record<string, number>
+  onUse?(item: ItemSlot, player: PlayerProfile): {
+    effects?: Record<string, number>, consume?: boolean, properties?: Record<string, unknown>
+  } | null
+}
 export interface PurchaseReceipt {
   requestId: string
   actor: string
@@ -51,6 +67,7 @@ export interface ModuleContext {
     provide(name: string, version: number, api: object): string
     provideScoped(name: string, version: number, bind: (owner: Pick<ModuleContext, 'id' | 'onDispose'> & {checkLive(): void}) => object): string
     get(key: 'economy:player', version: 1): PlayerService
+    get(key: 'economy:items', version: 1): {define(name: string, definition: ItemDefinition): string}
     get(key: 'economy:account', version: 1): {read(): Promise<{balance: number, items: Record<string, number>}>}
     get<T = unknown>(key: string, version: number): T
   }
