@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {PerspectiveCamera} from 'three'
+import {Group,PerspectiveCamera,Scene,Texture} from 'three'
+import {createStreet} from '../src/city/street.js'
 import {mountShop,SIDEWALK,SIDE} from '../src/city/shop.js'
 import {createScope} from '../src/core/runtime.js'
 import {initPhysics} from '../src/runtime/physics/index.js'
-import {createWalk} from '../src/runtime/player/town.js'
+import {createWalk,updateStreet} from '../src/runtime/player/town.js'
 import {createEye} from '../src/runtime/player/camera.js'
 
 await initPhysics()
@@ -117,4 +118,66 @@ test('座位视角不移动玩家，环顾不改变原朝向，移动和退出�
   sit()
   shop.update(1,.016,null)
   assert.equal(shop.restView,null)
+})
+
+test('门外坐下只改变视角和瞄准，身体走进店后才触发 inside',t=>{
+  const owner=createScope('doorway')
+  const home={ground:new Group(),town:new Group(),city:new Group(),glowMap:new Texture(),
+    reflection:{texture:new Texture()},clock:{value:0},store:{announce(){}},obstacles:[]}
+  let last,entries=0,served=false
+  const street=createStreet(new Scene(),home,[{meta,factory:()=>ctx=>{
+    ctx.interact(ctx.box(.6,.5,.5,.4,.3,.4,0),()=>ctx.rest([.6,1.2,.5],[.6,1.2,-.4]))
+    ctx.interact(ctx.box(.6,1.2,-.4,.15,.15,.15,0),()=>{served=true},1)
+    return {update({player,inside,resting}){
+      if(inside&&!last?.inside)entries++
+      last={player:player&&player.clone(),inside,resting}
+    }}
+  }}],meta.id)
+  const walk=createWalk(owner,street,home)
+  t.after(()=>{owner.dispose();street.dispose()})
+  const camera=new PerspectiveCamera(64,1,.02,50)
+  const eye=createEye(camera,{play(){}},{matches:true})
+  const dt=1/60
+  let time=0
+  eye(walk.pose)
+  function tick(z=0){
+    time+=dt
+    updateStreet(street,walk,{time,dt,rain:0})
+    const {distance}=walk.update({dt},{z})
+    eye(walk.pose,dt,distance)
+    camera.updateMatrixWorld()
+  }
+  function interact(){
+    const hit=street.pick(camera)
+    assert.ok(hit)
+    street.action(hit)
+  }
+  for(let i=0;i<200&&walk.pose.z>1.42;i++)tick(-1)
+  tick()
+  const outside=last.player
+  assert.ok(Math.abs(outside.z-1.4)<.021)
+  assert.ok(Math.abs(outside.y-(walk.pose.y-SIDEWALK))<.001)
+  assert.equal(last.inside,false)
+  camera.lookAt(offset+.6,SIDEWALK+.5,.5)
+  camera.updateMatrixWorld()
+  interact()
+  tick() // The controller switches the camera to the seat.
+  tick() // The next shop update must still see the body outside.
+  assert.ok(last.resting)
+  assert.equal(camera.position.z,.5)
+  assert.equal(last.inside,false)
+  assert.ok(last.player.distanceTo(outside)<.001)
+  assert.equal(entries,0)
+  interact()
+  assert.ok(served)
+  tick(-1)
+  tick()
+  assert.equal(last.resting,false)
+  assert.equal(last.inside,false)
+  for(let i=0;i<15;i++)tick(-1)
+  assert.equal(last.inside,true)
+  assert.equal(entries,1)
+  updateStreet(street,null,{time,dt,rain:0})
+  assert.equal(last.player,null)
+  assert.equal(last.inside,false)
 })

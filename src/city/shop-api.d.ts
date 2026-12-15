@@ -41,6 +41,7 @@ export interface ShopContext {
 }
 
 export interface ShopHooks {
+  /** player 为角色脚底的铺位局部坐标，inside 按其 XZ 判定。坐卧只改变视角。 */
   update?(frame: {time:number,dt:number,player:Vector3|null,inside:boolean,resting?:boolean}): void
   dispose?(): void
 }

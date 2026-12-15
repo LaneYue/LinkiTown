@@ -107,5 +107,12 @@ export function createWalk(ctx,street,home){
     rest.yaw+=yaw
     rest.pitch=Math.max(-1.48,Math.min(1.48,rest.pitch+pitch))
   }
-  return {visit,update,look,pose:player.pose}
+  const body={position:player.pose}
+  return {visit,update,look,pose:player.pose,body}
+}
+
+// Keep lot selection and shop triggers on the physical player. The view
+// camera can move independently when a player uses a seat or bed.
+export function updateStreet(street,walk,{time,dt,rain}){
+  street.frame(time,dt,walk?.body,rain,walk?.visit)
 }
