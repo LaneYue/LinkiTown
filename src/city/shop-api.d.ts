@@ -30,6 +30,10 @@ export interface ShopContext {
   sign(text:string,x:number,y:number,z:number,w:number,h:number,
        options?:{bg?:string,fg?:string,yaw?:number}): Mesh
   block(x:number,z:number,w:number,d:number): void
+  /** 静态长方体，位置是本地中心点。默认遮挡视线。 */
+  cuboid?(x:number,y:number,z:number,w:number,h:number,d:number,options?:{blocksSight?:boolean}):void
+  /** 仅同步交互时可用。再次调用或移动时恢复站位，返回是否正在休息。 */
+  rest?(eye:[number,number,number],lookAt:[number,number,number]):boolean
   interact(mesh:Mesh,callback:()=>void,range?:number): void
   /** 绑定本店 offers.json 中的一项。独立预览可只提供 interact。 */
   sell?(mesh:Mesh,sku:string,onPurchase:(receipt:PurchaseReceipt)=>void,range?:number): void
@@ -37,7 +41,7 @@ export interface ShopContext {
 }
 
 export interface ShopHooks {
-  update?(frame: {time:number,dt:number,player:Vector3|null,inside:boolean}): void
+  update?(frame: {time:number,dt:number,player:Vector3|null,inside:boolean,resting?:boolean}): void
   dispose?(): void
 }
 
