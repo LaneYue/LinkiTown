@@ -1,6 +1,19 @@
 export type Component = Record<string, unknown>
 export type EntitySnapshot = {id: string, components: Record<string, Component>}
 export type Frame = Readonly<{time: number, dt: number, rain: number}>
+export interface PlayerProfile {
+  id: string
+  profile: string
+  nickname: string
+  badge: 'moon' | 'star' | 'leaf' | 'rain'
+  attributes: {id: string, label: string, min: number, max: number, value: number}[]
+}
+export interface PlayerService {
+  getProfile(): Promise<PlayerProfile>
+  getAttribute(key: string): Promise<number | undefined>
+  registerAttribute(name: string, spec: {label: string, min?: number, max?: number, initial?: number}):
+    {id: string, adjust(delta: number): Promise<number>}
+}
 export interface PurchaseReceipt {
   requestId: string
   actor: string
@@ -36,6 +49,8 @@ export interface ModuleContext {
   }
   services: {
     provide(name: string, version: number, api: object): string
+    provideScoped(name: string, version: number, bind: (owner: Pick<ModuleContext, 'id' | 'onDispose'> & {checkLive(): void}) => object): string
+    get(key: 'economy:player', version: 1): PlayerService
     get(key: 'economy:account', version: 1): {read(): Promise<{balance: number, items: Record<string, number>}>}
     get<T = unknown>(key: string, version: number): T
   }

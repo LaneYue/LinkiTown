@@ -1,3 +1,5 @@
+import {createPlayers} from './player.js'
+
 // Monetary values are integer yen. Stock, accounts and orders commit together.
 function amount(value, minimum = 0) {
   if (!Number.isSafeInteger(value) || value < minimum) throw Error('金额或数量无效')
@@ -48,20 +50,29 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
   // The stage 3 adapter supplies an isolated draft and resolves after commit.
   // With no adapter the same synchronous reducer commits to this session only.
   let session
-  async function transact(change) {
-    function apply(saved) {
-      const data = saved ?? structuredClone(initial)
-      // A save can predate an added shop, container or limited-stock offer.
-      if (storage && saved) {
-        for (const group of ['wallets', 'containers', 'shops']) {
-          for (const [id, value] of Object.entries(initial[group])) {
-            if (!Object.hasOwn(data[group], id)) data[group][id] = structuredClone(value)
-          }
-        }
-        for (const [id, shop] of Object.entries(initial.shops)) {
-          data.shops[id].stock = {...shop.stock, ...data.shops[id].stock}
+  function hydrate(saved) {
+    const data = saved ?? structuredClone(initial)
+    // A save can predate an added shop, container or limited-stock offer.
+    if (storage && saved) {
+      for (const group of ['wallets', 'containers', 'shops']) {
+        for (const [id, value] of Object.entries(initial[group])) {
+          if (!Object.hasOwn(data[group], id)) data[group][id] = structuredClone(value)
         }
       }
+      for (const [id, shop] of Object.entries(initial.shops)) {
+        data.shops[id].stock = {...shop.stock, ...data.shops[id].stock}
+      }
+    }
+    return data
+  }
+  async function read(query) {
+    if (storage && !storage.read) return transact(query)
+    const saved = storage ? await storage.read('town:economy', 1) : structuredClone(session)
+    return structuredClone(query(hydrate(saved)))
+  }
+  async function transact(change) {
+    function apply(saved) {
+      const data = hydrate(saved)
       return {data, result: structuredClone(change(data))}
     }
     if (storage) return storage.transact('town:economy', 1, apply)
@@ -131,10 +142,11 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
   }
 
   function account(actor) {
-    return transact(data => ({
+    return read(data => ({
       balance: entry(data.wallets, actor),
       items: data.containers[actor].items
     }))
   }
-  return {purchase, transfer, account, snapshot: () => transact(data => data)}
+  const players = createPlayers({read, transact, profile: storage?.profile ?? 'default'})
+  return {purchase, transfer, account, players, snapshot: () => read(data => data)}
 }
