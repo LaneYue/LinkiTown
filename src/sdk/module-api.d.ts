@@ -46,6 +46,20 @@ export interface AssetService {
     balance: number
   }>
 }
+export interface BusinessReport {
+  name: string
+  open: boolean
+  delegated: boolean
+  sales: number
+  turnover: number
+  grossProfit: number
+  cost: number
+  purchases: number
+  pending: number
+  collected: number
+  reserve: number
+  products: Array<{sku: string, name: string, price: number, maxPrice: number, cost: number, stock: number}>
+}
 export interface PurchaseReceipt {
   requestId: string
   actor: string
@@ -86,6 +100,10 @@ export interface ModuleContext {
     get(key: 'economy:items', version: 1): {define(name: string, definition: ItemDefinition): string}
     get(key: 'economy:inventory', version: 1): InventoryService
     get(key: 'economy:assets', version: 1): AssetService
+    get(key: 'economy:business', version: 1): {
+      report(shopId: string): Promise<BusinessReport>
+      quote(shopId: string, sku: string): Promise<{name: string, price: number, stock: number | null, open: boolean}>
+    }
     get(key: 'town:ui:apps', version: 1): AppService
     get(key: 'economy:account', version: 1): {
       read(): Promise<{balance: number, items: Record<string, number>}>

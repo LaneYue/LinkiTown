@@ -19,6 +19,10 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
       ctx.services.provideScoped('items', 1, owner => ledger.items.bind(owner))
       ctx.services.provideScoped('inventory', 1, owner => ledger.inventory.bind(playerId, owner))
       ctx.services.provide('assets', 1, {list: () => ledger.property.list(playerId)})
+      ctx.services.provide('business', 1, {
+        quote: ledger.business.quote,
+        report: shopId => ledger.business.report(playerId, shopId)
+      })
       function playerAction(name, handler, event) {
         ctx.commands.handle(name, async (request, {source}) => {
           if (source !== 'town:phone') throw Error('请通过个人面板操作')
@@ -30,6 +34,7 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
       playerAction('use', ledger.use, 'used')
       playerAction('property', ledger.property.change, 'propertyChanged')
       playerAction('furnish', ledger.property.furnish, 'inventoryChanged')
+      playerAction('operate', ledger.business.operate, 'businessChanged')
       for (const name of ['transfer', 'split', 'merge']) playerAction(name, ledger.inventory[name], 'inventoryChanged')
       ctx.commands.handle('editProfile', async (profile, {source}) => {
         if (source !== 'town:phone') throw Error('请通过角色面板修改档案')
@@ -49,10 +54,30 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
 
 export function createCheckout(ctx) {
   const {read} = ctx.services.get('economy:account', 1)
+  const {quote} = ctx.services.get('economy:business', 1)
+  function watch(shopId, sku, render) {
+    let generation = 0
+    async function refresh() {
+      const version = ++generation
+      try {
+        const current = await quote(shopId, sku)
+        if (version === generation) render(current)
+      } catch (error) { console.error('读取价牌失败', shopId, sku, error) }
+    }
+    const unbind = ['purchased', 'businessChanged', 'propertyChanged'].map(event =>
+      ctx.events.on('economy:' + event, sale => { if (sale.shopId === shopId) refresh() }))
+    globalThis.addEventListener?.('storage', refresh)
+    refresh()
+    return () => {
+      generation++
+      for (const off of unbind) off()
+      globalThis.removeEventListener?.('storage', refresh)
+    }
+  }
   function buy(shopId, lines) {
     return ctx.commands.execute('economy:purchase', {shopId, requestId: newRequestId(), lines})
   }
-  return {read, buy}
+  return {read, buy, watch}
 }
 
 export const newRequestId = () => crypto.getRandomValues(new Uint32Array(4)).join('-')

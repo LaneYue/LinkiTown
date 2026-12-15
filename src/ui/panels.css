@@ -105,6 +105,9 @@
 .handset .transaction strong { white-space: nowrap }
 .handset .deed { display: grid; gap: 10px; background: #203453; padding: 14px; border-radius: 16px }
 .handset .deed h3 { margin: 0; color: var(--gold) }
+.handset .text-link { justify-self: start; color: var(--mint); padding: 0 4px; background: transparent; border-color: transparent }
+.handset .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+.handset .pair button { padding: 8px 4px; font-size: 14px }
 .handset .empty { color: var(--muted); font-size: 14px; line-height: 1.8; padding: 15px 0 }
 @media (max-height: 670px) {
   .handset .night-street { max-height: 24dvh; object-fit: cover }

@@ -89,6 +89,23 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,sto
     check(typeof text==='string' && text.trim() && positive(w,h),'请提供招牌文案、宽和高')
     return place(new T.Mesh(new T.PlaneGeometry(w,h),letterMaterial(text,bg,fg,w/h)),x,y,z,yaw)
   }
+  const prices=new WeakMap()
+  function priceTag(offer,x,y,z,w,h,style={}){
+    const {id,name,price}=offer
+    const card=sign(name+'  ¥'+price,x,y,z,w,h,style)
+    prices.set(card,price)
+    const {bg='#16414b',fg='#fff0cc'}=style
+    onDispose(checkout.watch(meta.id,id,listing=>{
+      if(!live)return
+      const label=!listing.open?'休息中':listing.stock===0?'售完':'¥'+listing.price
+      const previous=card.material
+      card.material=letterMaterial(name+'  '+label,bg,fg,w/h)
+      prices.set(card,listing.price)
+      previous.map?.dispose()
+      previous.dispose()
+    }))
+    return card
+  }
   function interact(mesh,callback,range=2.8){
     check(building && mesh?.isMesh && !mesh.isInstancedMesh && typeof callback==='function','请注册单独的 Mesh 和交互回调')
     check(positive(range) && range<=4 && !targets.has(mesh),'交互点重复或超出 4 米')
@@ -100,7 +117,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,sto
     interact(mesh,()=>{
       if(pending)return
       pending=true
-      checkout.buy(meta.id,[{sku,quantity:1}]).then(
+      checkout.buy(meta.id,[{sku,quantity:1,quotedPrice:prices.get(mesh)}]).then(
         receipt=>{if(live)return onPurchase(receipt)},
         error=>{if(live)announce(error.message)}
       ).catch(error=>console.error(meta.id,'成交回调失败',error))
@@ -160,7 +177,8 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,sto
     check(typeof createShop==='function','缺少 createShop(ctx) 导出')
     const say=s=>{if(live && !building)announce(String(s).slice(0,100))}
     hooks=createShop(Object.freeze({meta,root,box,block,sign,interact,say,state,
-      sell:checkout?sell:undefined,signal,onDispose,loadModel,storage:shopStorage(storage,meta.id)
+      sell:checkout?sell:undefined,priceTag:checkout?.watch?priceTag:undefined,
+      signal,onDispose,loadModel,storage:shopStorage(storage,meta.id)
     }))??{}
     building=false
     check(typeof hooks==='object' && !hooks.then && ['update','dispose'].every(k=>hooks[k]===undefined || typeof hooks[k]==='function'),'createShop 必须同步返回生命周期对象或不返回')

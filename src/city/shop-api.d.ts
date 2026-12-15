@@ -29,6 +29,8 @@ export interface ShopContext {
       options?:{solid?:boolean,opacity?:number,outline?:boolean,yaw?:number}): Mesh
   sign(text:string,x:number,y:number,z:number,w:number,h:number,
        options?:{bg?:string,fg?:string,yaw?:number}): Mesh
+  priceTag?(offer:{id:string,name:string,price:number},x:number,y:number,z:number,w:number,h:number,
+       options?:{bg?:string,fg?:string,yaw?:number}): Mesh
   block(x:number,z:number,w:number,d:number): void
   interact(mesh:Mesh,callback:()=>void,range?:number): void
   /** 绑定本店 offers.json 中的一项。独立预览可只提供 interact。 */

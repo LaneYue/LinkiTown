@@ -143,6 +143,7 @@ export function setupPhone(ctx, panels) {
     account: ctx.services.get('economy:account', 1),
     inventory: ctx.services.get('economy:inventory', 1),
     assets: ctx.services.get('economy:assets', 1),
+    business: ctx.services.get('economy:business', 1),
     send: (name, payload) => ctx.commands.execute('economy:' + name, {...payload, requestId: newRequestId()})
   }
   const pages = [

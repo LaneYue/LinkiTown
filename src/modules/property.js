@@ -5,6 +5,15 @@ const furniture = [
 
 export const clerkId = 'town:clerk'
 
+export function startBusiness(offers) {
+  const stock = {}
+  for (const {itemId, openingStock} of offers.values()) stock[itemId] = openingStock
+  return {
+    open: true, stock, prices: {}, sales: 0, turnover: 0, cost: 0,
+    reserve: 0, pending: 0, collected: 0, purchases: 0
+  }
+}
+
 export function pay(data, actor, delta, title) {
   const balance = data.wallets[actor] + delta
   if (balance < 0) throw Error('余额不足')
@@ -13,7 +22,7 @@ export function pay(data, actor, delta, title) {
   return {title, delta, balance}
 }
 
-export function createProperty({shops, items, read, order}) {
+export function createProperty({shops, items, read, order, offers}) {
   const listings = new Map(shops.filter(shop => shop.business).map(shop => [shop.id, shop]))
   for (const product of furniture) items.define(product.id, {
     name: product.name, category: 'furniture', stackSize: 1, properties: {}
@@ -58,14 +67,18 @@ export function createProperty({shops, items, read, order}) {
         shop.ownerId = actor
         shop.ownerBps = business.ownerBps
         shop.managers = []
+        shop.operation = startBusiness(offers.get(shopId))
         return {shopId, ...pay(data, actor, -business.price, '买入 ' + name)}
       }
       if (shop.ownerId !== actor) throw Error('只有店主可变更产权与授权')
       if (action === 'sell') {
+        const income = shop.operation.pending
+        delete shop.operation
         shop.ownerId = null
         shop.ownerBps = 0
         shop.managers = []
-        return {shopId, ...pay(data, actor, business.resale, '售出 ' + name)}
+        const title = '售出 ' + name + (income ? '（含剩余分成）' : '')
+        return {shopId, income, ...pay(data, actor, business.resale + income, title)}
       }
       if (managerId === actor || (managerId !== clerkId && !Object.hasOwn(data.wallets, managerId))) {
         throw Error('无效的管理者')

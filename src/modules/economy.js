@@ -1,7 +1,8 @@
 import {createPlayers} from './player.js'
 import {counts, createItems} from './items.js'
 import {createInventory} from './inventory.js'
-import {createProperty} from './property.js'
+import {createProperty, startBusiness} from './property.js'
+import {createBusiness, recordSale, takeStock} from './business.js'
 
 // Monetary values are integer yen. Stock, accounts and orders commit together.
 function amount(value, minimum = 0) {
@@ -45,7 +46,9 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
       if (typeof sku !== 'string' || !sku || catalog.has(sku)) throw Error('商品编号无效或重复')
       const itemId = offer.itemId ?? id + ':' + sku
       if (!offer.itemId) items.define(itemId, offer)
-      catalog.set(sku, {itemId, name: name ?? sku, price: amount(price, 1)})
+      const cost = amount(offer.cost ?? Math.max(1, Math.floor(price * .4)), 1)
+      const openingStock = amount(offer.openingStock ?? stock ?? 4)
+      catalog.set(sku, {itemId, name: name ?? sku, price: amount(price, 1), cost, openingStock})
       if (stock !== undefined) initial.shops[id].stock[itemId] = amount(stock)
     }
     offers.set(id, catalog)
@@ -72,6 +75,10 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
       for (const [id, shop] of Object.entries(initial.shops)) {
         data.shops[id].stock = {...shop.stock, ...data.shops[id].stock}
       }
+    }
+    for (const {id, business} of shops) {
+      const shop = data.shops[id]
+      if (business && shop.ownerId) shop.operation ??= startBusiness(offers.get(id))
     }
     return data
   }
@@ -108,31 +115,27 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
 
   async function purchase(actor, {requestId, shopId, lines}) {
     if (!Array.isArray(lines) || !lines.length) throw Error('订单不能为空')
-    const cart = lines.map(({sku, quantity}) => ({sku, quantity: amount(quantity, 1)}))
+    const cart = lines.map(({sku, quantity, quotedPrice}) => ({sku, quantity: amount(quantity, 1), quotedPrice}))
     return order(actor, requestId, ['purchase', shopId, cart], data => {
       const shop = entry(data.shops, shopId)
       const backpack = data.containers[actor]
-      let total = 0
-      const purchased = cart.map(({sku, quantity}) => {
+      let total = 0, cost = 0
+      const purchased = cart.map(({sku, quantity, quotedPrice}) => {
         const offer = offers.get(shopId)?.get(sku)
         if (!offer) throw Error('商品不存在 ' + sku)
-        const {itemId, price} = offer
-        if (Object.hasOwn(shop.stock, itemId)) {
-          if (shop.stock[itemId] < quantity) throw Error('库存不足')
-          shop.stock[itemId] -= quantity
-        }
+        const {itemId, name} = offer
+        const price = takeStock(shop, offer, quantity)
+        if (quotedPrice !== undefined && price !== quotedPrice) throw Error('售价已更新，请确认价牌后再购买')
+        cost = amount(cost + offer.cost * quantity)
         if (!items.has(itemId)) throw Error('物品定义尚未加载 ' + itemId)
         total = amount(total + price * quantity)
         if (total > data.wallets[actor]) throw Error('余额不足')
         items.add(data, backpack, itemId, quantity)
-        return {...offer, quantity}
+        return {itemId, name, price, quantity}
       })
       data.wallets[actor] -= total
-      const share = Number(BigInt(total) * BigInt(shop.ownerBps) / 10000n)
+      const share = recordSale(data, shop, actor, total, cost)
       const {ownerId} = shop
-      if (share) data.wallets[ownerId] = amount(data.wallets[ownerId] + share)
-      shop.turnover = amount(shop.turnover + total)
-      shop.balance = amount(shop.balance + (total - share))
       return {shopId, items: purchased, total, ownerId, share, balance: data.wallets[actor]}
     })
   }
@@ -159,7 +162,8 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
     })
   }
   const players = createPlayers({read, transact, profile: storage?.profile ?? 'default'})
-  const property = createProperty({shops, items, read, order})
+  const property = createProperty({shops, items, read, order, offers})
+  const business = createBusiness({read, order, offers, shops, items})
   function use(actor, {requestId, id}) {
     return order(actor, requestId, ['use', id], data => items.use(data, actor, id, players))
   }
@@ -169,5 +173,5 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
       return data
     })
   }
-  return {purchase, transfer: inventory.transfer, inventory, account, statement, players, items, use, property, snapshot}
+  return {purchase, transfer: inventory.transfer, inventory, account, statement, players, items, use, property, business, snapshot}
 }

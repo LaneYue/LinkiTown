@@ -107,6 +107,10 @@ export async function readOffers(folder) {
     if (offer.itemId !== undefined && !/^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/.test(offer.itemId)) {
       throw Error(folder + '/offers.json 扩展物品需要完整的 itemId')
     }
+    if ((offer.cost !== undefined && (!Number.isSafeInteger(offer.cost) || offer.cost < 1 || offer.cost > offer.price)) ||
+        (offer.openingStock !== undefined && (!Number.isSafeInteger(offer.openingStock) || offer.openingStock < 0))) {
+      throw Error(folder + '/offers.json 请检查进价和接手时的库存')
+    }
     const {stackSize, properties, effects} = offer
     if (stackSize !== undefined && (!Number.isSafeInteger(stackSize) || stackSize < 1 || (properties && stackSize !== 1))) {
       throw Error(folder + '/offers.json 堆叠上限无效')
