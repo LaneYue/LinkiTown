@@ -95,6 +95,28 @@ return {
 - 实店检查使用 Node 调用入口和更新函数。浏览器专有的贴图加载应加环境判断；交互代理和碰撞请同步创建，异步资源完成时检查本店是否已卸载。审核前先看代码，自动检查不提供沙箱。
 - 用 `npm run dev:shop -- my-shop` 定位到本店，按 `V` 入街，测试进出、碰撞、互动、返回邻店。按 `Esc` 回模型，再用左右方括号切换。提交前执行 `npm test`、`npm run build:town`。
 
+### 由街区托管的图文菜单和室内门
+
+在 `ctx.interact` 的同步回调内调用可选的 `ctx.openMenu`，例如
+
+```js
+ctx.interact(stand,()=>{
+  if(!ctx.openMenu)return showTableCard()
+  ctx.openMenu({
+    title:'点单',
+    items:[{id:'tea',group:'饮品',label:'茶',image:teaDataURL,priceJPY:180}],
+    capacity:()=>4,
+    onConfirm:cart=>placeOrder(cart),
+    onPay:()=>payBill()
+  })
+})
+```
+
+- 传入 1 至 64 项，编号唯一，单价为非负整数，图片须为内嵌的 WebP、PNG 或 JPEG。使用原创或可分发的素材。
+- `capacity` 是本轮还可点的份数，默认 4。确认时传回 `[{id,quantity}]`，回调返回 `false` 可阻止关闭。商铺自行校验数量、处理上菜和虚拟账单。此菜单不连接城镇钱包。
+- 打开期间暂停走动及街区快捷键。关闭后恢复输入，店铺卸载会自动关闭。宿主提供坐姿时，可在菜单中起身，或在菜单外用 Q、右键起身。
+- 建店时可用 `const setClosed=ctx.gate?.(x,z,w,d)` 注册初始开启的室内门。调用 `setClosed?.(true)` 阻挡通行和交互视线，传 `false` 恢复。门必须在铺位内、避开中央入口，开关要能从内部触及，不要在玩家站在门槛上时关门。
+
 ## 5. 可选的商品结算
 
 在店铺目录增加 `offers.json`，每个商品包含本店唯一的 `id`、名称、正整数日元价格和可选的非负整数库存。省略库存表示持续供应。变更价目后保留原商品编号。

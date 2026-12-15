@@ -48,7 +48,7 @@ export function disposeTree(root){
 
 // A shop always builds in metres around its own origin. Only the street
 // knows its world offset. No camera, renderer or mutable city state is passed in.
-export function mountShop(info,createShop,announce,state={},checkout,{assets,storage=createStorage()}={}){
+export function mountShop(info,createShop,announce,state={},checkout,{assets,openMenu:showMenu,storage=createStorage()}={}){
   const meta=Object.freeze({...info,indoor:Object.freeze([...info.indoor])})
   const scene=createScene(meta.id,null,assets)
   const {root,signal,onDispose,loadModel}=scene
@@ -89,7 +89,17 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,sto
     check(typeof text==='string' && text.trim() && positive(w,h),'请提供招牌文案、宽和高')
     return place(new T.Mesh(new T.PlaneGeometry(w,h),letterMaterial(text,bg,fg,w/h)),x,y,z,yaw)
   }
+  // A shop may only request a modal in direct response to an interaction.
+  let choosing=false
+  const openMenu=showMenu && (config=>live && choosing && showMenu(config,signal))
   function interact(mesh,callback,range=2.8){
+    if(openMenu && typeof callback==='function'){
+      const use=callback
+      callback=()=>{
+        choosing=true
+        try{use()}finally{choosing=false}
+      }
+    }
     check(building && mesh?.isMesh && !mesh.isInstancedMesh && typeof callback==='function','请注册单独的 Mesh 和交互回调')
     check(positive(range) && range<=4 && !targets.has(mesh),'交互点重复或超出 4 米')
     targets.set(mesh,{obj:{children:[mesh]},range,use:()=>{if(live)callback()}})
@@ -107,12 +117,28 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,sto
         .finally(()=>{pending=false})
     },range)
   }
+  // Gates are checked by canWalk on every tick. The static physics bodies
+  // stay unchanged while an interior door slides open or closed.
+  const closed=new Set()
+  function gate(x,z,w,d){
+    check(building && finite(x,z) && positive(w,d),'请在建店时定义门的有效尺寸')
+    const rect=[x-w/2,z-d/2,x+w/2,z+d/2]
+    check(within(rect[0],rect[1]) && within(rect[2],rect[3]),'门超出铺位')
+    check(rect[2]<=-RADIUS || rect[0]>=RADIUS || rect[3]<=-RADIUS,'门不能封住中央入口')
+    return shut=>{
+      if(!live)return false
+      if(shut)closed.add(rect)
+      else closed.delete(rect)
+      return true
+    }
+  }
   function accessible(x,z){
+    for(const rect of closed)if(contains(rect,x,z,RADIUS))return false
     return !walls.some(rect=>contains(rect,x,z,RADIUS))
   }
   function visible(from,to){
     // Intersect the segment with the footprint of each wall. Allow flush signs.
-    for(const [x,z,X,Z] of walls){
+    for(const [x,z,X,Z] of closed.size?[...walls,...closed]:walls){
       const dx=to.x-from.x || 1e-9,dz=to.z-from.z || 1e-9
       const a=(x-from.x)/dx,b=(X-from.x)/dx,c=(z-from.z)/dz,d=(Z-from.z)/dz
       const start=Math.max(0,Math.min(a,b),Math.min(c,d))
@@ -153,6 +179,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,sto
       scene.dispose()
       targets.clear()
       walls.length=0
+      closed.clear()
       disposeTree(root)
     }
   }
@@ -161,6 +188,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,sto
     const say=s=>{if(live && !building)announce(String(s).slice(0,100))}
     hooks=createShop(Object.freeze({meta,root,box,block,sign,interact,say,state,
       sell:checkout?sell:undefined,signal,onDispose,loadModel,storage:shopStorage(storage,meta.id)
+      ,gate,openMenu
     }))??{}
     building=false
     check(typeof hooks==='object' && !hooks.then && ['update','dispose'].every(k=>hooks[k]===undefined || typeof hooks[k]==='function'),'createShop 必须同步返回生命周期对象或不返回')

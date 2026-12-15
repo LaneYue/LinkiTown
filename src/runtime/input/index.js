@@ -9,6 +9,7 @@ export function createInput(ctx,canvas,base){
   const doc=canvas.ownerDocument,win=doc.defaultView
   const keys=new Set(),layers=[]
   let walking=false,disposed=false,drag,stick,target,altTap,tapTimer,productClick
+  let modal=false
   let lastPointer='mouse',cursor=null
   const aim=doc.createElement('div')
   aim.id='aim'
@@ -41,7 +42,7 @@ export function createInput(ctx,canvas,base){
     else reset()
   }
   function canWalk(){
-    return walking && (mouse.looking || mouse.mode==='off' || mouse.mode==='drag')
+    return !modal && walking && (mouse.looking || mouse.mode==='off' || mouse.mode==='drag')
   }
   function motion(layer){
     if(layer!==layers.at(-1) || !canWalk() || inspecting())return {x:0,z:0,turn:0}
@@ -76,6 +77,7 @@ export function createInput(ctx,canvas,base){
     return p?active().pick?.(2*p.x/win.innerWidth-1,1-2*p.y/win.innerHeight):null
   }
   function updateAim(){
+    if(modal)return null
     target=mouse.looking?active().pick?.(0,0):mouse.pointing?pointerTarget(cursor):null
     aim.hidden=!mouse.looking || inspecting() || !target
     if(!aim.hidden)aim.classList.toggle('active',target!=='shelf')
@@ -100,6 +102,7 @@ export function createInput(ctx,canvas,base){
   bind(win,'blur',pause)
   bind(doc,'visibilitychange',()=>{if(doc.hidden)pause()})
   bind(win,'keydown',e=>{
+    if(modal)return
     // A lone Alt switches the real cursor on release. Alt+Tab does not.
     if(mouse.mode!=='off' && e.key==='Alt' && !e.ctrlKey && !e.metaKey && !e.shiftKey){
       e.preventDefault()
@@ -209,5 +212,16 @@ export function createInput(ctx,canvas,base){
   })
   return {motion:()=>motion(),updateAim,pushContext,
     toggleView(useMouse=true){if(!disposed)view(!walking,useMouse)},
+    pauseForDialog(){
+      const previous=mouse.mode
+      modal=true
+      cursor=null
+      mouse.set('free')
+      return ()=>{
+        if(!modal)return
+        modal=false
+        if(!disposed)mouse.set(!walking?'off':previous==='pending'?'look':previous)
+      }
+    },
     get walking(){return walking},get mode(){return mouse.mode}}
 }

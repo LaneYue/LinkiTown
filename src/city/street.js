@@ -48,6 +48,7 @@ export function createStreet(scene,home,catalog,startAt,checkout){
         const announce=text=>{if(lot===active)home.store.announce(text)}
         tile.shop=mountShop(meta,entry.factory(),announce,states.get(meta.id),checkout,{
           assets:world.assets,storage:home.storage
+          ,openMenu:home.openMenu && ((config,signal)=>lot===active && home.openMenu(config,signal))
         })
         objects.add(tile.shop.root)
       }catch(error){failed(tile,error)}
@@ -124,5 +125,9 @@ export function createStreet(scene,home,catalog,startAt,checkout){
   else focus(active,false)
   return {frame,pick,action,canWalk,cycle,select,restoreView,suspend,mirrorPass,dispose,
     get pending(){return world.assets.pending},
+    get seatedShop(){
+      const shop=loaded.get(active)?.shop
+      return shop?.restView?shop:null
+    },
     get lot(){return active},get x(){return active*SIDE}}
 }

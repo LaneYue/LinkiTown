@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {film} from './city/night.js'
+import {createDiningMenu} from './city/dining.js'
 import {createInput} from './runtime/input/index.js'
 import {createWalk,canPass} from './runtime/player/town.js'
 import {createEye} from './runtime/player/camera.js'
@@ -48,6 +49,9 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage}),{
   requires:['economy'],
   setup(ctx){
     ctx.onDispose(store.dispose)
+    const dining=createDiningMenu(()=>input.pauseForDialog())
+    ctx.onDispose(dining.dispose)
+    home.openMenu=(config,signal)=>dining.open(config,signal,street.seatedShop?.stand)
     const checkout=createCheckout(ctx)
     store.connectCheckout(checkout)
     street=createStreet(scene,home,catalog,initialShop,checkout)
@@ -96,7 +100,12 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage}),{
       action:item=>street.action(item),
       inspect:()=>store.inspecting,
       heat:()=>store.heat(walker),
-      rotate:store.rotate,putBack:store.putBack,basket:store.basket,
+      rotate:store.rotate,basket:store.basket,
+      putBack(){
+        const seated=street.seatedShop
+        if(seated)seated.stand()
+        else store.putBack()
+      },
       explainDrag:store.explainDrag,mute:store.mute,subtitles:store.subtitles
     })
     return {update(frame){
