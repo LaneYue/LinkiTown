@@ -7,6 +7,7 @@ import {createEye} from './runtime/player/camera.js'
 import {createHomeBlock} from './tsukimi/block.js'
 import {createStreet} from './city/street.js'
 import {createFlight} from './city/overview.js'
+import {createLayout,SIDE} from './city/layout.js'
 import {createRuntime,createScope} from './core/runtime.js'
 import {tradingModule,createCheckout} from './modules/trading.js'
 import {catalog,startAt,packs} from 'town:shops'
@@ -19,7 +20,8 @@ canvas.setAttribute('aria-label','月见坂雨夜商店街。方向键或 WASD �
 document.body.append(canvas)
 const scene=new T.Scene()
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
-const flight=createFlight(catalog,startAt,reduceMotion)
+const layout=createLayout(catalog)
+const flight=createFlight(catalog,startAt,reduceMotion,layout)
 const {camera}=flight
 const home=createHomeBlock(scene)
 const {store,clock,reflection,mirror,city,moveRain,doors,signs,rand}=home
@@ -37,7 +39,7 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage}),{
     home.openMenu=(config,signal)=>dining.open(config,signal,street.seatedShop?.stand)
     const checkout=createCheckout(ctx)
     store.connectCheckout(checkout)
-    street=createStreet(scene,home,catalog,startAt,checkout)
+    street=createStreet(scene,home,catalog,startAt,checkout,layout)
     return {
       update(frame){updateStreet(street,walk,frame)},
       dispose:street.dispose
@@ -130,7 +132,7 @@ function updateSelection(){
   for(const button of navigationButtons)button.setAttribute('aria-pressed',String(button.dataset.townView===id))
 }
 const clearPath=(x,z,opening)=>canPass(street,home.obstacles,x,z,opening)
-console.assert(!clearPath(-.725,.62,0) && !clearPath(.42,-1.55,.92) && !clearPath(-8,0,.92),
+console.assert(!clearPath(-.725,.62,0) && !clearPath(.42,-1.55,.92) && !clearPath(layout.minX-SIDE/2,0,.92),
   'Closed doors, shelves and the edge of the model must block walking')
 for(let z=7.55;z> -4.5;z-=.1)console.assert(clearPath(-.725,z,.92),'Blocked entrance aisle at',z)
 // Keep the aisle loop and the links to both rear cases and the checkout walkable.

@@ -33,7 +33,13 @@ npm run new:shop -- my-shop
 npm run dev:shop -- my-shop
 ```
 
-生成器自动分配空位，也可用 `npm run new:shop -- my-shop 3` 指定 3 号地。打开 `shops/my-shop/shop.json` 修改店名和署名，在同目录的 `index.js` 里装修。提交前运行 `npm test` 和 `npm run build:town`。
+生成器自动分配空位。想把新店开在便利店正对面，可以改用下面的命令。便利店位于 `(0, 0)`，向东增加 X，向南增加 Z，每格 16 米。
+
+```sh
+npm run new:shop -- my-shop --at 0 1 --facing north
+```
+
+也可在店铺 ID 后加编号，如 `my-shop 14 --at -1 -1 --facing east`，把 14 号店放在便利店西北方、门朝东。打开 `shops/my-shop/shop.json` 修改店名和署名，在同目录的 `index.js` 里装修。提交前运行 `npm test` 和 `npm run build:town`。
 
 - [贡献指南](CONTRIBUTING.md) 介绍分支、PR 和认领铺位的约定。
 - [店铺接口 v1](docs/SHOP_API.md) 说明坐标、碰撞、交互、动画和资源释放。

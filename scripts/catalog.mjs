@@ -1,5 +1,6 @@
 import {lstat, readFile, readdir, realpath} from 'node:fs/promises'
 import {extname, isAbsolute, join, relative, sep} from 'node:path'
+import {createLayout} from '../src/city/layout.js'
 
 const fields = ['apiVersion', 'id', 'name', 'author', 'lot', 'indoor']
 const extensions = new Set(['.js', '.mjs', '.json', '.png', '.webp', '.jpg', '.jpeg', '.glb'])
@@ -21,7 +22,7 @@ function parseManifest(text, id) {
   }
   if (!item || typeof item !== 'object' || Array.isArray(item))
     throw new Error('shop.json 顶层应为一个对象。')
-  const extra = Object.keys(item).filter(key => !fields.includes(key))
+  const extra = Object.keys(item).filter(key => !fields.includes(key) && key !== 'position' && key !== 'facing')
   const missing = fields.filter(key => !Object.hasOwn(item, key))
   if (extra.length) throw new Error('shop.json 存在未知字段 ' + extra.join('、'))
   if (missing.length) throw new Error('shop.json 缺少字段 ' + missing.join('、'))
@@ -33,8 +34,8 @@ function parseManifest(text, id) {
         /[<>\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u.test(value))
       throw new Error(key + ' 须为 1–32 个字符的单行纯文本，不能含尖括号或控制字符。')
   }
-  if (!Number.isInteger(item.lot) || item.lot < 1 || item.lot > 12)
-    throw new Error('lot 应为 1–12 的整数，0 号地块留给月见便利店。')
+  if (!Number.isSafeInteger(item.lot) || item.lot < 1)
+    throw new Error('lot 应为正的安全整数，0 号地块留给月见便利店。')
   const area = item.indoor
   if (!Array.isArray(area) || area.length !== 4 || !area.every(Number.isFinite))
     throw new Error('indoor 应按 [minX, minZ, maxX, maxZ] 填写四个有限数字。')
@@ -120,5 +121,7 @@ export async function discoverShops(shopsRoot) {
       throw new Error('shops/' + id + ' — ' + error.message, {cause: error})
     }
   }
-  return [...byLot.values()].sort((a, b) => a.lot - b.lot)
+  const shops = [...byLot.values()].sort((a, b) => a.lot - b.lot)
+  createLayout(shops.map(meta => ({meta})))
+  return shops
 }

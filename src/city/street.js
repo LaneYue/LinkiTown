@@ -1,17 +1,21 @@
 import * as T from 'three'
 import {mountShop, disposeTree, RADIUS, SIDE} from './shop.js'
-import {makeScenery} from './scenery.js'
+import {makeScenery,makeVacantLand} from './scenery.js'
+import {createLayout,toLocal} from './layout.js'
 import {createWorld} from '../runtime/world/index.js'
 
-export const lotAt=x=>Math.max(0,Math.floor((x+SIDE/2)/SIDE))
+// Legacy single-row API. Use layout.atWorld(x,z) to resolve an actual address.
+export {cellAt as lotAt} from './layout.js'
 
-// One row of addresses. The ground is hidden for the mirror pass, the buildings stay.
-export function createStreet(scene,home,catalog,startAt,checkout){
+// Shops and their surroundings share one transform. Only the ground is hidden for reflections.
+export function createStreet(scene,home,catalog,startAt,checkout,layout=createLayout(catalog)){
   const world=createWorld(scene)
   const tenants=new Map(catalog.map(shop=>[shop.meta.lot,shop]))
-  const last=Math.max(0,...tenants.keys())
+  const {minX,maxX,minZ,maxZ}=layout
+  const emptyWalls=[]
   const loaded=new Map()
-  let active=catalog.find(s=>s.meta.id===startAt)?.meta.lot??0
+  let current=layout.lookup(catalog.find(s=>s.meta.id===startAt)?.meta.lot??0)
+  let vacant
   function removeTenant(tile){
     try{tile.shop?.dispose()}catch(e){console.error(tile.meta.id,e)}
     tile.shop=null
@@ -20,11 +24,13 @@ export function createStreet(scene,home,catalog,startAt,checkout){
     console.error('店铺暂停运行',tile.meta.id,error)
     removeTenant(tile)
   }
-  function load(lot,scope){
+  function load(plot,scope){
+    const {lot}=plot
     const entry=tenants.get(lot)
-    const meta=entry?.meta??{id:'lot-'+lot,name:'空き地',lot,author:'月见坂',indoor:[0,0,0,0]}
+    const {meta}=entry
     const objects=new T.Group(),ground=new T.Group(),walls=[]
-    scope.root.position.x=lot*SIDE
+    scope.root.position.set(plot.x,0,plot.z)
+    scope.root.rotation.y=plot.yaw
     scope.root.add(ground,objects)
     const tile={meta,ground,objects,walls,shop:null}
     scope.onDispose(()=>{
@@ -33,70 +39,85 @@ export function createStreet(scene,home,catalog,startAt,checkout){
       disposeTree(scope.root)
     })
     const block=(x,z,w,d)=>walls.push({x,z,w:w/2+RADIUS,d:d/2+RADIUS})
-    tile.rain=makeScenery({ground,objects,home,meta,block})
-    if(entry){
-      try{
-        const announce=text=>{if(lot===active)home.store.announce(text)}
-        tile.shop=mountShop(meta,entry.factory(),announce,{},checkout,{
-          assets:world.assets,storage:home.storage,
-          openMenu:home.openMenu && ((config,signal)=>lot===active && home.openMenu(config,signal))
-        })
-        objects.add(tile.shop.root)
-      }catch(error){failed(tile,error)}
-    }
+    tile.rain=makeScenery({ground,objects,home,meta,block,alleys:layout.alleys})
+    try{
+      const announce=text=>{if(lot===current.lot)home.store.announce(text)}
+      tile.shop=mountShop(meta,entry.factory(),announce,{},checkout,{
+        assets:world.assets,storage:home.storage,
+        openMenu:home.openMenu && ((config,signal)=>lot===current.lot && home.openMenu(config,signal))
+      })
+      objects.add(tile.shop.root)
+    }catch(error){failed(tile,error)}
     loaded.set(lot,tile)
   }
   // Keep the actual shops and the road across vacant lots in one scene.
   // Only the ground player's collision neighbourhood changes as they travel.
   try{
-    for(let n=1;n<=last;n++)world.load('lot:'+n,scope=>load(n,scope))
+    for(const plot of layout.byLot.values()){
+      if(plot.lot)world.load('lot:'+plot.lot,scope=>load(plot,scope))
+    }
+    if(layout.gaps.length)world.load('vacant',scope=>{
+      vacant=scope.root
+      scope.onDispose(()=>disposeTree(vacant))
+      makeVacantLand(vacant,home,layout.gaps)
+    })
   }catch(error){
     world.dispose()
     throw error
   }
   function setLot(lot){
-    if(!world.closed && Number.isInteger(lot) && lot>=0 && lot<=last)active=lot
+    if(!world.closed)current=layout.lookup(lot)??current
   }
   function canWalk(x,z){
     if(!Number.isFinite(x) || !Number.isFinite(z))return false
-    if(Math.abs(z)>SIDE/2-RADIUS || x< -SIDE/2+RADIUS || x>(last+.5)*SIDE-RADIUS)return false
-    const n=lotAt(x)
-    if(n===0)return true
-    const tile=loaded.get(n)
-    if(!tile)return false
-    const local=x-n*SIDE
-    return !tile.walls.some(b=>Math.abs(local-b.x)<b.w && Math.abs(z-b.z)<b.d) &&
-      (!tile.shop || tile.shop.accessible(local,z))
+    const margin=SIDE/2-RADIUS
+    if(x<minX-margin || x>maxX+margin || z<minZ-margin || z>maxZ+margin)return false
+    const plot=layout.atWorld(x,z)
+    if(!plot || world.closed)return false
+    if(plot.lot===0 || plot.empty)return true
+    const tile=loaded.get(plot.lot)
+    const local=toLocal(plot,x,z)
+    return !tile.walls.some(b=>Math.abs(local.x-b.x)<b.w && Math.abs(local.z-b.z)<b.d) &&
+      (!tile.shop || tile.shop.accessible(local.x,local.z))
   }
   function frame(time,dt,walker,rainLevel,visitLot){
-    if(walker)setLot(lotAt(walker.position.x))
+    if(walker)current=layout.atWorld(walker.position.x,walker.position.z)??current
     for(const tile of loaded.values()){
       tile.rain(time,rainLevel)
       try{tile.shop?.update(time,dt,walker?.position)}catch(error){failed(tile,error)}
-      if(walker && Math.abs(tile.meta.lot-active)<=1)visitLot?.(tile.meta.lot,tile.walls,tile.shop)
+    }
+    if(walker && visitLot){
+      for(let z=current.row-1;z<=current.row+1;z++)for(let x=current.col-1;x<=current.col+1;x++){
+        const plot=layout.at(x,z)
+        if(!plot || plot.lot===0)continue
+        const tile=loaded.get(plot.lot)
+        visitLot(plot.lot,tile?.walls??emptyWalls,tile?.shop,plot)
+      }
     }
   }
   function pick(camera,x=0,y=0){
-    const tile=loaded.get(active)
+    const tile=loaded.get(current.lot)
     try{return tile?.shop?.pick(camera,x,y)??null}
     catch(error){failed(tile,error);return null}
   }
   function action(item){
     if(!item?.use)return home.store.action(item)
     try{item.use()}catch(error){
-      const tile=loaded.get(active)
+      const tile=loaded.get(current.lot)
       if(tile)failed(tile,error)
     }
   }
   function mirrorPass(mirroring){
     home.ground.visible=!mirroring && home.town.visible
+    if(vacant)vacant.visible=!mirroring
     for(const tile of loaded.values())tile.ground.visible=!mirroring && tile.objects.visible
   }
   return {frame,pick,action,canWalk,setLot,mirrorPass,dispose:world.dispose,
     get pending(){return world.assets.pending},
     get seatedShop(){
-      const shop=loaded.get(active)?.shop
+      const shop=loaded.get(current.lot)?.shop
       return shop?.restView?shop:null
     },
-    get lot(){return active},get x(){return active*SIDE}}
+    get lot(){return current.lot},get x(){return current.x},get plot(){return current},
+    alleys:layout.alleys}
 }

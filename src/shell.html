@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>月见坂 · 雨夜商店街</title>
 <style>*{margin:0}body{overflow:hidden;background:radial-gradient(ellipse at 48% 47%,#273565 0,#151f42 48%,#070c20 90%)}canvas{display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}#sub{position:fixed;left:4%;right:4%;bottom:6.2%;text-align:center;text-wrap:balance;font:600 clamp(16px,2.4vh,26px)/1.6 "Microsoft YaHei",sans-serif;color:#fffbf0;text-shadow:0 2px 3px #1a1325,0 0 9px #1a1325,0 1px 18px #1a1325;opacity:0;transition:opacity .3s;pointer-events:none;user-select:none;letter-spacing:.055em}#sub.speak{opacity:1}
 .town-navigation,.flight-guide{position:fixed;z-index:1;left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;font:500 14px/1.4 system-ui,sans-serif;user-select:none}
-.town-navigation{top:max(18px,env(safe-area-inset-top));gap:3px;padding:5px;border-radius:14px;background:#0b152de6;border:1px solid #b6cbff40;box-shadow:0 6px 24px #01061545;flex-wrap:wrap}
+.town-navigation{top:max(18px,env(safe-area-inset-top));gap:3px;padding:5px;border-radius:14px;background:#0b152de6;border:1px solid #b6cbff40;box-shadow:0 6px 24px #01061545;flex-wrap:wrap;max-height:max(60px,24dvh);overflow-y:auto;scrollbar-width:thin}
 .town-navigation button{min-height:40px;padding:7px 15px;border:0;border-radius:9px;background:transparent;color:#dde7ff;font:inherit;font-weight:600;cursor:pointer}
 .town-navigation button:hover{background:#263758}
 .town-navigation button[aria-pressed=true]{background:#ffe0a8;color:#1e2236}

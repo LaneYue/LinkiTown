@@ -1,6 +1,7 @@
 import {createScope} from '../../core/runtime.js'
 import {R,createPhysics} from '../physics/index.js'
 import {RADIUS,SIDE,SIDEWALK} from '../../city/shop.js'
+import {address,toWorld,ALLEY_EDGE,CURB} from '../../city/layout.js'
 import {createPlayer} from './controller.js'
 
 const insideHome=p=>p.x>-6.55 && p.x<2.85 && p.z> -6.2 && p.z<.62
@@ -11,7 +12,7 @@ const roadZ=7.55
 // The Rapier capsule can slide, but it cannot cut a corner that v1 forbids.
 export function canPass(street,obstacles,x,z,opening){
   if(!street.canWalk(x,z))return false
-  if(x>=SIDE/2+RADIUS)return true
+  if(Math.abs(x)>=SIDE/2+RADIUS || Math.abs(z)>=SIDE/2+RADIUS)return true
   const offset=Math.abs(x-doorX)
   if(Math.abs(z-doorZ)<.04+RADIUS && offset<1.1+RADIUS && offset+RADIUS>opening)return false
   return !obstacles.some(({min,max})=>x>min.x && x<max.x && z>min.z && z<max.z)
@@ -19,13 +20,14 @@ export function canPass(street,obstacles,x,z,opening){
 
 // Stay on the flat road, clear of the curb at z=3.64. Prefer the entrance
 // line so holding W after landing still takes the player through the door.
-function roadSpawn(street,obstacles,center){
-  const entrance=center===0?doorX:center
+function roadSpawn(street,obstacles,plot){
+  const entrance=plot.lot===0?doorX:0
   for(let dx=0;dx<SIDE/2;dx+=.5){
     for(const x of dx?[entrance-dx,entrance+dx]:[entrance]){
-      if(Math.abs(x-center)>SIDE/2-RADIUS)continue
-      for(let z=roadZ;z>=3.64+RADIUS;z-=.5){
-        if(canPass(street,obstacles,x,z,0))return {x,z}
+      if(Math.abs(x)>SIDE/2-RADIUS)continue
+      for(let z=roadZ;z>=CURB+RADIUS;z-=.5){
+        const at=toWorld(plot,x,z)
+        if(canPass(street,obstacles,at.x,at.z,0))return {...at,yaw:plot.yaw}
       }
     }
   }
@@ -34,10 +36,12 @@ function roadSpawn(street,obstacles,center){
 // A walking session owns its simulation. Only neighbours supply colliders.
 // V1 rectangles already include a player margin, removed once for Rapier.
 export function createWalk(ctx,street,home){
-  let landing=roadSpawn(street,home.obstacles,street.lot?street.x:0)
+  const origin=address({lot:0})
+  const start=street.plot??{...address({lot:street.lot}),x:street.x}
+  let landing=roadSpawn(street,home.obstacles,start)
   if(!landing && street.lot!==0){
     street.setLot?.(0)
-    landing=roadSpawn(street,home.obstacles,0)
+    landing=roadSpawn(street,home.obstacles,origin)
   }
   const physics=createPhysics(ctx)
   const tiles=new Map()
@@ -46,19 +50,20 @@ export function createWalk(ctx,street,home){
     spawn:{x:doorX,z:roadZ,...landing,y:.005,pitch:.025},
     canWalk:(x,z)=>canPass(street,home.obstacles,x,z,opening)
   })
-  function load(lot,walls,shop){
+  function load(lot,walls,shop,plot){
     const scope=createScope('physics:'+lot)
-    const center=lot*SIDE
     const tile={scope,walls,shop,seen:true}
     function box(x,y,z,hx,hy,hz,type='fixed'){
-      const part=physics.body({position:{x:center+x,y,z},shape:new R.Cuboid(hx,hy,hz),type})
+      const position={...toWorld(plot,x,z),y}
+      const shape=plot.sin?new R.Cuboid(hz,hy,hx):new R.Cuboid(hx,hy,hz)
+      const part=physics.body({position,shape,type})
       scope.onDispose(part.dispose)
       return part.body
     }
     // A continuous road, a 15 cm curb, and a second step at the original door.
     box(0,-.245,0,8,.25,8)
-    box(lot===0?-1.65:0,SIDEWALK/2,-2.18,lot===0?6.35:8,SIDEWALK/2,5.82)
     if(lot===0){
+      box(-1.65,SIDEWALK/2,-2.18,6.35,SIDEWALK/2,5.82)
       box(-1.85,.217,-2.79,4.7,.057,3.41)
       tile.doors=[-1,1].map(s=>box(doorX+s*.546,1.47,doorZ,.542,1.18,.04,'kinematic'))
       // Home decorations are baked meshes. Use their actual collision bounds,
@@ -72,7 +77,9 @@ export function createWalk(ctx,street,home){
         box((min.x+max.x)/2,1,(min.z+max.z)/2,
           Math.max(.001,(max.x-min.x)/2-RADIUS),1,Math.max(.001,(max.z-min.z)/2-RADIUS))
       }
-    }else{
+    }else if(!plot.empty){
+      const edge=street.alleys?ALLEY_EDGE:SIDE/2
+      box(0,SIDEWALK/2,(CURB-edge)/2,edge,SIDEWALK/2,(CURB+edge)/2)
       for(const {x,z,w,d} of walls)box(x,1,z,w-RADIUS,1,d-RADIUS)
       for(const [x,z,X,Z] of shop?.blocks??[])box((x+X)/2,1,(z+Z)/2,(X-x)/2,1,(Z-z)/2)
     }
@@ -82,16 +89,17 @@ export function createWalk(ctx,street,home){
     tiles.set(lot,tile)
   }
   function area({min,max}){return (max.x-min.x)*(max.z-min.z)}
-  function visit(lot,walls,shop){
+  function visit(lot,walls,shop,plot){
     const tile=tiles.get(lot)
     if(tile && tile.walls===walls && tile.shop===shop)tile.seen=true
     else{
       tile?.scope.dispose()
-      load(lot,walls,shop)
+      load(lot,walls,shop,plot??address({lot}))
     }
   }
   function update(frame,motion){
-    if(street.lot<=1)visit(0)
+    const {x,z}=player.pose
+    if(Math.abs(x)<=SIDE*1.5 && Math.abs(z)<=SIDE*1.5)visit(0,undefined,undefined,origin)
     for(const [lot,tile] of tiles){
       if(tile.seen)tile.seen=false
       else{
