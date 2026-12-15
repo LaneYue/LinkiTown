@@ -72,15 +72,29 @@ export async function inspectContent(root, manifest) {
   if (required.size) throw new Error('根目录缺少 ' + [...required].join('、'))
 }
 
-export async function readOffers(folder) {
-  let text
+async function optionalJson(folder, file, fallback) {
   try {
-    text = await readFile(join(folder, 'offers.json'), 'utf8')
+    const text = await readFile(join(folder, file), 'utf8')
+    return JSON.parse(text.replace(/^\uFEFF/, ''))
   } catch (error) {
-    if (error.code === 'ENOENT') return []
+    if (error.code === 'ENOENT') return fallback
     throw error
   }
-  const offers = JSON.parse(text.replace(/^\uFEFF/, ''))
+}
+
+export async function readBusiness(folder) {
+  const spec = await optionalJson(folder, 'business.json', null)
+  if (!spec) return null
+  const {price, resale, ownerBps} = spec
+  if (![price, resale, ownerBps].every(Number.isSafeInteger) ||
+      price < 1 || resale < 0 || resale > price || ownerBps < 0 || ownerBps > 10000) {
+    throw Error(folder + '/business.json 请检查购买价、回售价和万分比抽成')
+  }
+  return {price, resale, ownerBps}
+}
+
+export async function readOffers(folder) {
+  const offers = await optionalJson(folder, 'offers.json', [])
   if (!Array.isArray(offers)) throw Error(folder + '/offers.json 须为商品数组')
   const ids = new Set()
   for (const offer of offers) {

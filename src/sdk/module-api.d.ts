@@ -37,6 +37,15 @@ export interface InventoryService {
   }>>
   registerContainer(name: string, options: {name: string, capacity?: number, accepts?: string[]}): string
 }
+export interface AssetService {
+  list(): Promise<{
+    home: {id: string, name: string, ownerId: string, capacity: number, furniture: ItemSlot[]}
+    businesses: Array<{id: string, name: string, price: number, resale: number, ownerBps: number,
+      ownerId: string | null, owned: boolean, delegated: boolean}>
+    furniture: Array<{id: string, name: string, price: number}>
+    balance: number
+  }>
+}
 export interface PurchaseReceipt {
   requestId: string
   actor: string
@@ -76,6 +85,7 @@ export interface ModuleContext {
     get(key: 'economy:player', version: 1): PlayerService
     get(key: 'economy:items', version: 1): {define(name: string, definition: ItemDefinition): string}
     get(key: 'economy:inventory', version: 1): InventoryService
+    get(key: 'economy:assets', version: 1): AssetService
     get(key: 'town:ui:apps', version: 1): AppService
     get(key: 'economy:account', version: 1): {
       read(): Promise<{balance: number, items: Record<string, number>}>

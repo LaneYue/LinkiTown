@@ -44,7 +44,9 @@ const {audio}=store
 const walker=new T.PerspectiveCamera(66,1,.035,50)
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
 let street,input,panels,session,walk,eye,inside=false,slide=0
-const shops=[{id:'tsukimi',offers:store.offers},...catalog.map(({meta,offers})=>({id:meta.id,offers}))]
+const shops=[{id:'tsukimi',offers:store.offers},...catalog.map(({meta,offers,business})=>({
+  id:meta.id,name:meta.name,offers,business
+}))]
 const runtime=createRuntime([tradingModule({shops,storage:home.storage}),{
   id:'town:street',
   requires:['economy'],

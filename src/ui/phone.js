@@ -1,9 +1,9 @@
 import {badges} from '../modules/player.js'
 import {newRequestId} from '../modules/trading.js'
-import {el, button, line} from './panels.js'
+import {el, button, line, yen} from './panels.js'
+import {assets} from './property.js'
 import {nightStreet, symbol} from './art.js'
 
-export const yen = value => '¥' + value.toLocaleString('en-US')
 const categories = {drink: '饮品', food: '食品', goods: '用品', furniture: '家具', unknown: '暂缺定义'}
 const seals = {moon: '☾', star: '✦', leaf: '❧', rain: '☂'}
 
@@ -137,21 +137,12 @@ async function wallet(view, {account}) {
   return sheet
 }
 
-async function assets(view, {inventory}) {
-  const [, ...containers] = await inventory.list()
-  const body = el('div', 'sheet', el('h3', '', '住所收纳'))
-  for (const container of containers) {
-    body.append(button(line(container.name, container.slots.length + ' / ' + container.capacity + '  ›'),
-      () => view.open('bag', {container: container.id})))
-  }
-  return body
-}
-
 export function setupPhone(ctx, panels) {
   const services = {
     player: ctx.services.get('economy:player', 1),
     account: ctx.services.get('economy:account', 1),
     inventory: ctx.services.get('economy:inventory', 1),
+    assets: ctx.services.get('economy:assets', 1),
     send: (name, payload) => ctx.commands.execute('economy:' + name, {...payload, requestId: newRequestId()})
   }
   const pages = [

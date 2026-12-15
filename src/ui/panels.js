@@ -1,3 +1,5 @@
+export const yen = value => '¥' + value.toLocaleString('en-US')
+
 export function el(tag, className, ...children) {
   const node = document.createElement(tag)
   node.className = className

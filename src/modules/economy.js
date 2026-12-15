@@ -1,6 +1,7 @@
 import {createPlayers} from './player.js'
 import {counts, createItems} from './items.js'
 import {createInventory} from './inventory.js'
+import {createProperty} from './property.js'
 
 // Monetary values are integer yen. Stock, accounts and orders commit together.
 function amount(value, minimum = 0) {
@@ -158,6 +159,7 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
     })
   }
   const players = createPlayers({read, transact, profile: storage?.profile ?? 'default'})
+  const property = createProperty({shops, items, read, order})
   function use(actor, {requestId, id}) {
     return order(actor, requestId, ['use', id], data => items.use(data, actor, id, players))
   }
@@ -167,5 +169,5 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
       return data
     })
   }
-  return {purchase, transfer: inventory.transfer, inventory, account, statement, players, items, use, snapshot}
+  return {purchase, transfer: inventory.transfer, inventory, account, statement, players, items, use, property, snapshot}
 }

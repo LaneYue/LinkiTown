@@ -7,7 +7,8 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
     setup(ctx) {
       const containers = [
         {id: 'home:locker', ownerId: playerId, name: '储物柜', capacity: 36},
-        {id: 'home:fridge', ownerId: playerId, name: '冰箱', capacity: 12, accepts: ['food', 'drink']}
+        {id: 'home:fridge', ownerId: playerId, name: '冰箱', capacity: 12, accepts: ['food', 'drink']},
+        {id: 'home:room', ownerId: playerId, name: '住所', capacity: 8, accepts: ['furniture']}
       ]
       const ledger = createEconomy({shops, storage, accounts: [{id: playerId, balance}], containers})
       ctx.services.provide('account', 1, {
@@ -17,6 +18,7 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
       ctx.services.provideScoped('player', 1, owner => ledger.players.bind(playerId, owner))
       ctx.services.provideScoped('items', 1, owner => ledger.items.bind(owner))
       ctx.services.provideScoped('inventory', 1, owner => ledger.inventory.bind(playerId, owner))
+      ctx.services.provide('assets', 1, {list: () => ledger.property.list(playerId)})
       function playerAction(name, handler, event) {
         ctx.commands.handle(name, async (request, {source}) => {
           if (source !== 'town:phone') throw Error('请通过个人面板操作')
@@ -26,6 +28,8 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
         })
       }
       playerAction('use', ledger.use, 'used')
+      playerAction('property', ledger.property.change, 'propertyChanged')
+      playerAction('furnish', ledger.property.furnish, 'inventoryChanged')
       for (const name of ['transfer', 'split', 'merge']) playerAction(name, ledger.inventory[name], 'inventoryChanged')
       ctx.commands.handle('editProfile', async (profile, {source}) => {
         if (source !== 'town:phone') throw Error('请通过角色面板修改档案')
