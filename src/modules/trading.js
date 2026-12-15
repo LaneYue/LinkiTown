@@ -15,6 +15,13 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
       const ledger = createEconomy({shops, storage, accounts: [{id: playerId, balance}], containers, now, emit})
       ctx.onDispose(() => { live = false })
       ctx.services.provideScoped('time', 1, ledger.time.bind)
+      if (storage?.onChange) {
+        // Another tab has already settled the ledger. Invalidate views without ticking it again.
+        ctx.onDispose(storage.onChange('town:economy', () => {
+          ledger.reloadTime().then(() => emit('ledgerChanged'))
+            .catch(error => console.error('读取其他页面的账本失败', error))
+        }))
+      }
       if (running) {
         let syncing = false
         const report = error => console.error('同步城镇时间失败', error)
@@ -26,13 +33,8 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
             pending.catch(report).finally(() => { syncing = false })
           }
         }
-        const reload = () => ledger.reloadTime().catch(report)
         const timer = setInterval(tick, 1000)
-        globalThis.addEventListener?.('storage', reload)
-        ctx.onDispose(() => {
-          clearInterval(timer)
-          globalThis.removeEventListener?.('storage', reload)
-        })
+        ctx.onDispose(() => clearInterval(timer))
         tick()
       }
       ctx.services.provide('account', 1, {
@@ -91,12 +93,11 @@ export function createCheckout(ctx) {
     }
     const unbind = ['purchased', 'businessChanged', 'propertyChanged'].map(event =>
       ctx.events.on('economy:' + event, sale => { if (sale.shopId === shopId) refresh() }))
-    globalThis.addEventListener?.('storage', refresh)
+    unbind.push(ctx.events.on('economy:ledgerChanged', refresh))
     refresh()
     return () => {
       generation++
       for (const off of unbind) off()
-      globalThis.removeEventListener?.('storage', refresh)
     }
   }
   function buy(shopId, lines) {

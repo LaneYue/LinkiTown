@@ -27,7 +27,8 @@ function productControls(view, product, operate) {
   function field(label, value, min, max, submit, action) {
     const input = el('input', 'quantity')
     input.type = 'number'
-    input.value = value
+    input.name = product.sku + ':' + action
+    input.defaultValue = value
     input.min = min
     input.max = max
     input.setAttribute('aria-label', product.name + label)

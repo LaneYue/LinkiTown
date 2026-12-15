@@ -156,9 +156,19 @@ export function createPanels(ctx, input) {
       return id
     }}
   }
-  function refreshShop(shopId) {
-    if (current === 'assets' && paramsShown?.shopId === shopId && !document.activeElement?.matches('input')) {
-      open(current, paramsShown, '', true)
+  async function refreshShop(shopId = paramsShown?.shopId) {
+    if (current !== 'assets' || !shopId || paramsShown.shopId !== shopId || busy) return
+    const params = paramsShown
+    const fields = Array.from(screen.querySelectorAll('input'))
+    const focused = document.activeElement
+    await open(current, params, '', true)
+    if (current !== 'assets' || paramsShown !== params) return
+    // Preserve in-progress price and quantity edits across live report updates.
+    for (const input of screen.querySelectorAll('input')) {
+      const previous = fields.find(field => field.name === input.name)
+      if (!previous) continue
+      if (previous.value !== previous.defaultValue) input.value = previous.value
+      if (previous === focused) input.focus({preventScroll: true})
     }
   }
   return {trigger, open, register, bind, refreshShop}

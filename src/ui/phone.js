@@ -167,6 +167,7 @@ export function setupPhone(ctx, panels) {
   ctx.events.on('economy:businessChanged', change => {
     if (change.action === 'hour') panels.refreshShop(change.shopId)
   })
+  ctx.events.on('economy:ledgerChanged', () => panels.refreshShop())
   const services = {
     clock: el('time', 'world-time', display, day),
     player: ctx.services.get('economy:player', 1),
