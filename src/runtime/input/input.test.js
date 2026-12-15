@@ -53,6 +53,63 @@ function fixture(t,{lock=true}={}){
 
 const idle={x:0,z:0,turn:0}
 const hover={x:0,y:0,z:0,boost:false}
+test('空中打开手机时停止飞行、释放拖拽，关闭后不继承按键或缩放',t=>{
+  const {input,base,canvas,win,press,emit,pointer,capture}=fixture(t)
+  let resume
+  base.phone=()=>{resume=input.pauseForDialog()}
+  base.stopFlight=t.mock.fn()
+  base.flyZoom=t.mock.fn()
+  emit(win,'keydown',{code:'KeyW'})
+  pointer('pointerdown',1,120,160)
+  assert.equal(input.flightMotion().z,-1)
+  press('KeyP')
+  assert.equal(base.stopFlight.mock.callCount(),1)
+  assert.equal(capture.size,0)
+  emit(win,'keydown',{code:'Space'})
+  emit(canvas,'wheel',{deltaY:120})
+  assert.equal(base.flyZoom.mock.callCount(),0)
+  assert.deepEqual(input.flightMotion(),hover)
+  resume()
+  assert.deepEqual(input.flightMotion(),hover)
+  emit(win,'keydown',{code:'KeyD'})
+  assert.equal(input.flightMotion().x,1)
+})
+
+test('面板暂停步行与快捷键，关闭后恢复原鼠标模式，不延续按键',t=>{
+  const {input,win,doc,base,press,emit,log,canvas}=fixture(t)
+  let resume
+  base.phone=()=>{resume=input.pauseForDialog()}
+  press('KeyV')
+  emit(win,'keydown',{code:'KeyW'})
+  assert.equal(input.motion().z,-1)
+  press('KeyP')
+  assert.equal(doc.pointerLockElement,null)
+  press('KeyV')
+  press('KeyE')
+  press('Escape')
+  assert.deepEqual(log,[['view',true]])
+  assert.deepEqual(input.motion(),idle)
+  resume()
+  assert.equal(doc.pointerLockElement,canvas)
+  assert.deepEqual(input.motion(),idle)
+  press('AltLeft','Alt')
+  press('KeyP')
+  resume()
+  assert.equal(input.mode,'free')
+})
+
+test('图文点单时按 P 保持在菜单，关闭后可打开手机',t=>{
+  const {input,base,press}=fixture(t)
+  base.phone=t.mock.fn()
+  press('KeyV')
+  const resume=input.pauseForDialog()
+  press('KeyP')
+  assert.equal(base.phone.mock.callCount(),0)
+  resume()
+  press('KeyP')
+  assert.equal(base.phone.mock.callCount(),1)
+})
+
 test('空中方向键和 WASD 可斜飞，同向不叠加，Ctrl 加速不抢浏览器快捷键',t=>{
   const {input,win,emit}=fixture(t)
   const down=(code,ctrlKey=false)=>emit(win,'keydown',{code,ctrlKey})

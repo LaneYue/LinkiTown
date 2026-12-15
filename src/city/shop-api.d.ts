@@ -48,6 +48,8 @@ export interface ShopContext {
       options?:{solid?:boolean,opacity?:number,outline?:boolean,yaw?:number}): Mesh
   sign(text:string,x:number,y:number,z:number,w:number,h:number,
        options?:{bg?:string,fg?:string,yaw?:number}): Mesh
+  priceTag?(offer:{id:string,name:string,price:number},x:number,y:number,z:number,w:number,h:number,
+       options?:{bg?:string,fg?:string,yaw?:number}): Mesh
   block(x:number,z:number,w:number,d:number): void
   /** 静态长方体，位置是本地中心点。默认遮挡视线。 */
   cuboid?(x:number,y:number,z:number,w:number,h:number,d:number,options?:{blocksSight?:boolean}):void

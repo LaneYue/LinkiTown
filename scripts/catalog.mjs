@@ -73,15 +73,29 @@ export async function inspectContent(root, manifest) {
   if (required.size) throw new Error('根目录缺少 ' + [...required].join('、'))
 }
 
-export async function readOffers(folder) {
-  let text
+async function optionalJson(folder, file, fallback) {
   try {
-    text = await readFile(join(folder, 'offers.json'), 'utf8')
+    const text = await readFile(join(folder, file), 'utf8')
+    return JSON.parse(text.replace(/^\uFEFF/, ''))
   } catch (error) {
-    if (error.code === 'ENOENT') return []
+    if (error.code === 'ENOENT') return fallback
     throw error
   }
-  const offers = JSON.parse(text.replace(/^\uFEFF/, ''))
+}
+
+export async function readBusiness(folder) {
+  const spec = await optionalJson(folder, 'business.json', null)
+  if (!spec) return null
+  const {price, resale, ownerBps} = spec
+  if (![price, resale, ownerBps].every(Number.isSafeInteger) ||
+      price < 1 || resale < 0 || resale > price || ownerBps < 0 || ownerBps > 10000) {
+    throw Error(folder + '/business.json 请检查购买价、回售价和万分比抽成')
+  }
+  return {price, resale, ownerBps}
+}
+
+export async function readOffers(folder) {
+  const offers = await optionalJson(folder, 'offers.json', [])
   if (!Array.isArray(offers)) throw Error(folder + '/offers.json 须为商品数组')
   const ids = new Set()
   for (const offer of offers) {
@@ -91,6 +105,23 @@ export async function readOffers(folder) {
         (offer.stock !== undefined && (!Number.isSafeInteger(offer.stock) || offer.stock < 0))) {
       throw Error(folder + '/offers.json 请检查商品编号、名称、整数价格和库存')
     }
+    if (offer.itemId !== undefined && !/^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/.test(offer.itemId)) {
+      throw Error(folder + '/offers.json 扩展物品需要完整的 itemId')
+    }
+    if ((offer.cost !== undefined && (!Number.isSafeInteger(offer.cost) || offer.cost < 1 || offer.cost > offer.price)) ||
+        (offer.openingStock !== undefined && (!Number.isSafeInteger(offer.openingStock) || offer.openingStock < 0))) {
+      throw Error(folder + '/offers.json 请检查进价和接手时的库存')
+    }
+    const {stackSize, properties, effects} = offer
+    if (stackSize !== undefined && (!Number.isSafeInteger(stackSize) || stackSize < 1 || (properties && stackSize !== 1))) {
+      throw Error(folder + '/offers.json 堆叠上限无效')
+    }
+    for (const value of [properties, effects]) {
+      if (value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value))) {
+        throw Error(folder + '/offers.json 物品属性与效果须为对象')
+      }
+    }
+    if (effects && !Object.values(effects).every(Number.isFinite)) throw Error(folder + '/offers.json 效果须为数值')
     ids.add(offer.id)
   }
   return offers

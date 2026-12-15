@@ -136,7 +136,11 @@ export function createInput(ctx,canvas,base){
   bind(win,'blur',pause)
   bind(doc,'visibilitychange',()=>{if(doc.hidden)pause()})
   bind(win,'keydown',e=>{
-    if(modal)return
+    if(modal || e.defaultPrevented)return
+    if(e.code==='KeyP' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat){
+      base.phone?.()
+      return
+    }
     // A lone Alt switches the real cursor on release. Alt+Tab does not.
     if(mouse.mode!=='off' && e.key==='Alt' && !e.ctrlKey && !e.metaKey && !e.shiftKey){
       e.preventDefault()
@@ -272,6 +276,7 @@ export function createInput(ctx,canvas,base){
     toggleView(useMouse=true){if(!disposed)view(!walking,useMouse)},
     pauseForDialog(){
       const previous=mouse.mode
+      if(!walking)base.stopFlight?.()
       modal=true
       cursor=null
       mouse.set('free')

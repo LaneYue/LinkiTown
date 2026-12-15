@@ -3,16 +3,17 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 
 const {PI:pi,sin,cos}=Math
 const paper='#fff6df',honey='#ffd269',night='#153454'
+// The first column is part of the saved SKU. Keep it with the product when reordering.
 const menu={
   oden:[
-    ['大根',95,'#b9452a'],
-    ['味付たまご',115,'#a93328'],
-    ['おでん盛合せ',320,'#922c29']
+    [0,'大根',95,'#b9452a'],
+    [1,'味付たまご',115,'#a93328'],
+    [2,'おでん盛合せ',320,'#922c29']
   ],
   coffee:[
-    ['ブレンド',150,'#153458'],
-    ['カフェラテ',180,'#14736e'],
-    ['モカ',210,'#753849']
+    [0,'ブレンド',150,'#153458'],
+    [1,'カフェラテ',180,'#14736e'],
+    [2,'モカ',210,'#753849']
   ]
 }
 
@@ -217,7 +218,7 @@ function makeProduct(category,[name,price,color],kind){
 
 export function makeHotFood(){
   return {
-    oden:menu.oden.map((entry,i)=>makeProduct('oden',entry,i)),
-    coffee:menu.coffee.map((entry,i)=>makeProduct('coffee',entry,i))
+    oden:menu.oden.map(([kind,...item])=>makeProduct('oden',item,kind)),
+    coffee:menu.coffee.map(([kind,...item])=>makeProduct('coffee',item,kind))
   }
 }

@@ -129,6 +129,23 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     check(typeof text==='string' && text.trim() && positive(w,h),'请提供招牌文案、宽和高')
     return place(new T.Mesh(new T.PlaneGeometry(w,h),letterMaterial(text,bg,fg,w/h)),x,y,z,yaw)
   }
+  const prices=new WeakMap()
+  function priceTag(offer,x,y,z,w,h,style={}){
+    const {id,name,price}=offer
+    const card=sign(name+'  ¥'+price,x,y,z,w,h,style)
+    prices.set(card,price)
+    const {bg='#16414b',fg='#fff0cc'}=style
+    onDispose(checkout.watch(meta.id,id,listing=>{
+      if(!live)return
+      const label=!listing.open?'休息中':listing.stock===0?'售完':'¥'+listing.price
+      const previous=card.material
+      card.material=letterMaterial(name+'  '+label,bg,fg,w/h)
+      prices.set(card,listing.price)
+      previous.map?.dispose()
+      previous.dispose()
+    }))
+    return card
+  }
   // A shop may only request a modal in direct response to an interaction.
   const openMenu=showMenu && (config=>live && using && showMenu(config,signal))
   function interact(mesh,callback,range=2.8){
@@ -146,7 +163,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     interact(mesh,()=>{
       if(pending)return
       pending=true
-      checkout.buy(meta.id,[{sku,quantity:1}]).then(
+      checkout.buy(meta.id,[{sku,quantity:1,quotedPrice:prices.get(mesh)}]).then(
         receipt=>{if(live)return onPurchase(receipt)},
         error=>{if(live)announce(error.message)}
       ).catch(error=>console.error(meta.id,'成交回调失败',error))
@@ -245,7 +262,8 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     const say=s=>{if(live && !building)announce(String(s).slice(0,100))}
     hooks=createShop(Object.freeze({meta,root,box,block,cuboid,rest,sign,interact,say,state,gate,openMenu,
       get resting(){return !!resting},
-      sell:checkout?sell:undefined,signal,onDispose,loadModel,storage:shopStorage(storage,meta.id)
+      sell:checkout?sell:undefined,priceTag:checkout?.watch?priceTag:undefined,
+      signal,onDispose,loadModel,storage:shopStorage(storage,meta.id)
     }))??{}
     building=false
     check(typeof hooks==='object' && !hooks.then && ['update','dispose'].every(k=>hooks[k]===undefined || typeof hooks[k]==='function'),'createShop 必须同步返回生命周期对象或不返回')

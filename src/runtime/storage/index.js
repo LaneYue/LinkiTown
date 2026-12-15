@@ -69,9 +69,18 @@ export function createStorage({profile='default',backend=defaultBackend(),migrat
   if(typeof backend?.getItem!=='function' || typeof backend?.setItem!=='function'){
     throw TypeError('存档后端需要 getItem 和 setItem')
   }
+  const recordName=key=>'linkitown:'+JSON.stringify([profile,key])
+  function onChange(key,notify){
+    const name=recordName(key)
+    function changed(event){
+      if(event.storageArea===backend && (event.key===name || event.key===null))notify()
+    }
+    globalThis.addEventListener?.('storage',changed)
+    return ()=>globalThis.removeEventListener?.('storage',changed)
+  }
   async function access(key,version,change,steps){
     if(typeof key!=='string' || !key.trim() || !validVersion(version))throw TypeError('需要非空存档键及正整数版本')
-    const name='linkitown:'+JSON.stringify([profile,key])
+    const name=recordName(key)
     return exclusive(backend,name,async()=>{
       const raw=await backend.getItem(name)
       const saved=raw==null?undefined:JSON.parse(raw)
@@ -103,7 +112,7 @@ export function createStorage({profile='default',backend=defaultBackend(),migrat
     })
   }
   return {
-    profile,
+    profile,onChange,
     read(key,version,steps){return access(key,version,undefined,steps)},
     async transact(key,version,change,steps){
       if(typeof change!=='function')throw TypeError('事务需要同步回调')

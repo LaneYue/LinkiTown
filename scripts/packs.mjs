@@ -42,6 +42,6 @@ export async function discoverPacks(root) {
       throw Error('packs/' + id + ' — ' + error.message, {cause: error})
     }
   }
-  startupOrder([{id: 'economy'}, ...packs])
+  startupOrder([{id: 'economy'}, {id: 'town:ui'}, ...packs])
   return packs
 }

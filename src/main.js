@@ -10,13 +10,15 @@ import {createFlight} from './city/overview.js'
 import {createLayout,SIDE} from './city/layout.js'
 import {createRuntime,createScope} from './core/runtime.js'
 import {tradingModule,createCheckout} from './modules/trading.js'
+import {createPanels} from './ui/panels.js'
+import {setupPhone} from './ui/phone.js'
 import {catalog,startAt,packs} from 'town:shops'
 
 const {sin,cos}=Math
 const renderer=new T.WebGLRenderer({alpha:true,antialias:true})
 const renderFilm=film(renderer)
 const canvas=renderer.domElement
-canvas.setAttribute('aria-label','月见坂雨夜商店街。方向键或 WASD 飞行，空格升高，Shift 降低，Ctrl 加速。左键拖动转向，右键平移，滚轮缩放。方括号定位店铺，V 或双击切换步行。步行时按 E 互动，Alt 切换光标，Q 放回，B 看购物篮，H 加热便当，C 字幕，M 静音。Esc 回到空中。')
+canvas.setAttribute('aria-label','月见坂雨夜商店街。方向键或 WASD 飞行，空格升高，Shift 降低，Ctrl 加速。左键拖动转向，右键平移，滚轮缩放。方括号定位店铺，V 或双击切换步行，P 打开手机。步行时按 E 互动，Alt 切换光标，Q 放回，B 看购物篮，H 加热便当，C 字幕，M 静音。Esc 关闭手机或回到空中。')
 document.body.append(canvas)
 const scene=new T.Scene()
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
@@ -27,9 +29,11 @@ const home=createHomeBlock(scene)
 const {store,clock,reflection,mirror,city,moveRain,doors,signs,rand}=home
 const {audio}=store
 const walker=new T.PerspectiveCamera(66,1,.035,150)
-let street,input,session,walk,eye,inside=false,slide=0
-const shops=[{id:'tsukimi',offers:store.offers},...catalog.map(({meta,offers})=>({id:meta.id,offers}))]
-const runtime=createRuntime([tradingModule({shops,storage:home.storage}),{
+let street,input,panels,session,walk,eye,inside=false,slide=0
+const shops=[{id:'tsukimi',offers:store.offers},...catalog.map(({meta,offers,business})=>({
+  id:meta.id,name:meta.name,offers,business
+}))]
+const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:true}),{
   id:'town:street',
   requires:['economy'],
   setup(ctx){
@@ -53,6 +57,7 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage}),{
     ctx.onDispose(()=>removeEventListener('resize',resize))
     ctx.onDispose(()=>session?.dispose())
     input=createInput(ctx,canvas,{
+      phone:()=>panels.open(),
       unlock:()=>audio.unlock(),
       view(next){
         store.reset()
@@ -93,6 +98,17 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage}),{
       eye(walk.pose,frame.dt,distance)
     }}
   }
+},{
+  id:'town:ui',
+  requires:['town:controls'],
+  setup(ctx){
+    panels=createPanels(ctx,input)
+    ctx.services.provideScoped('apps',1,panels.bind)
+  }
+},{
+  id:'town:phone',
+  requires:['town:ui','economy'],
+  setup(ctx){setupPhone(ctx,panels)}
 },...packs])
 function pick(view,x=0,y=0){
   // The original store keeps its own inventory, checkout and inspection modes.
@@ -117,6 +133,7 @@ walkButton.addEventListener('click',e=>{
   audio.unlock()
   input.toggleView(e.detail===0 || e.pointerType==='mouse')
 })
+navigation.append(panels.trigger)
 let lastSelection
 function syncView(){
   const walking=input.walking

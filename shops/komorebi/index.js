@@ -138,8 +138,10 @@ export function createShop(ctx){
   steam.visible=false
   let age=8
   function sell(x,sku,serve){
-    const {name,price}=offers.find(offer=>offer.id===sku)
-    const card=ctx.sign(name+'  ¥'+price,x,1.022,-2.548,.78,.22,menu)
+    const offer=offers.find(offer=>offer.id===sku)
+    const card=ctx.priceTag
+      ? ctx.priceTag(offer,x,1.022,-2.548,.78,.22,menu)
+      : ctx.sign(offer.name+'  ¥'+offer.price,x,1.022,-2.548,.78,.22,menu)
     if(ctx.sell)ctx.sell(card,sku,serve)
     else ctx.interact(card,serve)
   }

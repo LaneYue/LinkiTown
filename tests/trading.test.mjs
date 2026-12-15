@@ -5,6 +5,9 @@ import {fileURLToPath} from 'node:url'
 import * as T from 'three'
 import {createRuntime} from '../src/core/runtime.js'
 import {createCheckout, tradingModule} from '../src/modules/trading.js'
+import {createEconomy} from '../src/modules/economy.js'
+import {createMemoryBackend, createStorage} from '../src/runtime/storage/index.js'
+import {setupPhone} from '../src/ui/phone.js'
 import {mountShop, SIDEWALK} from '../src/city/shop.js'
 import {readOffers} from '../scripts/catalog.mjs'
 import {createShop} from '../shops/komorebi/index.js'
@@ -119,7 +122,6 @@ test('卸载前已经提交的订单可以完成，旧店不再播放反馈', as
 
 test('跨店结账后重开档案保留同一账户，其他档案不继承余额或商品',async t=>{
   const {createProfile}=await import('../src/runtime/storage/profile.js')
-  const {createMemoryBackend}=await import('../src/runtime/storage/index.js')
   const db=createMemoryBackend()
   function open(id){
     let checkout
@@ -134,4 +136,63 @@ test('跨店结账后重开档案保留同一账户，其他档案不继承余�
   await open('a').buy('tsukimi',[{sku:'drink-101',quantity:1}])
   assert.deepEqual(await open('b').read(),{balance:1000,items:{}})
   assert.deepEqual(await open('a').read(),{balance:400,items:{'komorebi:coffee':1,'tsukimi:drink-101':1}})
+})
+
+test('同档案另一页结算后通知手机重读经营报表，不重复写账或重放成交', async t => {
+  const events = new EventTarget()
+  const globals = {
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
+    document: {createElement: () => ({append() {}})}
+  }
+  for (const [name, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name)
+    Object.defineProperty(globalThis, name, {value, configurable: true})
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, name, previous)
+      else delete globalThis[name]
+    })
+  }
+  const shopId = 'komorebi', backend = createMemoryBackend(), now = () => 0
+  const stores = [{id: shopId, name: '咖啡馆', offers: menu, business: {price: 3600, ownerBps: 2000}}]
+  const write = t.mock.method(backend, 'setItem')
+  const other = createEconomy({
+    shops: stores, accounts: [{id: 'player', balance: 10000}], now,
+    storage: createStorage({profile: 'a', backend})
+  })
+  await other.property.change('player', {requestId: 'buy', action: 'buy', shopId})
+  const reports = [], sales = []
+  const runtime = createRuntime([
+    tradingModule({shops: stores, storage: createStorage({profile: 'a', backend}), running: true, now}),
+    {id: 'town:phone', requires: ['economy'], setup(ctx) {
+      const business = ctx.services.get('economy:business', 1)
+      ctx.events.on('economy:purchased', sale => sales.push(sale))
+      setupPhone(ctx, {register() {}, refreshShop() { reports.push(business.report(shopId)) }})
+    }}
+  ])
+  t.after(runtime.dispose)
+  await setImmediate()
+  await other.rest('player', {requestId: 'rest'})
+  const key = write.mock.calls.at(-1).arguments[0]
+  const writes = write.mock.callCount()
+  function notify(name) {
+    events.dispatchEvent(Object.assign(new Event('storage'), {key: name, storageArea: backend}))
+  }
+  notify(key.replace('"a"', '"b"'))
+  notify(key.replace('town:economy', 'other'))
+  await setImmediate()
+  assert.equal(reports.length, 0)
+  notify(key)
+  await setImmediate()
+  assert.equal(reports.length, 1)
+  const report = await reports[0]
+  assert.equal(report.turnover, 450)
+  assert.equal(report.pending, 90)
+  assert.equal(report.products[0].stock, 3)
+  assert.deepEqual(sales, [])
+  assert.equal(write.mock.callCount(), writes)
+  runtime.dispose()
+  notify(key)
+  await setImmediate()
+  assert.equal(reports.length, 1)
 })

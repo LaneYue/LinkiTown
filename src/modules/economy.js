@@ -1,3 +1,10 @@
+import {createPlayers} from './player.js'
+import {counts, createItems} from './items.js'
+import {createInventory} from './inventory.js'
+import {createProperty, startBusiness} from './property.js'
+import {createBusiness, recordSale, takeStock} from './business.js'
+import {createTownTime} from './time.js'
+
 // Monetary values are integer yen. Stock, accounts and orders commit together.
 function amount(value, minimum = 0) {
   if (!Number.isSafeInteger(value) || value < minimum) throw Error('金额或数量无效')
@@ -16,31 +23,67 @@ function insert(table, id, value) {
   table[id] = value
 }
 
-function addItems(items, itemId, count) {
-  items[itemId] = amount((items[itemId] ?? 0) + count)
+// Early v2 saves pooled stock under the delivered item. Preserve that quantity
+// once, on the first eligible SKU, rather than crediting every alias.
+function restoreStock(stock, oldKey, variants) {
+  if (!Object.hasOwn(stock, oldKey) || !variants.length) return
+  const remaining = stock[oldKey]
+  delete stock[oldKey]
+  variants.forEach(({skuKey}, index) => { stock[skuKey] ??= index === 0 ? remaining : 0 })
 }
 
-export function createEconomy({accounts, containers = [], shops, storage}) {
-  const initial = {wallets: {}, containers: {}, shops: {}, orders: {}}
-  const offers = new Map()
+function restoreListings(shop, {itemId, variants, limited}) {
+  restoreStock(shop.stock, itemId, limited)
+  const op = shop.operation
+  if (!op) return
+  restoreStock(op.stock, itemId, variants)
+  if (!Object.hasOwn(op.prices, itemId)) return
+  const price = op.prices[itemId], [offer] = variants
+  if (variants.length === 1 && price >= offer.cost && price <= offer.price * 2) {
+    op.prices[offer.skuKey] ??= price
+  }
+  delete op.prices[itemId]
+}
+
+export function createEconomy({accounts, containers = [], shops, storage, now = Date.now, emit = () => {}}) {
+  const initial = {wallets: {}, containers: {}, shops: {}, orders: {}, nextStack: 1}
+  const items = createItems()
+  const migrations = new Map([[1, items.migrate]])
+  const inventory = createInventory({items, read, order, containers: initial.containers})
+  const offers = new Map(), legacyListings = []
   for (const {id, balance} of accounts) {
     insert(initial.wallets, id, amount(balance))
-    insert(initial.containers, id, {ownerId: id, items: {}})
+    inventory.register({id, ownerId: id, name: '背包'})
   }
-  for (const {id, ownerId} of containers) {
-    entry(initial.wallets, ownerId)
-    insert(initial.containers, id, {ownerId, items: {}})
+  for (const container of containers) {
+    entry(initial.wallets, container.ownerId)
+    inventory.register(container)
   }
   for (const {id, ownerId = null, ownerBps = 0, offers: menu} of shops) {
     if (ownerId !== null) entry(initial.wallets, ownerId)
     if (amount(ownerBps) > 10000 || (ownerBps && !ownerId)) throw Error('店主抽成配置无效')
     insert(initial.shops, id, {ownerId, ownerBps, turnover: 0, balance: 0, stock: {}})
-    const catalog = new Map()
-    for (const {id: sku, name, price, stock} of menu) {
+    const catalog = new Map(), aliases = new Map()
+    for (const offer of menu) {
+      const {id: sku, name, price, stock} = offer
       if (typeof sku !== 'string' || !sku || catalog.has(sku)) throw Error('商品编号无效或重复')
-      const itemId = id + ':' + sku
-      catalog.set(sku, {itemId, name, price: amount(price, 1)})
-      if (stock !== undefined) initial.shops[id].stock[itemId] = amount(stock)
+      // Catalogue state belongs to the offer. Only delivery uses the shared item ID.
+      const skuKey = id + ':' + sku
+      const itemId = offer.itemId ?? skuKey
+      if (!offer.itemId) items.define(itemId, offer)
+      const cost = amount(offer.cost ?? Math.max(1, Math.floor(price * .4)), 1)
+      const openingStock = amount(offer.openingStock ?? stock ?? 4)
+      catalog.set(sku, {skuKey, itemId, name: name ?? sku, price: amount(price, 1), cost, openingStock})
+      if (stock !== undefined) initial.shops[id].stock[skuKey] = amount(stock)
+      if (offer.itemId) {
+        if (!aliases.has(itemId)) aliases.set(itemId, [])
+        aliases.get(itemId).push(catalog.get(sku))
+      }
+    }
+    for (const [itemId, variants] of aliases) {
+      if (itemId.startsWith(id + ':') && catalog.has(itemId.slice(id.length + 1))) continue
+      const limited = variants.filter(offer => Object.hasOwn(initial.shops[id].stock, offer.skuKey))
+      legacyListings.push({id, itemId, variants, limited})
     }
     offers.set(id, catalog)
   }
@@ -48,38 +91,65 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
   // The stage 3 adapter supplies an isolated draft and resolves after commit.
   // With no adapter the same synchronous reducer commits to this session only.
   let session
-  async function transact(change) {
-    function apply(saved) {
-      const data = saved ?? structuredClone(initial)
-      // A save can predate an added shop, container or limited-stock offer.
-      if (storage && saved) {
-        for (const group of ['wallets', 'containers', 'shops']) {
-          for (const [id, value] of Object.entries(initial[group])) {
-            if (!Object.hasOwn(data[group], id)) data[group][id] = structuredClone(value)
-          }
-        }
-        for (const [id, shop] of Object.entries(initial.shops)) {
-          data.shops[id].stock = {...shop.stock, ...data.shops[id].stock}
+  function hydrate(saved) {
+    const data = saved ?? structuredClone(initial)
+    // A save can predate an added shop, container or limited-stock offer.
+    if (saved) {
+      for (const group of ['wallets', 'containers', 'shops']) {
+        for (const [id, value] of Object.entries(initial[group])) {
+          if (!Object.hasOwn(data[group], id)) data[group][id] = structuredClone(value)
         }
       }
-      return {data, result: structuredClone(change(data))}
+      for (const [id, config] of Object.entries(initial.containers)) {
+        const container = data.containers[id]
+        container.capacity = config.capacity
+        container.name = config.name
+        container.accepts = config.accepts
+      }
+      for (const group of legacyListings) restoreListings(data.shops[group.id], group)
+      for (const [id, shop] of Object.entries(initial.shops)) {
+        data.shops[id].stock = {...shop.stock, ...data.shops[id].stock}
+      }
     }
-    if (storage) return storage.transact('town:economy', 1, apply)
-    const {data, result} = apply(structuredClone(session))
-    session = data
+    for (const {id, business} of shops) {
+      const shop = data.shops[id]
+      if (business && shop.ownerId) shop.operation ??= startBusiness(offers.get(id))
+    }
+    return data
+  }
+  async function read(query) {
+    if (storage && !storage.read) return transact(data => query(structuredClone(data)))
+    const saved = storage ? await storage.read('town:economy', 2, migrations) : structuredClone(session)
+    return structuredClone(query(hydrate(saved)))
+  }
+  async function transact(change) {
+    let progress
+    function apply(saved) {
+      const data = hydrate(saved)
+      progress = time.prepare(data)
+      return {data, result: structuredClone(change(data, progress.advance))}
+    }
+    let result
+    if (storage) result = await storage.transact('town:economy', 2, apply, migrations)
+    else {
+      const next = apply(structuredClone(session))
+      session = next.data
+      result = next.result
+    }
+    progress.commit()
     return result
   }
 
   function order(actor, requestId, request, execute) {
     const fingerprint = JSON.stringify([actor, ...request])
-    return transact(data => {
+    return transact((data, advance) => {
       entry(data.wallets, actor)
       if (Object.hasOwn(data.orders, requestId)) {
         const previous = data.orders[requestId]
         if (previous.fingerprint !== fingerprint) throw Error('订单号已用于其他操作')
         return {receipt: previous.receipt, repeated: true}
       }
-      const receipt = {requestId, actor, ...execute(data)}
+      const receipt = {requestId, actor, ...execute(data, advance)}
       insert(data.orders, requestId, {fingerprint, receipt})
       return {receipt, repeated: false}
     })
@@ -87,54 +157,80 @@ export function createEconomy({accounts, containers = [], shops, storage}) {
 
   async function purchase(actor, {requestId, shopId, lines}) {
     if (!Array.isArray(lines) || !lines.length) throw Error('订单不能为空')
-    const cart = lines.map(({sku, quantity}) => ({sku, quantity: amount(quantity, 1)}))
+    const cart = lines.map(({sku, quantity, quotedPrice}) => ({sku, quantity: amount(quantity, 1), quotedPrice}))
     return order(actor, requestId, ['purchase', shopId, cart], data => {
       const shop = entry(data.shops, shopId)
       const backpack = data.containers[actor]
-      let total = 0
-      const items = cart.map(({sku, quantity}) => {
+      let total = 0, cost = 0
+      const purchased = cart.map(({sku, quantity, quotedPrice}) => {
         const offer = offers.get(shopId)?.get(sku)
         if (!offer) throw Error('商品不存在 ' + sku)
-        const {itemId, price} = offer
-        if (Object.hasOwn(shop.stock, itemId)) {
-          if (shop.stock[itemId] < quantity) throw Error('库存不足')
-          shop.stock[itemId] -= quantity
-        }
-        addItems(backpack.items, itemId, quantity)
+        const {itemId, name} = offer
+        const price = takeStock(shop, offer, quantity)
+        if (quotedPrice !== undefined && price !== quotedPrice) throw Error('售价已更新，请确认价牌后再购买')
+        cost = amount(cost + offer.cost * quantity)
+        if (!items.has(itemId)) throw Error('物品定义尚未加载 ' + itemId)
         total = amount(total + price * quantity)
-        return {...offer, quantity}
+        if (total > data.wallets[actor]) throw Error('余额不足')
+        items.add(data, backpack, itemId, quantity)
+        return {itemId, name, price, quantity}
       })
-      if (data.wallets[actor] < total) throw Error('余额不足')
       data.wallets[actor] -= total
-      const share = Number(BigInt(total) * BigInt(shop.ownerBps) / 10000n)
+      const share = recordSale(data, shop, actor, total, cost)
       const {ownerId} = shop
-      if (share) data.wallets[ownerId] = amount(data.wallets[ownerId] + share)
-      shop.turnover = amount(shop.turnover + total)
-      shop.balance = amount(shop.balance + (total - share))
-      return {shopId, items, total, ownerId, share, balance: data.wallets[actor]}
-    })
-  }
-
-  function transfer(actor, {requestId, from, to, itemId, quantity}) {
-    return order(actor, requestId, ['transfer', from, to, itemId, quantity], data => {
-      amount(quantity, 1)
-      const source = entry(data.containers, from), destination = entry(data.containers, to)
-      if (from === to || source.ownerId !== actor || destination.ownerId !== actor) {
-        throw Error('无法在指定容器间转移')
-      }
-      if (entry(source.items, itemId) < quantity) throw Error('物品数量不足')
-      source.items[itemId] -= quantity
-      if (!source.items[itemId]) delete source.items[itemId]
-      addItems(destination.items, itemId, quantity)
-      return {from, to, itemId, quantity}
+      return {shopId, items: purchased, total, ownerId, share, balance: data.wallets[actor]}
     })
   }
 
   function account(actor) {
-    return transact(data => ({
+    return read(data => ({
       balance: entry(data.wallets, actor),
-      items: data.containers[actor].items
+      items: counts(data.containers[actor])
     }))
   }
-  return {purchase, transfer, account, snapshot: () => transact(data => data)}
+  function statement(actor) {
+    return read(data => {
+      const transactions = []
+      for (const {receipt} of Object.values(data.orders)) {
+        if (receipt.actor !== actor) continue
+        if (receipt.items) {
+          const title = receipt.items.map(item => item.name + ' ×' + item.quantity).join('、')
+          transactions.push({title, delta: -receipt.total, balance: receipt.balance})
+        } else if (receipt.delta !== undefined) {
+          transactions.push({title: receipt.title, delta: receipt.delta, balance: receipt.balance})
+        }
+      }
+      return {balance: entry(data.wallets, actor), transactions: transactions.reverse()}
+    })
+  }
+  const players = createPlayers({read, transact, profile: storage?.profile ?? 'default'})
+  const property = createProperty({shops, items, read, order, offers})
+  const business = createBusiness({read, order, offers, shops, items})
+  const time = createTownTime({now, emit, onHour: business.onHour})
+  function syncTime() {
+    return transact(data => data.clock)
+  }
+  async function reloadTime() {
+    time.observe(await read(data => data.clock))
+  }
+  function rest(actor, {requestId}) {
+    return order(actor, requestId, ['rest'], (data, advance) => {
+      const instant = advance(60)
+      players.apply(data, actor, {stamina: 10, energy: 5})
+      return {instant}
+    })
+  }
+  function use(actor, {requestId, id}) {
+    return order(actor, requestId, ['use', id], data => items.use(data, actor, id, players))
+  }
+  function snapshot() {
+    return read(data => {
+      for (const container of Object.values(data.containers)) container.items = counts(container)
+      return data
+    })
+  }
+  return {
+    purchase, transfer: inventory.transfer, inventory, account, statement, players, items,
+    use, property, business, snapshot, time, syncTime, reloadTime, rest
+  }
 }

@@ -104,7 +104,7 @@ export function createRegistry() {
       const service = services.get(key)
       if (!service || service.version !== version) throw Error('服务不可用 ' + key + ' v' + version)
       requireProvider(service.owner)
-      return service.api
+      return service.bind ? service.bind({id, onDispose, checkLive}) : service.api
     }
 
     return Object.freeze({
@@ -113,7 +113,11 @@ export function createRegistry() {
       entities: {create, query, patch, destroy},
       commands: {handle: (name, handler) => register(handlers, name, handler), execute},
       events: {on, emit},
-      services: {provide: (name, version, api) => register(services, name, {owner: id, version, api}), get}
+      services: {
+        provide: (name, version, api) => register(services, name, {owner: id, version, api}),
+        provideScoped: (name, version, bind) => register(services, name, {owner: id, version, bind}),
+        get
+      }
     })
   }
   return {connect}

@@ -17,7 +17,11 @@ const navy='#15365e',milk='#fff6df'
 export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,texture,rect,disc,text,label,logo,ads,profile}){
   const goods={...makeGoods(),...makeBakery(),...makeDeli()},stock=[]
   const menu=makeHotFood()
-  const offers=Object.values({...goods,...menu}).flat().map(({sku,name,price})=>({id:sku,name,price}))
+  const offers=Object.values({...goods,...menu}).flat().map(({sku,name,price,category})=>{
+    if(category==='daily')return {id:sku,name,price,category:'goods'}
+    const drink=category==='drink' || category==='coffee'
+    return {id:sku,name,price,category:drink?'drink':'food',effects:drink?{stamina:15}:{satiety:20}}
+  })
   let trade
   const audio=makeSound(),clerk=makeNightClerk(updateBadge)
 
@@ -495,7 +499,7 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
     if(!cart.length){
       trade.read().then(({balance,items})=>{
         const count=Object.values(items).reduce((sum,n)=>sum+n,0)
-        announce('余额 ¥'+balance+' · 已购 '+count+' 件')
+        announce('余额 ¥'+balance+' · 随身 '+count+' 件')
       },error=>announce(error.message))
       if(!bagged)return
     }
@@ -604,7 +608,7 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
   }
   function update(t,dt,view,inside,open,rainLevel){
     now=t
-    const seconds=5220+t
+    const seconds=trade.time.seconds()
     handsOfClock[0].rotation.z=-seconds*pi/21600
     handsOfClock[1].rotation.z=-seconds*pi/1800
     handsOfClock[2].rotation.z=-Math.floor(seconds)*pi/30

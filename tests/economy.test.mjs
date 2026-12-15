@@ -31,6 +31,9 @@ test('订单使用目录价格，抽成与留存之和等于实付，重复提�
   assert.equal(shops.cafe.turnover, 450)
   assert.equal(shops.cafe.stock['cafe:coffee'], 0)
   assert.deepEqual(containers.buyer.items, {'cafe:coffee': 1})
+  assert.deepEqual(await ledger.statement('buyer'), {
+    balance: 550, transactions: [{title: '手冲 ×1', delta: -450, balance: 550}]
+  })
 })
 
 test('竞争最后一件库存只成功一次，整单失败回滚所有变更', async () => {
@@ -69,7 +72,7 @@ test('外部事务失败时可原订单重试，重新创建模块后仍能读�
   const storage = {
     async transact(key, version, change) {
       assert.equal(key, 'town:economy')
-      assert.equal(version, 1)
+      assert.equal(version, 2)
       const {data, result} = change(structuredClone(saved))
       if (fail) throw Error('写入失败')
       saved = JSON.parse(JSON.stringify(data))

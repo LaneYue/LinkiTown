@@ -1,4 +1,4 @@
 [
-  {"id": "coffee", "name": "手淹れ", "price": 450},
-  {"id": "pudding", "name": "プリン", "price": 320}
+  {"id": "coffee", "name": "手淹れ", "price": 450, "cost": 180, "openingStock": 4, "category": "drink", "effects": {"stamina": 15, "energy": 10}},
+  {"id": "pudding", "name": "プリン", "price": 320, "cost": 120, "openingStock": 4, "category": "food", "effects": {"satiety": 20}}
 ]

@@ -1,0 +1,139 @@
+.phone-launch kbd { margin-left: 8px; opacity: .72; font: 12px Consolas, monospace }
+.handset {
+  --sky: #192944;
+  --panel: #273b59;
+  --light: #fff4db;
+  --muted: #b7cbe0;
+  --gold: #ffcf83;
+  --mint: #90e0ce;
+  position: fixed;
+  margin: auto max(3vw, 20px) auto auto;
+  padding: 0;
+  width: min(368px, 94vw);
+  height: min(690px, 92dvh);
+  max-height: 92dvh;
+  max-width: 94vw;
+  color-scheme: dark;
+  color: var(--light);
+  background: var(--sky);
+  border: 6px solid #0e192e;
+  outline: 1px solid #6b7c98;
+  border-radius: 31px;
+  box-shadow: 0 22px 60px #070e2199, inset 0 0 0 1px #405575;
+  font: 15px/1.55 'Microsoft YaHei', 'Yu Gothic', system-ui, sans-serif;
+  overflow: hidden;
+}
+.handset[open] { display: flex; flex-direction: column }
+.handset::backdrop { background: #09112761 }
+.handset, .handset * { box-sizing: border-box }
+.handset header { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px }
+.handset h2 { font-size: 16px; letter-spacing: .09em; text-align: center }
+.handset button, .handset input, .handset select {
+  color: inherit;
+  font: inherit;
+  padding: 9px 12px;
+  background: var(--panel);
+  min-height: 42px;
+  border: 1px solid #48607c;
+  border-radius: 12px;
+}
+.handset button { cursor: pointer; font-weight: 600 }
+.handset button:hover { border-color: var(--gold) }
+.handset button:disabled { opacity: .5; cursor: default }
+.handset :focus-visible { outline: 2px solid var(--mint); outline-offset: 2px }
+.handset .nav-icon { padding: 0; font: 26px/1 system-ui; width: 42px; background: none; border-color: transparent }
+.handset .nav-icon:hover { background: var(--panel) }
+.handset .screen { overflow: auto; flex: 1; overscroll-behavior: contain; scrollbar-width: thin }
+.handset .sheet { display: grid; gap: 12px; padding: 8px 18px 24px }
+.handset .apps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 18px }
+.handset .line { display: flex; align-items: center; justify-content: space-between; gap: 10px; overflow-wrap: anywhere }
+.handset .line span { color: var(--muted) }
+.handset .primary { background: var(--gold); border-color: var(--gold); color: var(--sky) }
+.handset .notice { color: var(--gold); padding: 12px 18px; background: #101e35; overflow-wrap: anywhere }
+.handset .notice:empty { display: none }
+.handset .night-street, .handset .symbol { image-rendering: pixelated; pointer-events: none }
+.handset .night-street { width: 100%; height: auto }
+.handset .skyline { position: relative }
+.handset .world-time {
+  position: absolute;
+  inset: 0;
+  padding: 9px 19px;
+  background: linear-gradient(110deg, #111f41db, transparent 64%);
+  text-shadow: 0 2px 4px #112142;
+}
+.handset .world-time strong { display: block; font: bold 38px/1.18 Consolas, monospace; letter-spacing: .02em }
+.handset .world-time span { font-size: 12px; font-weight: 600 }
+.handset .identity { display: flex; align-items: center; gap: 10px; padding: 16px 20px; background: #203453 }
+.handset .resident { flex: 1; min-width: 0 }
+.handset .vitals { display: flex; justify-content: space-around; text-align: center; color: var(--mint); padding: 0 8px 16px }
+.handset .vitals strong { font: 600 14px Consolas, monospace }
+.handset .change-profile summary { color: var(--mint); margin: 0 18px 12px; cursor: pointer }
+.handset .resident strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.handset .seal {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  height: 38px;
+  width: 38px;
+  color: var(--sky);
+  background: var(--mint);
+  font: bold 24px 'Segoe UI Symbol', sans-serif;
+}
+.handset .balance { color: var(--gold); font: bold 19px Consolas, monospace }
+.handset small { display: block; font-size: 12px; color: var(--muted); font-weight: 400 }
+.handset .app-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 124px;
+  border-radius: 19px;
+  box-shadow: inset 0 -4px #101f394d;
+  letter-spacing: .06em;
+  overflow-wrap: anywhere;
+}
+.handset .symbol { width: 48px; height: 48px }
+.handset .tabs { display: flex; flex-wrap: wrap; gap: 6px }
+.handset .tabs button { flex: auto; font-size: 14px; padding: 6px 10px }
+.handset [aria-pressed=true] { background: var(--mint); color: var(--sky) }
+.handset .item { display: flex; align-items: center; justify-content: space-between; text-align: left; gap: 10px }
+.handset .item span { overflow-wrap: anywhere }
+.handset .item strong { color: var(--gold); flex-shrink: 0 }
+.handset .item[aria-expanded=true] { border-color: var(--mint) }
+.handset .item-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; padding: 0 4px 8px }
+.handset .item-actions > :is(.inline,.line,.primary) { grid-column: 1 / -1 }
+.handset .quantity { max-width: 96px }
+.handset .field { display: grid; gap: 5px }
+.handset :is(input,select) { min-width: 0; font-size: 16px; accent-color: var(--mint) }
+.handset .inline { display: flex; gap: 10px; align-items: center; justify-content: space-between }
+.handset meter { display: block; width: 100%; height: 14px; margin-top: 3px }
+.handset meter::-webkit-meter-bar { background: #0f1d34; border: none }
+.handset meter::-webkit-meter-optimum-value { background: var(--mint) }
+.handset .stat:nth-of-type(3) meter::-webkit-meter-optimum-value { background: var(--gold) }
+.handset .money { color: var(--muted); padding: 14px 0 20px }
+.handset .money strong { display: block; color: var(--gold); font: bold 35px/1.25 Consolas, monospace }
+.handset h3 { font-size: 16px; margin-top: 4px }
+.handset .transaction { padding-bottom: 10px; border-bottom: 1px solid #344c6b }
+.handset .transaction strong { white-space: nowrap }
+.handset .deed { display: grid; gap: 10px; background: #203453; padding: 14px; border-radius: 16px }
+.handset .deed h3 { margin: 0; color: var(--gold) }
+.handset .text-link { justify-self: start; color: var(--mint); padding: 0 4px; background: transparent; border-color: transparent }
+.handset .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+.handset .pair button { padding: 8px 4px; font-size: 14px }
+.handset .empty { color: var(--muted); font-size: 14px; line-height: 1.8; padding: 15px 0 }
+@media (max-height: 670px) {
+  .handset .world-time strong { font-size: 26px }
+  .handset .night-street { max-height: 24dvh; object-fit: cover }
+  .handset .identity { padding: 10px 16px }
+  .handset .app-link { min-height: 90px; gap: 4px }
+  .handset .symbol { width: 36px; height: 36px }
+}
+@media(max-width: 640px) {
+  .handset { margin: auto; height: 94dvh }
+  .phone-launch kbd { display: none }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .handset[open] { animation: pick-up .18s ease-out }
+  @keyframes pick-up { from { transform: translateY(22px); opacity: .45 } }
+}
