@@ -7,7 +7,7 @@ export const clerkId = 'town:clerk'
 
 export function startBusiness(offers) {
   const stock = {}
-  for (const {itemId, openingStock} of offers.values()) stock[itemId] = openingStock
+  for (const {skuKey, openingStock} of offers.values()) stock[skuKey] = openingStock
   return {
     open: true, stock, prices: {}, sales: 0, turnover: 0, cost: 0,
     reserve: 0, pending: 0, collected: 0, purchases: 0

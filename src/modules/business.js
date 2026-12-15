@@ -2,8 +2,8 @@ import {clerkId, pay} from './property.js'
 
 export function listing(shop, offer) {
   const op = shop.operation
-  const price = op?.prices[offer.itemId] ?? offer.price
-  const stock = op ? op.stock[offer.itemId] ?? 0 : shop.stock[offer.itemId] ?? null
+  const price = op?.prices[offer.skuKey] ?? offer.price
+  const stock = op ? op.stock[offer.skuKey] ?? 0 : shop.stock[offer.skuKey] ?? null
   return {name: offer.name, price, stock, open: op?.open ?? true}
 }
 
@@ -13,7 +13,7 @@ export function takeStock(shop, offer, quantity) {
   if (stock !== null) {
     if (stock < quantity) throw Error('库存不足')
     const inventory = shop.operation?.stock ?? shop.stock
-    inventory[offer.itemId] = stock - quantity
+    inventory[offer.skuKey] = stock - quantity
   }
   return price
 }
@@ -52,7 +52,7 @@ function restock(shop, offer, quantity) {
   op.reserve -= reinvested
   shop.balance -= reinvested
   op.purchases = add(op.purchases, bill)
-  op.stock[offer.itemId] = add(op.stock[offer.itemId] ?? 0, quantity)
+  op.stock[offer.skuKey] = add(op.stock[offer.skuKey] ?? 0, quantity)
   return bill - reinvested
 }
 
@@ -94,10 +94,10 @@ export function createBusiness({read, order, offers, shops, items}) {
     const menu = [...offers.get(shopId).values()].filter(offer => items.has(offer.itemId))
     for (let i = 0; i < menu.length; i++) {
       const offer = menu[(op.sales + i) % menu.length]
-      if (!op.stock[offer.itemId] && shop.managers.includes(clerkId) && op.reserve >= offer.cost) {
+      if (!op.stock[offer.skuKey] && shop.managers.includes(clerkId) && op.reserve >= offer.cost) {
         restock(shop, offer, 1)
       }
-      if (!op.stock[offer.itemId]) continue
+      if (!op.stock[offer.skuKey]) continue
       const total = takeStock(shop, offer, 1)
       const share = recordSale(data, shop, null, total, offer.cost)
       return {shopId, name: offer.name, total, share}
@@ -153,7 +153,7 @@ export function createBusiness({read, order, offers, shops, items}) {
       if (action !== 'price' || !Number.isSafeInteger(value) || value < offer.cost || value > offer.price * 2) {
         throw Error('售价须在进价与原价两倍之间，按整日元填写')
       }
-      op.prices[offer.itemId] = value
+      op.prices[offer.skuKey] = value
       return {...receipt, sku, price: value}
     })
   }

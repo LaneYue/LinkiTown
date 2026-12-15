@@ -90,3 +90,69 @@ test('受托管理者可调价，不能领款，补货先使用店铺留存，�
   assert.equal((await ledger.business.quote(shopId, 'coffee')).price, 450)
   await assert.rejects(ledger.business.report('b', shopId), /权限/)
 })
+
+test('同一扩展物品的两种 SKU 独立定价、扣库存和补货，交付到背包后才堆叠', async () => {
+  const storage = createStorage({backend: createMemoryBackend()})
+  const shopId = 'florist', itemId = 'garden:flower'
+  const menu = [
+    {id: 'regular', itemId, price: 400, cost: 150, stock: 5, openingStock: 8},
+    {id: 'discount', itemId, price: 100, cost: 40, stock: 3, openingStock: 2}
+  ]
+  function open() {
+    const ledger = createEconomy({
+      storage, accounts: [{id: 'owner', balance: 10000}, {id: 'buyer', balance: 10000}],
+      shops: [{id: shopId, name: '花店', business, offers: menu}]
+    })
+    ledger.items.define(itemId, {name: '雏菊'})
+    return ledger
+  }
+  const ledger = open()
+  const quote = sku => ledger.business.quote(shopId, sku)
+  const manage = (action, sku, value) => ledger.business.operate('owner', {
+    requestId: action, shopId, action, sku, value
+  })
+  assert.equal((await quote('regular')).stock, 5)
+  assert.equal((await quote('discount')).stock, 3)
+  await ledger.property.change('owner', {requestId: 'buy', shopId, action: 'buy'})
+  await manage('price', 'regular', 650)
+  const report = await open().business.report('owner', shopId)
+  assert.deepEqual(report.products.map(p => [p.price, p.stock]), [[650, 8], [100, 2]])
+  const sale = await ledger.purchase('buyer', {requestId: 'sale', shopId, lines: [
+    {sku: 'discount', quantity: 1, quotedPrice: 100}, {sku: 'regular', quantity: 1}
+  ]})
+  assert.equal(sale.receipt.total, 750)
+  assert.deepEqual(await ledger.account('buyer'), {balance: 9250, items: {[itemId]: 2}})
+  await manage('restock', 'regular', 2)
+  assert.equal((await quote('regular')).stock, 9)
+  assert.equal((await quote('discount')).stock, 1)
+  assert.equal((await manage('guest')).receipt.total, 100)
+  assert.equal((await quote('discount')).stock, 0)
+  assert.equal((await quote('regular')).stock, 9)
+})
+
+test('旧档案中按物品保存的库存只分配一次，单一报价保留原定价', async () => {
+  const storage = createStorage({backend: createMemoryBackend()})
+  const menu = [
+    {id: 'rose', itemId: 'garden:rose', price: 400, stock: 8},
+    {id: 'sale', itemId: 'garden:rose', price: 100, stock: 4},
+    {id: 'mint', itemId: 'garden:mint', price: 150, stock: 3}
+  ]
+  const config = {storage, accounts: [{id: 'owner', balance: 10000}], shops: [
+    {id: 'cafe', name: '喫茶', business, offers: menu}
+  ]}
+  const ledger = createEconomy(config)
+  await ledger.property.change('owner', {shopId: 'cafe', requestId: 'buy', action: 'buy'})
+  await storage.transact('town:economy', 2, data => {
+    const shop = data.shops.cafe
+    shop.stock = {'garden:rose': 3, 'garden:mint': 1}
+    shop.operation.stock = {'garden:rose': 2, 'garden:mint': 0}
+    shop.operation.prices = {'garden:rose': 650, 'garden:mint': 170}
+    return {data, result: true}
+  })
+  await ledger.syncTime()
+  const reopened = createEconomy(config)
+  const {products} = await reopened.business.report('owner', 'cafe')
+  assert.deepEqual(products.map(p => [p.price, p.stock]), [[400, 2], [100, 0], [170, 0]])
+  await reopened.property.change('owner', {shopId: 'cafe', requestId: 'sell', action: 'sell'})
+  assert.deepEqual((await reopened.snapshot()).shops.cafe.stock, {'cafe:rose': 3, 'cafe:sale': 0, 'cafe:mint': 1})
+})

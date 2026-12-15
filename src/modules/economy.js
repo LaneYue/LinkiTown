@@ -23,12 +23,34 @@ function insert(table, id, value) {
   table[id] = value
 }
 
+// Early v2 saves pooled stock under the delivered item. Preserve that quantity
+// once, on the first eligible SKU, rather than crediting every alias.
+function restoreStock(stock, oldKey, variants) {
+  if (!Object.hasOwn(stock, oldKey) || !variants.length) return
+  const remaining = stock[oldKey]
+  delete stock[oldKey]
+  variants.forEach(({skuKey}, index) => { stock[skuKey] ??= index === 0 ? remaining : 0 })
+}
+
+function restoreListings(shop, {itemId, variants, limited}) {
+  restoreStock(shop.stock, itemId, limited)
+  const op = shop.operation
+  if (!op) return
+  restoreStock(op.stock, itemId, variants)
+  if (!Object.hasOwn(op.prices, itemId)) return
+  const price = op.prices[itemId], [offer] = variants
+  if (variants.length === 1 && price >= offer.cost && price <= offer.price * 2) {
+    op.prices[offer.skuKey] ??= price
+  }
+  delete op.prices[itemId]
+}
+
 export function createEconomy({accounts, containers = [], shops, storage, now = Date.now, emit = () => {}}) {
   const initial = {wallets: {}, containers: {}, shops: {}, orders: {}, nextStack: 1}
   const items = createItems()
   const migrations = new Map([[1, items.migrate]])
   const inventory = createInventory({items, read, order, containers: initial.containers})
-  const offers = new Map()
+  const offers = new Map(), legacyListings = []
   for (const {id, balance} of accounts) {
     insert(initial.wallets, id, amount(balance))
     inventory.register({id, ownerId: id, name: '背包'})
@@ -41,16 +63,27 @@ export function createEconomy({accounts, containers = [], shops, storage, now = 
     if (ownerId !== null) entry(initial.wallets, ownerId)
     if (amount(ownerBps) > 10000 || (ownerBps && !ownerId)) throw Error('店主抽成配置无效')
     insert(initial.shops, id, {ownerId, ownerBps, turnover: 0, balance: 0, stock: {}})
-    const catalog = new Map()
+    const catalog = new Map(), aliases = new Map()
     for (const offer of menu) {
       const {id: sku, name, price, stock} = offer
       if (typeof sku !== 'string' || !sku || catalog.has(sku)) throw Error('商品编号无效或重复')
-      const itemId = offer.itemId ?? id + ':' + sku
+      // Catalogue state belongs to the offer. Only delivery uses the shared item ID.
+      const skuKey = id + ':' + sku
+      const itemId = offer.itemId ?? skuKey
       if (!offer.itemId) items.define(itemId, offer)
       const cost = amount(offer.cost ?? Math.max(1, Math.floor(price * .4)), 1)
       const openingStock = amount(offer.openingStock ?? stock ?? 4)
-      catalog.set(sku, {itemId, name: name ?? sku, price: amount(price, 1), cost, openingStock})
-      if (stock !== undefined) initial.shops[id].stock[itemId] = amount(stock)
+      catalog.set(sku, {skuKey, itemId, name: name ?? sku, price: amount(price, 1), cost, openingStock})
+      if (stock !== undefined) initial.shops[id].stock[skuKey] = amount(stock)
+      if (offer.itemId) {
+        if (!aliases.has(itemId)) aliases.set(itemId, [])
+        aliases.get(itemId).push(catalog.get(sku))
+      }
+    }
+    for (const [itemId, variants] of aliases) {
+      if (itemId.startsWith(id + ':') && catalog.has(itemId.slice(id.length + 1))) continue
+      const limited = variants.filter(offer => Object.hasOwn(initial.shops[id].stock, offer.skuKey))
+      legacyListings.push({id, itemId, variants, limited})
     }
     offers.set(id, catalog)
   }
@@ -73,6 +106,7 @@ export function createEconomy({accounts, containers = [], shops, storage, now = 
         container.name = config.name
         container.accepts = config.accepts
       }
+      for (const group of legacyListings) restoreListings(data.shops[group.id], group)
       for (const [id, shop] of Object.entries(initial.shops)) {
         data.shops[id].stock = {...shop.stock, ...data.shops[id].stock}
       }
