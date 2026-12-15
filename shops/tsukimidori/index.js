@@ -8,6 +8,34 @@ import {serve} from './service.js'
 // Original shop coordinates are measured from the facade. Center its sliding
 // door on the town walkway and apply the same transform to every footprint.
 export function createShop(ctx) {
+  // The street owns the camera. Mirror its rest state only for the active
+  // seat, including when movement, a menu action or leaving the view ends it.
+  let occupied=null;
+  function clearSeat(){
+    const previous=occupied;
+    occupied=null;
+    previous?.onStand();
+  }
+  if(ctx.rest && !ctx.sit){
+    const street=ctx;
+    function stand(){
+      if(!occupied)return false;
+      // Q or the menu may already have ended the rest before the next tick.
+      if(street.resting!==false)street.rest(occupied.position,occupied.lookAt);
+      clearSeat();
+      return true;
+    }
+    ctx={...ctx,stand,sit(seat){
+      stand();
+      if(!street.rest(seat.position,seat.lookAt)){
+        ctx.say('请靠近座位，直接点击坐垫。');
+        return false;
+      }
+      occupied=seat;
+      return true;
+    }};
+  }
+  ctx.state.seatId=null;
   const host=drawingTools()
   const {T,batch,paint,texture,plane,box:b,shape,cylinder:cy,rod,glow,cube,sphere}=host;
   const X=0, Z=0, Y=0, PI=Math.PI;
@@ -57,7 +85,7 @@ export function createShop(ctx) {
       if(ctx.sit && !sat)return;
       ctx.state.seatId=s.id;paintSeats();
       const isBar=s.id.startsWith('bar-');
-      ctx.say((isBar?'吧台 '+(Number(s.id.split('-')[1])+1)+' 号':'靠窗座位')+'已入座。点桌上「お品書き」点单'+(sat?'；按 Q 或移动键起身。':'。'));
+      ctx.say((isBar?'吧台 '+(Number(s.id.split('-')[1])+1)+' 号':'靠窗座位')+(sat?'已入座。点桌上「お品書き」点单，移动即可起身。':'已选中。点桌上「お品書き」点单。'));
     },1.55);
     paintSeats();
   }
@@ -272,11 +300,16 @@ export function createShop(ctx) {
       for(let i=0;i<6;i++)b(side*2.518,1.446,-.226-i*1.454,.098,2.867,.105,beam)
     }
     b(-.745,.522,-3.48,.65,1.045,3.9,cedar,true);
-    // v1 casts sight rays in XZ only. Keep the rear rail continuous and
-    // leave sightlines between seat dividers narrower than a walking player.
-    barrier(-1.047,-3.48,.046,3.9);
-    barrier(-.745,-1.554,.65,.048);
-    for(let i=0;i<=6;i++)barrier(-.365,-1.64-i*.62,.033,.115);
+    // A full-height footprint would block oblique clicks above the countertop.
+    if(ctx.cuboid){
+      const height=shop.position.y+1.092*shop.scale.y;
+      ctx.cuboid(shop.position.x-.745*shop.scale.x,height/2,shop.position.z-3.48*shop.scale.z,
+        .677*shop.scale.x,height,3.94*shop.scale.z);
+    }else{
+      barrier(-1.047,-3.48,.046,3.9);
+      barrier(-.745,-1.554,.65,.048);
+      for(let i=0;i<=6;i++)barrier(-.365,-1.64-i*.62,.033,.115);
+    }
     solid(-.495,.522,-5.73,1.15,1.045,.6,cedar);
     b(-.745,1.036,-3.48,.691,.112,3.94,0xf1a55b,true);
     b(-.495,1.036,-5.73,1.176,.112,.62,0xe29b59,true);
@@ -377,7 +410,8 @@ export function createShop(ctx) {
   const service=serve(ctx,context);
   let opening=0,wasInside=false;
   function inside(x,z){return Math.abs(x)<2.75&&z<0&&z> -8}
-  return {dispose:service.dispose,update({time,dt,player,inside}){
+  return {dispose:service.dispose,update({time,dt,player,inside,resting}){
+    if(occupied && resting===false)clearSeat();
     const p=player?eye.copy(player).sub(shop.position).divide(shop.scale):null;
     if(inside&&!wasInside)ctx.say('欢迎光临月見鳥！点坐垫入座，点桌上的「お品書き」立牌看菜单。')
     wasInside=inside;

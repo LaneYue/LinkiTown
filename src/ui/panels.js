@@ -102,7 +102,7 @@ export function createPanels(ctx, input) {
     title.textContent = app.name
     back.style.visibility = id ? 'visible' : 'hidden'
     if (!dialog.open) {
-      resume = input.suspend()
+      resume = input.pauseForDialog()
       dialog.showModal()
     }
     const active = () => dialog.open && generation === version

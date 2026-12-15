@@ -56,7 +56,7 @@ const hover={x:0,y:0,z:0,boost:false}
 test('空中打开手机时停止飞行、释放拖拽，关闭后不继承按键或缩放',t=>{
   const {input,base,canvas,win,press,emit,pointer,capture}=fixture(t)
   let resume
-  base.phone=()=>{resume=input.suspend()}
+  base.phone=()=>{resume=input.pauseForDialog()}
   base.stopFlight=t.mock.fn()
   base.flyZoom=t.mock.fn()
   emit(win,'keydown',{code:'KeyW'})
@@ -78,7 +78,7 @@ test('空中打开手机时停止飞行、释放拖拽，关闭后不继承按�
 test('面板暂停步行与快捷键，关闭后恢复原鼠标模式，不延续按键',t=>{
   const {input,win,doc,base,press,emit,log,canvas}=fixture(t)
   let resume
-  base.phone=()=>{resume=input.suspend()}
+  base.phone=()=>{resume=input.pauseForDialog()}
   press('KeyV')
   emit(win,'keydown',{code:'KeyW'})
   assert.equal(input.motion().z,-1)
@@ -96,6 +96,18 @@ test('面板暂停步行与快捷键，关闭后恢复原鼠标模式，不延�
   press('KeyP')
   resume()
   assert.equal(input.mode,'free')
+})
+
+test('图文点单时按 P 保持在菜单，关闭后可打开手机',t=>{
+  const {input,base,press}=fixture(t)
+  base.phone=t.mock.fn()
+  press('KeyV')
+  const resume=input.pauseForDialog()
+  press('KeyP')
+  assert.equal(base.phone.mock.callCount(),0)
+  resume()
+  press('KeyP')
+  assert.equal(base.phone.mock.callCount(),1)
 })
 
 test('空中方向键和 WASD 可斜飞，同向不叠加，Ctrl 加速不抢浏览器快捷键',t=>{
