@@ -4,5 +4,7 @@
   "name": "雨庭の家",
   "author": "kksdf286",
   "lot": 3,
+  "position": {"x": 0, "z": 1},
+  "facing": "north",
   "indoor": [-4.87,-5.32,4.87,1.15]
 }

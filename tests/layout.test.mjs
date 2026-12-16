@@ -1,4 +1,7 @@
 import test from 'node:test'
+import {join} from 'node:path'
+import {discoverShops} from '../scripts/catalog.mjs'
+import {compileShop,root} from '../scripts/build.mjs'
 import assert from 'node:assert/strict'
 import {Group,Scene,Texture,Vector3,PerspectiveCamera} from 'three'
 import {createLayout,SIDE,toLocal,toWorld} from '../src/city/layout.js'
@@ -208,4 +211,39 @@ test('铺位号与横坐标解耦，旋转后的室内门按本地脚底位置�
   assert.equal(street.canWalk(17,0),true)
   close(false)
   assert.equal(street.canWalk(17,16),true)
+})
+
+test('正式街区六家实店形成相对的两排，并可从便利店跨街步行至第二排',async t=>{
+  const entries=await Promise.all((await discoverShops(join(root,'shops'))).map(async meta=>{
+    const source=await compileShop(meta)
+    const {createShop}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
+    return {meta,factory:()=>createShop}
+  }))
+  const {layout,scene,street,walk,move}=town(t,entries)
+  assert.equal(layout.byLot.size,6)
+  for(let col=0;col<3;col++){
+    assert.equal(layout.at(col,0).lot,col)
+    assert.equal(layout.at(col,0).facing,'south')
+    assert.equal(layout.at(col,1).lot,col+3)
+    assert.equal(layout.at(col,1).facing,'north')
+  }
+  for(const {meta} of entries)assert.ok(scene.getObjectByName(meta.id),meta.id)
+  const f=createFlight(entries,null,{matches:true},layout)
+  for(const [w,h] of [[1440,900],[390,844]]){
+    f.resize(w,h)
+    f.camera.updateMatrixWorld()
+    for(const plot of layout.byLot.values()){
+      const roof=new Vector3(plot.x,7.2,plot.z).project(f.camera)
+      assert.ok(Math.abs(roof.x)<1 && Math.abs(roof.y)<1 && Math.abs(roof.z)<1,plot.id)
+    }
+  }
+  move(50,0,1)
+  assert.equal(street.lot,3)
+  assert.ok(walk.pose.z>8 && walk.pose.y>-.05)
+  for(const shop of f.shops.filter(shop=>shop.lot>=3)){
+    f.goTo(shop)
+    assert.equal(f.lot,shop.lot)
+    const plot=layout.byLot.get(shop.lot)
+    assert.ok(toLocal(plot,f.camera.position.x,f.camera.position.z).z>0,shop.id)
+  }
 })

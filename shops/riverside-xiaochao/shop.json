@@ -4,7 +4,7 @@
   "name": "河边小炒",
   "author": "kksdf286",
   "lot": 5,
-  "position": {"x": 5, "z": 0},
-  "facing": "south",
+  "position": {"x": 2, "z": 1},
+  "facing": "north",
   "indoor": [-4.55, -5.36, 4.55, 1.53]
 }
