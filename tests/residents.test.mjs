@@ -106,6 +106,41 @@ test('赠礼与问候按游戏日限次，交付写入失败可携原物品重�
   assert.equal((await tab.mio()).affinity, 38)
 })
 
+test('跨午夜赴约按真实档案时间和地点判定，取消、过期与已完成的邀约不能复用', async t => {
+  const {open, pass} = fixture(t)
+  const tab = open()
+  const invite = () => tab.act('invite', {shopId: 'amaniwa'})
+  await assert.rejects(invite(), /好感/)
+  await tab.act('accept', {questId})
+  await tab.buy('coffee')
+  await tab.act('deliver', {questId})
+  pass(2)
+  const canceled = await invite()
+  await tab.act('cancel', {inviteId: canceled.inviteId})
+  const planned = await invite()
+  const visit = {inviteId: planned.inviteId}
+  assert.equal((await tab.mio()).appointment.status, 'waiting')
+  await assert.rejects(tab.act('meet', visit), /约定/)
+  await tab.send('rest', {requestId: 'next-hour'})
+  const back = open()
+  assert.equal((await back.mio()).place.id, 'amaniwa')
+  await assert.rejects(back.act('meet', visit), /门前/)
+  back.place = 'amaniwa'
+  await assert.rejects(back.act('meet', {inviteId: canceled.inviteId}), /约定/)
+  assert.equal((await back.act('meet', visit)).gain, 5)
+  await assert.rejects(back.act('meet', visit), /约定/)
+  await assert.rejects(invite(), /已有约定/)
+  pass(24)
+  const expired = await invite()
+  pass(3)
+  await tab.send('rest', {requestId: 'too-late'})
+  assert.equal((await tab.mio()).appointment, null)
+  await assert.rejects(tab.act('meet', {inviteId: expired.inviteId}), /约定/)
+  pass(2)
+  await tab.send('rest', {requestId: 'daytime'})
+  assert.equal((await tab.mio()).place.id, 'komorebi')
+})
+
 test('委托归档显示到达好感上限时的实际增量，扩展调价不改变历史报酬', async t => {
   const {open} = fixture(t)
   const register = (tab, reward) => tab.people.register('gardener', {

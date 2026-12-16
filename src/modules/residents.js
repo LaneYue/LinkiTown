@@ -45,7 +45,12 @@ function situation(resident, state, clock) {
   const hour = Math.floor((clock?.minute ?? initialMinute) / 60)
   const day = Math.floor(hour / 24) + 1
   const shift = resident.schedule.findLast(s => s.hour <= hour % 24) ?? resident.schedule.at(-1)
-  return {hour, day, shopId: shift.shopId, appointment: null}
+  const invite = state.invite
+  const waiting = invite && hour < invite.start
+  const present = invite && hour >= invite.start && hour < invite.end
+  const shopId = present ? invite.shopId : shift.shopId
+  const appointment = waiting || present ? {...invite, status: invite.met ? 'met' : waiting ? 'waiting' : 'here'} : null
+  return {hour, day, shopId, appointment}
 }
 
 function addAffinity(state, points) {
@@ -111,9 +116,29 @@ export function createResidents({read, order, players, items, shops, emit, isNea
       player.residents ??= {}
       const state = player.residents[id] ??= {affinity: 0, quests: {}}
       const where = situation(resident, state, data.clock)
-      const {day} = where
+      const {day, hour, appointment} = where
       const result = {id, action, day}
+      if (action === 'invite') {
+        if (state.affinity < friendAt) throw Error('还需要更多好感')
+        if (appointment || state.met === day) throw Error('已有约定或今天已经赴约')
+        if (!resident.meetingPlaces.includes(shopId)) throw Error('该地点暂时无法邀约')
+        state.invite = {id: requestId, shopId, start: hour + 1, end: hour + 3, met: false}
+        return {...result, shopId, inviteId: requestId}
+      }
+      if (action === 'cancel') {
+        if (!appointment || appointment.id !== inviteId || appointment.met) throw Error('该约定已结束')
+        delete state.invite
+        return {...result, inviteId}
+      }
       if (!isNearby(where.shopId, resident.offset)) throw Error('请走到' + places.get(where.shopId) + '门前见' + resident.name)
+      if (action === 'meet') {
+        if (appointment?.status !== 'here' || appointment.id !== inviteId || state.met === day) {
+          throw Error('当前没有可赴的约定')
+        }
+        state.invite.met = true
+        state.met = day
+        return {...result, inviteId, gain: addAffinity(state, 5), message: resident.dialogue.meet ?? '很高兴见到你。'}
+      }
       if (action === 'greet') {
         if (state.greeted === day) throw Error('今天已经打过招呼了')
         state.greeted = day
