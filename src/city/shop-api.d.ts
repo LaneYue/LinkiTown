@@ -28,7 +28,11 @@ export interface ShopMenu {
   maxPlaces?:number
   /** 打开时本桌账单金额；只在平板布局中启用手机钱包。 */
   billJPY?:number
+  /** 钱包付款必填。本店每张账单唯一，换座、重开、清账失败后重试均保持不变。 */
+  billId?:string
   bill?():{
+    /** 当前待付账单号，付款时必须与打开时的 billId 一致。 */
+    billId?:string
     total:number
     canPay:boolean
     lines:readonly {label:string,quantity:number,total:number}[]

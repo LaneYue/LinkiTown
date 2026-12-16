@@ -82,6 +82,17 @@ dialog.town-dining-tablet{transform-origin:0 0;width:min(940px,96vw);max-width:9
 @media(max-width:690px){.river-pad .pad-list{grid-template-columns:1fr}.river-pad .pad-header{padding:8px 12px 11px}.river-pad .pad-row{grid-template-columns:100px minmax(0,1fr)}.river-pad .pad-row .pad-choice{min-height:38px}}
 @media(max-width:390px){.river-pad .pad-list:not(.pad-beverages) .pad-row{grid-template-columns:85px minmax(0,1fr);gap:7px}.river-pad .pad-counter .pad-choice,.river-pad .pad-counter .pad-minus{min-height:37px}dialog.town-dining-tablet{padding:7px;border-radius:22px}.river-pad{border-radius:14px}.river-pad .pad-tabs{padding:8px 6px;gap:2px}.river-pad .pad-tabs button{padding:6px 8px}.river-pad .pad-content{padding:6px}.river-pad .pad-footer{padding-left:7px;padding-right:7px}}
 `
+// Group names can be shared across tabs; only the item variant selects its tab.
+export function groupTabletItems(items){
+  const tabs={'热菜':new Map(),'饮品':new Map()}
+  for(const item of items){
+    const groups=tabs[item.variant?'热菜':'饮品']
+    if(!groups.has(item.group))groups.set(item.group,[])
+    groups.get(item.group).push(item)
+  }
+  return tabs
+}
+
 export function buildTablet(config,close,owner){
   const screen=el('section',null,'river-pad'),style=el('style',css)
   const status=el('div',null,'pad-status'),header=el('header',null,'pad-header'),brand=el('div')
@@ -99,11 +110,7 @@ export function buildTablet(config,close,owner){
   const cta=action('',primary,'pad-cta')
   footer.append(summary,cta)
   screen.append(style,status,header,tabs,content,footer)
-  const groups=new Map()
-  for(const item of config.items){
-    if(!groups.has(item.group))groups.set(item.group,[])
-    groups.get(item.group).push(item)
-  }
+  const groups=groupTabletItems(config.items)
   let submitted=false,drink=null,selected=null,view='热菜',busy=false,notice='',receipt=null,balance=null,large=null,restoreScroll=null,balanceRead=0
   const multiple=(config.maxPlaces??config.capacity?.()??1)>1
   const basket=new Map()
@@ -136,8 +143,18 @@ export function buildTablet(config,close,owner){
       const b=bill()
       cta.hidden=false
       cta.disabled=busy||!b.canPay||!config.onPay
+      if(b.total&&config.cleanupPending?.()){
+        cta.textContent=busy?'正在清账…':'重试清账'
+        summary.textContent=notice||'钱包已扣款，重试清账不会再次扣款。'
+        return
+      }
       cta.textContent=busy?'正在扣款…':b.total?`钱包支付 ${amount(b.total)}元`:'暂无待支付'
       summary.textContent=notice||(b.total&&!b.canPay?'师傅还在做，菜上桌后即可结账。':'仅使用游戏内手机钱包')
+    }else if(config.cleanupPending?.()){
+      cta.hidden=false
+      cta.disabled=true
+      cta.textContent='暂不可点单'
+      summary.textContent='本桌已付款，请先到「账单」重试清账。'
     }else if(view==='饮品'){
       const item=config.items.find(m=>m.id===drink&&m.orderable)
       cta.hidden=!item
@@ -213,7 +230,7 @@ export function buildTablet(config,close,owner){
     for(const tab of tabs.querySelectorAll('button'))tab.setAttribute('aria-pressed',String(view===tab.textContent))
     if(view==='账单'){
       const b=bill(),sheet=el('div',null,'pad-account')
-      const paid=receipt&&!b.lines.length
+      const paid=receipt&&!b.total&&!b.lines.length
       if(paid){
         const confirmed=el('div',null,'pad-paid')
         confirmed.append(el('span','✓','pad-check'),el('h3','已用手机钱包结账'),
@@ -250,9 +267,8 @@ export function buildTablet(config,close,owner){
       content.append(panel)
     }else{
       const list=el('div',null,view==='饮品'?'pad-list pad-beverages':'pad-list')
-      for(const [group,items] of groups){
-        const choices=items.filter(m=>m.variant)
-        if((view==='热菜')!==!!choices.length)continue
+      for(const [group,items] of groups[view]){
+        const choices=view==='热菜'?items:[]
         for(const first of choices.length?[choices[0]]:items){
           const row=el('article',null,'pad-row')
           const shot=action('',()=>{
@@ -304,6 +320,7 @@ export function buildTablet(config,close,owner){
   async function primary(){
     if(busy||submitted||!screen.isConnected||owner?.aborted||screen.closest('[data-motion="closing"]'))return
     if(view!=='账单'){
+      if(config.cleanupPending?.()){refreshFooter();return}
       const beverage=view==='饮品'
       const id=beverage?drink:selected
       if(beverage&&(!config.items.some(item=>item.id===id&&item.orderable)||drinkSeats()<1))return
@@ -314,23 +331,24 @@ export function buildTablet(config,close,owner){
       return
     }
     if(view!=='账单'||busy||!bill().canPay||!config.onPay)return
-    const snapshot=bill()
+    const snapshot=bill(),retry=config.cleanupPending?.()
     busy=true;notice='';balanceRead++;refreshFooter()
     try{
       const result=await config.onPay()
       if(Number.isSafeInteger(result?.total)){
         receipt={...result,lines:snapshot.lines};balance=result.balance
-        notice=`已扣款 ${amount(result.total)}元`
+        if(!config.cleanupPending?.())notice=retry?'清账完成，未重复扣款。':`已扣款 ${amount(result.total)}元`
       }else notice=result?.message??'付款没有完成，请重试。'
     }catch(error){notice=error.message||'付款没有完成，请重试。';readBalance()}
     finally{busy=false;if(screen.isConnected)render()}
   }
   render()
-  let previous
+  let previous,previousPending
   const timer=setInterval(()=>{
     if(!screen.isConnected||owner?.aborted){clearInterval(timer);return}
     const next=view==='账单'?bill().canPay:view==='饮品'?drinkSeats():config.capacity?.()
-    if(previous!==next){previous=next;refreshFooter()}
+    const pending=config.cleanupPending?.()
+    if(previous!==next||previousPending!==pending){previous=next;previousPending=pending;refreshFooter()}
   },280)
   return screen
 }

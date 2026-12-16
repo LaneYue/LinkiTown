@@ -164,15 +164,18 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     },signal)
   })
   // Wallet opt-in. No payment capability is handed to the shop when a menu opens.
+  const pendingCleanup=new Set() // UI hint only; the ledger owns deduplication.
   function bindPayment(config){
     if(config?.layout!=='tablet' || config.billJPY===undefined || typeof config.onPay!=='function')return config
-    const {billJPY,onPay,bill}=config
+    const {billId,billJPY,onPay,bill}=config
     let payment
     async function pay(){
       if(!live || !checkout?.buy)throw Error('手机钱包暂不可用')
       if(!Number.isSafeInteger(billJPY) || billJPY<1)throw Error('没有待结账的订单')
+      if(typeof billId!=='string' || !billId.trim())throw Error('缺少账单号，暂时不能结账')
       if(bill){
         const current=bill()
+        if(current.billId!==billId)throw Error('账单已变化，请重新打开菜单')
         if(current.total!==billJPY)throw Error('金额已变化，请重新打开菜单')
         if(!current.canPay)throw Error('暂时不能结账')
       }
@@ -182,7 +185,10 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
         const cart=lines.map(({sku,quantity,quotedPrice})=>({sku,quantity,quotedPrice}))
         const total=cart.reduce((sum,line)=>sum+line.quantity*line.quotedPrice,0)
         if(total!==billJPY)throw Error('金额已变化，请重新打开菜单')
-        return submitted=checkout.buy(meta.id,cart)
+        // Reopening the tablet (even after remount) must replay the ledger's
+        // receipt for this bill, while letting the shop retry its cleanup.
+        const requestId=JSON.stringify(['dining',meta.id,billId])
+        return submitted=checkout.buy(meta.id,cart,requestId)
       }
       try{feedback=onPay(charge)}catch(error){feedback=Promise.reject(error)}
       finally{active=false}
@@ -193,10 +199,22 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
       // The ledger, not a failed post-sale animation, decides whether a retry is safe.
       const [sale,after]=await Promise.allSettled([submitted,feedback])
       if(sale.status==='rejected')throw sale.reason
+      let pending=after.status==='rejected' || after.value===false
       if(after.status==='rejected')console.error(meta.id,'结账反馈失败',after.reason)
+      if(live && bill){
+        try{
+          const current=bill()
+          pending=current.billId===billId && current.total>0
+        }catch(error){console.error(meta.id,'结账后读取账单失败',error)}
+      }
+      if(pending){
+        pendingCleanup.add(billId)
+        payment=null // allow another cleanup attempt under the same ledger key
+      }else pendingCleanup.delete(billId)
       return sale.value
     }
     return {...config,
+      cleanupPending:()=>pendingCleanup.has(billId),
       readBalance:async()=>live && checkout?.read ? (await checkout.read()).balance : null,
       onPay:()=>payment??=pay().catch(error=>{payment=null;throw error})
     }
