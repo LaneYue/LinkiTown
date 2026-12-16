@@ -1,4 +1,5 @@
 import {counts, removeOne} from './items.js'
+import {pay} from './property.js'
 import {initialMinute} from './time.js'
 
 const validId = id => typeof id === 'string' && /^[a-z][a-z0-9-]*$/.test(id)
@@ -129,7 +130,23 @@ export function createResidents({read, order, players, items, shops, emit, isNea
         return {...result, itemId: slot.itemId, gain: addAffinity(state, favorite ? 8 : 2),
           message: favorite && resident.dialogue.gift ? resident.dialogue.gift : '谢谢你，我会好好享用的。'}
       }
-      throw Error('未知居民操作')
+      const quest = resident.quests.find(q => q.id === questId)
+      if (!quest) throw Error('找不到这份委托')
+      if (action === 'accept') {
+        if (Object.hasOwn(state.quests, questId)) throw Error('这份委托已接取')
+        state.quests[questId] = {status: 'active'}
+        return {...result, questId}
+      }
+      if (action !== 'deliver' || state.quests[questId]?.status !== 'active') throw Error('当前没有这份待交付的委托')
+      const slot = slots.find(item => item.itemId === quest.itemId)
+      if (!slot || !items.has(quest.itemId)) throw Error('请先把委托物品放进背包')
+      removeOne(slots, slot)
+      const gain = addAffinity(state, quest.affinity)
+      // Archive the actual payout, including any clipping at the affinity cap.
+      state.quests[questId] = {status: 'done', reward: quest.reward, affinity: gain}
+      return {...result, questId, itemId: slot.itemId, gain,
+        message: quest.thanks ?? '谢谢你帮我跑这一趟。',
+        ...pay(data, actor, quest.reward, '委托 · ' + quest.title)}
     })
   }
 

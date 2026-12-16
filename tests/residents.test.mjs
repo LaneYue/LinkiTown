@@ -6,7 +6,8 @@ import {createLayout, toWorld} from '../src/city/layout.js'
 import {SIDEWALK} from '../src/city/shop.js'
 import {createStreetResidents} from '../src/city/residents.js'
 import {createRuntime} from '../src/core/runtime.js'
-import {tradingModule} from '../src/modules/trading.js'
+import {createStorage, createMemoryBackend} from '../src/runtime/storage/index.js'
+import {tradingModule, createCheckout} from '../src/modules/trading.js'
 import {setup as post} from '../packs/rain-post/index.js'
 import offers from '../shops/komorebi/offers.json' with {type: 'json'}
 
@@ -15,7 +16,117 @@ const shops = [
   {id: 'komorebi', name: '咖啡馆', offers},
   {id: 'amaniwa', name: '雨庭', offers: []}
 ]
-const id = 'rain-post:mio'
+const id = 'rain-post:mio', questId = 'coffee-run'
+
+function fixture(t) {
+  const db = createMemoryBackend()
+  let now = 0, seq = 0
+  function open(profile = 'a', includePost = true) {
+    const tab = {place: 'tsukimi', events: []}
+    const storage = createStorage({profile, backend: db})
+    const runtime = createRuntime([
+      tradingModule({shops, storage, now: () => now, isNearby: shop => tab.place === shop}),
+      {id: 'town:phone', requires: ['economy'], setup(ctx) {
+        tab.send = (command, data) => ctx.commands.execute('economy:' + command, data)
+        tab.act = (action, fields) => tab.send('resident', {requestId: 'action-' + ++seq, id, action, ...fields})
+        tab.account = ctx.services.get('economy:account', 1)
+        tab.bag = ctx.services.get('economy:inventory', 1)
+        tab.people = ctx.services.get('economy:residents', 1)
+        tab.mio = async () => (await tab.people.list()).find(person => person.id === id)
+        ctx.events.on('economy:residentChanged', event => tab.events.push(event))
+      }},
+      {id: 'town:street', requires: ['economy'], setup(ctx) {
+        const checkout = createCheckout(ctx)
+        tab.buy = (sku, quantity = 1) => checkout.buy('komorebi', [{sku, quantity}])
+      }},
+      ...(includePost ? [{id: 'rain-post', requires: ['economy'], setup: post}] : [])
+    ])
+    tab.close = runtime.dispose
+    t.after(runtime.dispose)
+    return tab
+  }
+  return {db, open, pass(hours) { now += hours * 60000 }}
+}
+
+test('跨店委托只取背包物品，两个标签页并发交付与重试只发一笔报酬', async t => {
+  const {open} = fixture(t)
+  const a = open(), b = open()
+  assert.equal((await a.mio()).place.id, 'tsukimi')
+  a.place = null
+  await assert.rejects(a.act('accept', {questId}), /门前/)
+  a.place = 'tsukimi'
+  await a.act('accept', {questId})
+  await assert.rejects(a.act('accept', {questId}), /已接取/)
+  await a.buy('coffee')
+  const [bag] = await a.bag.list()
+  const move = {from: 'player', to: 'home:fridge', id: bag.slots[0].id, quantity: 1}
+  await a.send('transfer', {...move, requestId: 'cool'})
+  assert.equal((await b.mio()).quests[0].count, 0)
+  await assert.rejects(b.act('deliver', {questId}), /背包/)
+  await a.send('transfer', {...move, requestId: 'take', from: move.to, to: move.from})
+  const settled = await Promise.allSettled([a.act('deliver', {questId}), b.act('deliver', {questId})])
+  assert.equal(settled.filter(result => result.status === 'fulfilled').length, 1)
+  const {value} = settled.find(result => result.status === 'fulfilled')
+  assert.equal(value.delta, 600)
+  assert.deepEqual(await a.act('deliver', {questId, requestId: value.requestId}), value)
+  assert.equal([...a.events, ...b.events].filter(e => e.action === 'deliver').length, 1)
+  const back = open()
+  assert.deepEqual(await back.account.read(), {balance: 10150, items: {}})
+  assert.equal((await back.account.statement()).transactions[0].title, '委托 · 雨夜的热咖啡')
+  assert.equal((await back.mio()).affinity, 20)
+  assert.equal((await back.mio()).quests[0].status, 'done')
+  assert.equal((await open('b').mio()).quests[0].status, 'available')
+  assert.deepEqual(await open('a', false).people.list(), [])
+  assert.equal((await open().mio()).quests[0].status, 'done')
+})
+
+test('赠礼与问候按游戏日限次，交付写入失败可携原物品重试', async t => {
+  const {db, open, pass} = fixture(t)
+  const tab = open()
+  await tab.act('accept', {questId})
+  await tab.buy('coffee')
+  await tab.buy('pudding', 2)
+  const gift = (await tab.mio()).gifts.find(g => g.favorite)
+  const before = await tab.account.read()
+  const write = db.setItem
+  db.setItem = () => { throw Error('quota') }
+  const deliver = {questId, requestId: 'deliver'}
+  await assert.rejects(tab.act('deliver', deliver), /quota/)
+  db.setItem = write
+  assert.deepEqual(await tab.account.read(), before)
+  assert.equal((await tab.mio()).quests[0].status, 'active')
+  assert.equal((await tab.act('deliver', deliver)).gain, 20)
+  assert.equal((await tab.act('greet')).gain, 2)
+  await assert.rejects(tab.act('greet'), /今天/)
+  assert.equal((await tab.act('gift', {slotId: gift.id})).gain, 8)
+  await assert.rejects(tab.act('gift', {slotId: gift.id}), /今天/)
+  assert.equal((await tab.account.read()).items['komorebi:pudding'], 1)
+  pass(3)
+  assert.equal((await tab.act('gift', {slotId: gift.id})).day, 2)
+  assert.equal((await tab.mio()).affinity, 38)
+})
+
+test('委托归档显示到达好感上限时的实际增量，扩展调价不改变历史报酬', async t => {
+  const {open} = fixture(t)
+  const register = (tab, reward) => tab.people.register('gardener', {
+    name: '阿岚', role: '园丁', dialogue: {hello: '你好。'},
+    schedule: [{hour: 8, shopId: 'tsukimi'}],
+    quests: [{id: questId, title: '下午茶', request: '一杯咖啡。', itemId: 'komorebi:coffee',
+      shopId: 'komorebi', affinity: 100, reward}]
+  })
+  const tab = open()
+  const id = register(tab, 550)
+  await tab.act('greet', {id})
+  await tab.act('accept', {id, questId})
+  await tab.buy('coffee')
+  assert.equal((await tab.act('deliver', {id, questId})).gain, 98)
+  const back = open()
+  register(back, 1000)
+  const person = (await back.people.list()).find(p => p.id === id)
+  assert.equal(person.affinity, 100)
+  assert.equal(person.quests[0].affinity, 98)
+  assert.equal(person.quests[0].reward, 550)
+})
 
 test('不同扩展可复用短名，默认错开站位，无法冒充手机或改写已有定义', async t => {
   const spec = {
