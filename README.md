@@ -1,8 +1,15 @@
-# LinkiTown · 月见坂雨夜商店街
+<h1 align="center">LinkiTown · 月见坂</h1>
+<p align="center">一座由朋友共同搭建、可以自由飞行和步行探索的 3D 雨夜小镇。</p>
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#实机预览">实机预览</a> ·
+  <a href="CONTRIBUTING.md">贡献指南</a> ·
+  <a href="docs/ARCHITECTURE.md">项目架构</a>
+</p>
 
-LinkiTown 是一个由朋友共同搭建的 3D 浏览器小镇。你可以从空中俯瞰雨夜街区，落地逛便利店、咖啡馆和居酒屋，也可以在自己的铺位开一家店。所有店铺都在同一个可连续漫游的街区里。
+![月见坂雨夜商店街：从空中俯瞰便利店、咖啡馆、居酒屋和住宅](docs/screenshots/town-overview.jpg)
 
-![从空中俯瞰月见坂的雨夜街区](docs/overview.jpg)
+LinkiTown 以 **Three.js** 渲染街区，用 **Rapier** 处理角色移动和碰撞。你可以从空中落到店门前，沿街走进不同的店，购物、使用背包和经营咖啡馆。每家店都有自己的铺位，贡献者可以独立装修和提交。
 
 ## 快速开始
 
@@ -17,13 +24,21 @@ npm run dev
 
 第一次来，可以从全镇总览点「木漏れ日喫茶」，按 **V** 到店门前，按 **W** 走进店，点吧台的咖啡价牌。按 **P** 查看背包和钱包，按 **Esc** 关闭面板，再按一次回到空中。也可以[从本机直达咖啡馆](http://127.0.0.1:4173/?shop=komorebi)。
 
-## 游玩指南
+## 实机预览
+
+| 从空中落地，走进街区 | 在游戏内手机查看角色、背包、钱包与资产 |
+| --- | --- |
+| ![在木漏れ日喫茶门前的第一人称视角](docs/screenshots/street-walk.jpg) | ![LinkiTown 游戏内手机主页](docs/screenshots/town-phone.jpg) |
+
+截图来自当前版本的共享构建；未使用私有角色模型。
+
+## 操作速查
 
 | 场景 | 操作 |
 | --- | --- |
 | 空中漫游 | WASD 或方向键移动，空格上升，Shift 下降，Ctrl 加速；鼠标左拖转向、右拖平移，滚轮缩放。触屏单指转向、双指平移或捏合 |
 | 找店与落地 | 点店名或按 `[` / `]` 定位；按 V 或点「开始步行」落地，Esc 返回原机位 |
-| [步行与互动](docs/street.png) | WASD 行走，鼠标环顾，点击描边物件或按 E 互动；Alt 切换光标。触屏左侧滑动行走、右侧滑动转头 |
+| 步行与互动 | WASD 行走，鼠标环顾，点击描边物件或按 E 互动；Alt 切换光标。触屏左侧滑动行走、右侧滑动转头 |
 | 便利店购物 | 单击拿取，再点一次装篮；Q 放回，B 查看购物篮，在收银台前按 E 结账。C 切换字幕，M 静音 |
 | 手机与经营 | P 打开手机，查看角色、背包、钱包和资产。在「资产」买入木漏日咖啡馆后，可以调价、补货和领取分成；点「休息 1 小时」推进游戏时间 |
 
@@ -44,7 +59,7 @@ npm run dev:shop -- my-shop
 - [店铺接口](docs/SHOP_API.md) · [花店模板](templates/shop/index.js) · [咖啡馆示例](shops/komorebi/index.js)：了解建模、碰撞和交互。
 - [扩展开发指南](docs/PACK_API.md)：加入跨店功能；用 `npm run new:pack -- my-points` 创建扩展模板。
 
-## 开发与构建
+## 仓库导航与开发
 
 | 路径 | 用途 |
 | --- | --- |
@@ -62,7 +77,7 @@ npm run build:town
 
 共享构建生成可独立打开的 `dist/index.html`，使用原创店员あかり。GitHub 检查工作流只测试和构建，不会部署。更多信息见[项目架构](docs/ARCHITECTURE.md)、[基础框架](docs/FOUNDATION.md)、[第二轮功能与验收](docs/ROUND_2.md)和[发布设计](docs/DEPLOYMENT.md)。
 
-## 素材与本机预览
+## 许可、素材与本机预览
 
 提交新素材时请注明来源、署名和分发授权。依赖版本见 [package.json](package.json) 和[锁文件](package-lock.json)；共享页面保留 Three.js 和 Rapier 的许可说明。原有合成日语台词使用 Kokoro-82M 生成。不要提交私有模型、预览网页、站点配置或凭证。
 
