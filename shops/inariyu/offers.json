@@ -1,0 +1,18 @@
+[
+  {
+    "id": "coffee",
+    "name": "瓶装咖啡牛奶",
+    "price": 160,
+    "category": "drink",
+    "stackSize": 20,
+    "effects": {"stamina": 10, "satiety": 5}
+  },
+  {
+    "id": "soda",
+    "name": "弹珠汽水",
+    "price": 140,
+    "category": "drink",
+    "stackSize": 20,
+    "effects": {"stamina": 6, "energy": 8}
+  }
+]
