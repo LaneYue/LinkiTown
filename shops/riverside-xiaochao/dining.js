@@ -34,24 +34,30 @@ export function createService(size,tables=[]){
     if(!group.length||new Set(group).size!==group.length||group.some(i=>!Number.isInteger(i)||!places[i]||assigned.has(i)))throw new RangeError('无效的桌位分组')
     for(const i of group){tableOf[i]=[...group];assigned.add(i)}
   }
-  const queue=[]
+  const queue=[],billIds=new Map(),settling=new Set()
   let active=null
-  function add(place,id,yen){
+  function add(seat,id,yen){
+    const place=places[seat],table=tableSeats(seat)[0]
+    // A ticket belongs to the whole table, not to a particular screen or seat.
+    // An unsuccessful settlement retains the identity for receipt recovery.
+    if(!billIds.has(table))billIds.set(table,crypto.getRandomValues(new Uint32Array(4)).join('-'))
     place.lines.set(id,(place.lines.get(id)??0)+1)
     place.bill+=yen
   }
   function order(seat,id){
+    if(settling.has(tableSeats(seat)[0]))return false
     const item=options.find(item=>item.id===id)||options.find(item=>item.dish.id===id)
     const place=places[seat]
     if(!item||!place||place.checkout||!['empty','finished'].includes(place.phase))return false
     Object.assign(place,{phase:'queued',dish:item.dish,meal:item,bites:0})
-    add(place,item.id,item.yen)
+    add(seat,item.id,item.yen)
     queue.push(seat)
     return true
   }
   function tableSeats(seat){return tableOf[seat]??[]}
   function available(seat){
     const list=tableSeats(seat)
+    if(settling.has(list[0]))return []
     return [seat,...list.filter(other=>other!==seat)].filter(i=>{
       const place=places[i]
       return place&&!place.checkout&&['empty','finished'].includes(place.phase)
@@ -77,11 +83,11 @@ export function createService(size,tables=[]){
       if(place.checkout||['queued','cooking'].includes(place.phase))canPay=false
       for(const [id,n] of place.lines)lines.set(id,(lines.get(id)??0)+n)
     }
-    return {total,canPay:!!total&&canPay,lines:[...lines].map(([id,quantity])=>({id,quantity}))}
+    return {billId:billIds.get(tableSeats(seat)[0]),total,canPay:!!total&&canPay,lines:[...lines].map(([id,quantity])=>({id,quantity}))}
   }
   function drinkSpace(seat){
     const place=places[seat]
-    return !place||place.checkout?0:trayLimit-place.drinks.length+place.sips.filter(n=>n===drinkSips).length
+    return !place||place.checkout||settling.has(tableSeats(seat)[0])?0:trayLimit-place.drinks.length+place.sips.filter(n=>n===drinkSips).length
   }
   function addDrinks(seat,ids){
     const place=places[seat]
@@ -91,7 +97,7 @@ export function createService(size,tables=[]){
       const slot=empty<0?place.drinks.length:empty
       place.drinks[slot]=id
       place.sips[slot]=0
-      add(place,id,stock.get(id).yen)
+      add(seat,id,stock.get(id).yen)
     }
     return true
   }
@@ -122,15 +128,22 @@ export function createService(size,tables=[]){
     return count
   }
   function beginCheckout(seat){
-    const {total,canPay,lines}=tab(seat)
+    const {billId,total,canPay,lines}=tab(seat)
     if(!canPay)return null
-    const ticket=Object.freeze({total,lines:Object.freeze(lines.map(Object.freeze))})
+    const ticket=Object.freeze({billId,total,lines:Object.freeze(lines.map(Object.freeze))})
     for(const i of tableSeats(seat))places[i].checkout=ticket
     return ticket
+  }
+  function markCharged(seat,ticket){
+    const group=tableSeats(seat)
+    if(!ticket||!group.length||group.some(i=>places[i].checkout!==ticket))return false
+    settling.add(group[0])
+    return true
   }
   function finishCheckout(seat,ticket,paid){
     const group=tableSeats(seat)
     if(!ticket||!group.length||group.some(i=>places[i].checkout!==ticket))return false
+    if(paid){billIds.delete(group[0]);settling.delete(group[0])}
     for(const i of group){
       const place=places[i]
       if(paid){place.bill=0;place.lines.clear()}
@@ -144,5 +157,5 @@ export function createService(size,tables=[]){
     Object.assign(place,fresh())
     return true
   }
-  return {places,order,orderParty,tableSeats,capacity:seat=>available(seat).length,tab,addDrinks,drinkSpace,sip,tick,bite,beginCheckout,finishCheckout,clearPaid,get cooking(){return !!active}}
+  return {places,order,orderParty,tableSeats,capacity:seat=>available(seat).length,tab,addDrinks,drinkSpace,sip,tick,bite,beginCheckout,markCharged,finishCheckout,clearPaid,get cooking(){return !!active}}
 }

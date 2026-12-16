@@ -125,8 +125,9 @@ export function createShop(ctx){
   function tablet(i,tabletDisplay){
     if(!atSeat(i)||hand.busy)return
     if(!ctx.openMenu)return say('当前版本的街区不支持桌上点单。')
+    const {billId,total}=service.tab(i)
     ctx.openMenu({
-      layout:'tablet',tabletDisplay,title:'河边小炒',seat:i+1,billJPY:service.tab(i).total,
+      layout:'tablet',tabletDisplay,title:'河边小炒',seat:i+1,billId,billJPY:total,
       note:'精品黑猪肉专业大厨炒',
       maxPlaces:i<boothCount?4:1,
       items:[
@@ -153,6 +154,7 @@ export function createShop(ctx){
     try{
       const result=await payments.pay(token,ticket.lines,ticket.total)
       if(result?.total!==ticket.total)throw new Error('账单金额有误。')
+      service.markCharged(i,ticket)
       service.finishCheckout(i,ticket,true)
       for(const seat of service.tableSeats(i)){
         if(!inside||seat>=boothCount&&!atSeat(seat))service.clearPaid(seat)
