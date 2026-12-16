@@ -1,0 +1,22 @@
+[
+  {"id": "pepper-noodles", "name": "辣椒炒肉拌面", "price": 1080, "category": "food", "delivery": "on-site"},
+  {"id": "pepper-rice", "name": "辣椒炒肉饭", "price": 1080, "category": "food", "delivery": "on-site"},
+  {"id": "noodles-noodles", "name": "肉末茄子拌面", "price": 900, "category": "food", "delivery": "on-site"},
+  {"id": "noodles-rice", "name": "肉末茄子饭", "price": 900, "category": "food", "delivery": "on-site"},
+  {"id": "yuxiang-noodles", "name": "鱼香肉丝拌面", "price": 980, "category": "food", "delivery": "on-site"},
+  {"id": "yuxiang-rice", "name": "鱼香肉丝饭", "price": 980, "category": "food", "delivery": "on-site"},
+  {"id": "pork-noodles", "name": "把子肉拌面", "price": 1180, "category": "food", "delivery": "on-site"},
+  {"id": "pork-rice", "name": "把子肉饭", "price": 1180, "category": "food", "delivery": "on-site"},
+  {"id": "nongjia-noodles", "name": "农家一碗香拌面", "price": 1080, "category": "food", "delivery": "on-site"},
+  {"id": "nongjia-rice", "name": "农家一碗香饭", "price": 1080, "category": "food", "delivery": "on-site"},
+  {"id": "mapo-noodles", "name": "麻婆豆腐拌面", "price": 950, "category": "food", "delivery": "on-site"},
+  {"id": "mapo-rice", "name": "麻婆豆腐饭", "price": 950, "category": "food", "delivery": "on-site"},
+  {"id": "huangmen-noodles", "name": "黄焖鸡拌面", "price": 1180, "category": "food", "delivery": "on-site"},
+  {"id": "huangmen-rice", "name": "黄焖鸡饭", "price": 1180, "category": "food", "delivery": "on-site"},
+  {"id": "mala-noodles", "name": "麻辣香锅拌面", "price": 1280, "category": "food", "delivery": "on-site"},
+  {"id": "mala-rice", "name": "麻辣香锅饭", "price": 1280, "category": "food", "delivery": "on-site"},
+  {"id": "cola", "name": "可乐", "price": 250, "category": "drink", "delivery": "on-site"},
+  {"id": "sprite", "name": "雪碧", "price": 250, "category": "drink", "delivery": "on-site"},
+  {"id": "mung-bean", "name": "绿豆汤", "price": 320, "category": "drink", "delivery": "on-site"},
+  {"id": "shochu", "name": "日式烧酒", "price": 650, "category": "drink", "delivery": "on-site"}
+]
