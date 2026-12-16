@@ -2,7 +2,8 @@ import {badges} from '../modules/player.js'
 import {newRequestId} from '../modules/trading.js'
 import {el, button, line, yen} from './panels.js'
 import {assets} from './property.js'
-import {nightStreet, symbol} from './art.js'
+import {neighbors, quests} from './residents.js'
+import {rings, symbol} from './art.js'
 
 const categories = {drink: '饮品', food: '食品', goods: '用品', furniture: '家具', unknown: '暂缺定义'}
 const seals = {moon: '☾', star: '✦', leaf: '❧', rain: '☂'}
@@ -19,23 +20,41 @@ function quantityInput(max) {
 
 async function home(view, services) {
   const [player, wallet] = await Promise.all([services.player.getProfile(), services.account.read()])
-  const cover = el('div', 'skyline', nightStreet(), services.clock)
-  const identity = el('div', 'identity',
-    el('span', 'seal', seals[player.badge]),
-    el('div', 'resident', el('strong', '', player.nickname), el('small', '', '月见坂居民')),
-    el('strong', 'balance', yen(wallet.balance)))
+  const balance = button(el('span', 'account-name', el('span', 'seal', seals[player.badge]), player.nickname),
+    () => view.open('wallet'), 'widget funds')
+  balance.append(el('small', '', '可用余额'), el('strong', '', yen(wallet.balance)))
+  const stats = player.attributes.slice(0, 3)
+  const activity = button(rings(stats), () => view.open('profile'), 'widget activity')
+  const values = el('div', 'vitals')
+  for (const {label, value} of stats) {
+    values.append(el('span', '', label, el('strong', '', value)))
+  }
+  activity.append(values)
   const grid = el('div', 'apps')
-  for (const [id, app] of view.apps) {
-    if (!id) continue
-    const link = button(app.name, () => view.open(id), 'app-link')
+  const dock = el('div', 'dock')
+  const pinned = ['bag', 'places', 'wallet']
+  function linkTo(id) {
+    const link = button(view.apps.get(id).name, () => view.open(id), 'app-link')
     link.prepend(symbol(id))
-    grid.append(link)
+    return link
   }
-  const stats = el('div', 'vitals')
-  for (const {label, value, max} of player.attributes.slice(0, 3)) {
-    stats.append(el('div', '', el('small', '', label), el('strong', '', value + ' / ' + max)))
+  for (const id of view.apps.keys()) {
+    if (id && !pinned.includes(id)) grid.append(linkTo(id))
   }
-  return el('div', 'phone-home', cover, identity, grid, stats)
+  for (const id of pinned) dock.append(linkTo(id))
+  return el('div', 'phone-home', el('div', 'widgets', balance, activity), grid, dock)
+}
+
+function places(view, {navigation}) {
+  const flying = navigation.flying()
+  const body = el('div', 'sheet', el('small', '', flying ? '选择店铺定位，按 V 或点「开始步行」落地。'
+    : '退出步行后可从空中定位到店门前。'))
+  for (const shop of navigation.shops) {
+    const link = button(line(shop.name, '定位'), () => navigation.locate(shop.id))
+    link.disabled = !flying
+    body.append(link)
+  }
+  return body
 }
 
 async function profile(view, {player, send}) {
@@ -149,27 +168,39 @@ async function wallet(view, {account}) {
     el('h3', '', '最近交易'))
   if (!data.transactions.length) sheet.append(el('p', 'empty', '完成第一笔交易后，这里会显示收支明细。'))
   for (const {title, delta, balance} of data.transactions) {
-    const amount = (delta > 0 ? '+' : '−') + yen(Math.abs(delta))
-    sheet.append(el('div', 'transaction', line(title, amount), el('small', '', '余额 ' + yen(balance))))
+    const amount = (delta > 0 ? '+' : delta < 0 ? '−' : '') + yen(Math.abs(delta))
+    sheet.append(el('div', delta > 0 ? 'transaction income' : 'transaction',
+      line(title, amount), el('small', '', '余额 ' + yen(balance))))
   }
   return sheet
 }
 
-export function setupPhone(ctx, panels) {
+export function setupPhone(ctx, panels, navigation) {
   const time = ctx.services.get('economy:time', 1)
-  const display = el('strong', ''), day = el('span', '')
+  const refreshResidents = () => panels.refresh('neighbors', 'quests')
+  let hour
   function show(instant) {
-    display.textContent = instant.text
-    day.textContent = instant.date + ' · 第 ' + instant.day + ' 天'
+    panels.clock.textContent = instant.text
+    const [, month, day] = instant.date.split('-')
+    panels.date.textContent = Number(month) + '月' + Number(day) + '日 · 第 ' + instant.day + ' 天'
+    const next = (instant.day - 1) * 24 + instant.hour
+    if (hour !== undefined && hour !== next) refreshResidents()
+    hour = next
   }
   show(time.now())
   ctx.events.on('economy:minute', show)
   ctx.events.on('economy:businessChanged', change => {
     if (change.action === 'hour') panels.refreshShop(change.shopId)
   })
-  ctx.events.on('economy:ledgerChanged', () => panels.refreshShop())
+  ctx.events.on('economy:ledgerChanged', () => {
+    panels.refreshShop()
+    panels.refresh('', 'wallet', 'quests', 'neighbors')
+  })
+  for (const name of ['residentsChanged', 'residentChanged']) {
+    ctx.events.on('economy:' + name, refreshResidents)
+  }
   const services = {
-    clock: el('time', 'world-time', display, day),
+    time, navigation, residents: ctx.services.get('economy:residents', 1),
     player: ctx.services.get('economy:player', 1),
     account: ctx.services.get('economy:account', 1),
     inventory: ctx.services.get('economy:inventory', 1),
@@ -179,7 +210,8 @@ export function setupPhone(ctx, panels) {
   }
   const pages = [
     ['', '月见坂', home], ['bag', '背包', bag], ['profile', '角色', profile],
-    ['wallet', '钱包', wallet], ['assets', '资产', assets]
+    ['wallet', '钱包', wallet], ['assets', '资产', assets],
+    ['neighbors', '街坊', neighbors], ['quests', '委托', quests], ['places', '地点', places]
   ]
   for (const [id, name, render] of pages) {
     panels.register(ctx, id, {name, render: view => render(view, services)})

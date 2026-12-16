@@ -1,3 +1,6 @@
+import {indicators} from './art.js'
+import {wallpaper} from './wallpaper.js'
+
 export const yen = value => '¥' + value.toLocaleString('en-US')
 
 export function el(tag, className, ...children) {
@@ -39,19 +42,37 @@ export function createPanels(ctx, input) {
   trigger.hidden = true
   trigger.title = '打开手机 (P)'
   trigger.append(el('kbd', '', 'P'))
-  const back = button('‹', () => open(), 'nav-icon')
+  const clock = el('time', '')
+  const date = el('span', 'today')
+  const statusBar = el('div', 'status-bar', clock, el('span', 'island'), indicators())
+  const back = button('主屏', () => open(), 'nav-icon back')
   back.setAttribute('aria-label', '回到手机主页')
-  const close = button('×', dismiss, 'nav-icon')
+  const close = button('×', dismiss, 'nav-icon close')
   close.setAttribute('aria-label', '关闭手机')
   const title = el('h2', '')
   title.id = 'phone-title'
-  const header = el('header', '', back, title, close)
+  const header = el('header', '', back, title, date, close)
   const screen = el('section', 'screen')
   const status = el('p', 'notice')
   status.setAttribute('role', 'status')
-  const dialog = el('dialog', 'handset', header, screen, status)
+  const goHome = () => current ? open() : dismiss()
+  const homeBar = button('', event => {
+    if (!event.detail) goHome()
+  }, 'home-bar')
+  homeBar.title = '轻点或上滑'
+  const dialog = el('dialog', 'handset', wallpaper(), statusBar, header, screen, status, homeBar)
   dialog.setAttribute('aria-labelledby', title.id)
   document.body.append(dialog)
+
+  let swipeStart
+  homeBar.addEventListener('pointerdown', event => {
+    swipeStart = event.clientY
+    homeBar.setPointerCapture(event.pointerId)
+  })
+  homeBar.addEventListener('pointerup', event => {
+    if (event.button === 0 && event.clientY - swipeStart < 12) goHome()
+    swipeStart = undefined
+  })
 
   function dismiss() {
     generation++
@@ -100,10 +121,12 @@ export function createPanels(ctx, input) {
     const scroll = keepScroll ? screen.scrollTop : 0
     status.textContent = message
     title.textContent = app.name
-    back.style.visibility = id ? 'visible' : 'hidden'
+    dialog.classList.toggle('launcher', !id)
+    homeBar.setAttribute('aria-label', id ? '返回主屏' : '收起手机')
     if (!dialog.open) {
       resume = input.pauseForDialog()
       dialog.showModal()
+      dialog.focus({preventScroll: true})
     }
     const active = () => dialog.open && generation === version
     async function run(task, success = '', next = params) {
@@ -171,5 +194,8 @@ export function createPanels(ctx, input) {
       if (previous === focused) input.focus({preventScroll: true})
     }
   }
-  return {trigger, open, register, bind, refreshShop}
+  function refresh(...ids) {
+    if (ids.includes(current)) return open(current, paramsShown, '', true)
+  }
+  return {trigger, clock, date, open, dismiss, register, bind, refresh, refreshShop}
 }

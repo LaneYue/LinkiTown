@@ -1,109 +1,77 @@
-// The little shopfronts are drawn at half resolution, like a handheld display.
-export function nightStreet() {
-  const canvas = document.createElement('canvas')
-  canvas.width = 180
-  canvas.height = 94
-  canvas.className = 'night-street'
-  canvas.setAttribute('aria-hidden', 'true')
-  const g = canvas.getContext('2d')
-  function rect(x, y, w, h, color) {
-    g.fillStyle = color
-    g.fillRect(x, y, w, h)
-  }
-  const sky = g.createLinearGradient(0, 0, 0, 94)
-  sky.addColorStop(0, '#202f59')
-  sky.addColorStop(.6, '#735c89')
-  sky.addColorStop(1, '#203356')
-  rect(0, 0, 180, 94, sky)
-  for (let i = 1; i < 85; i++) rect((i * 71) % 180, i * i % 65, 1, 1, '#c8d9fc77')
-  const glow = g.createRadialGradient(136, 22, 6, 136, 22, 31)
-  glow.addColorStop(0, '#ffcf876b')
-  glow.addColorStop(1, '#f6bea500')
-  rect(100, 0, 80, 56, glow)
-  for (let y = -10; y <= 10; y++) {
-    const x = Math.round(Math.sqrt(108 - y * y))
-    rect(136 - x, 22 + y, x * 2, 1, '#fff3bc')
-  }
-  for (let i = 0; i < 17; i++) {
-    const x = i * 11, y = 24 + (i * 29) % 19
-    rect(x, y, 10, 40, '#38456b')
-    rect(x + 2, y - 3, 5, 3, '#38456b')
-    for (let n = 0; n < 6; n++) {
-      rect(x + 1 + n % 3 * 3, y + 2 + Math.floor(n / 3) * 4, 1, 2, n === i % 6 ? '#ffc587' : '#546491')
-    }
-  }
-  rect(0, 69, 180, 25, '#25395b')
-  for (const [x, y, width, color] of [[-2, 38, 64, '#57b5ac'], [67, 45, 55, '#e99572'], [128, 41, 54, '#7f98bd']]) {
-    rect(x, y, width, 70 - y, '#101d39')
-    rect(x + 2, y + 2, width - 4, 4, color)
-    rect(x - 1, y + 7, width + 2, 2, '#ffd399')
-    for (let j = 4; j < width - 7; j += 9) {
-      const light = j % 2 ? '#ffcb89' : '#f9a269'
-      rect(x + j, y + 11, 7, 54 - y, light)
-      rect(x + j, y + 14, 7, 1, '#855961')
-      rect(x + j + 2, 67, 4, 1, color)
-      for (let n = 0; n < 5; n++) {
-        rect(x + j + (n * j % 4), 73 + n * 4, 4 + n, 1, light + (n < 2 ? '80' : '39'))
-      }
-    }
-  }
-  for (const x of [14, 64, 125, 167]) {
-    rect(x, 30, 2, 43, '#101932')
-    rect(x - 1, 33, 7, 2, '#131c3a')
-    rect(x + 3, 35, 4, 2, '#fff1b0')
-    rect(x - 3, 69, 8, 4, '#0d1930')
-  }
-  for (let x = 0; x < 180; x++) {
-    const offset = ((x - 14 + 50) % 50) - 25
-    rect(x, 33 - Math.round(offset * offset / 110), 1, 1, '#1d2441')
-    if (x % 28 < 14) rect(x, 82, 1, 1, '#8295b3')
-  }
-  return canvas
+// These paths are bundled artwork. Extension-provided names remain plain text.
+function drawing(viewBox, paths) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', viewBox)
+  svg.setAttribute('aria-hidden', 'true')
+  svg.innerHTML = paths
+  return svg
 }
 
-// Small, original two-tone symbols share the street's outline and window light.
-const sprites = {
-  bag: [
-    '    ####    ', '   ##  ##   ', '  ##++++##  ', ' #++++++++# ',
-    ' #+######+# ', ' #++*++*++# ', '##++++++++##', '#+########+#',
-    '#+#**++**#+#', '#+#++**++#+#', ' #++++++++# ', '  ########  '
-  ],
-  wallet: [
-    '       ##   ', '     ##*#   ', '   ##***#   ', ' ##*****### ',
-    '#++++++++++#', '#+##########', '#+++++######', '#+++++#***+#',
-    '#+++++#*#+*#', '#+++++######', '#++++++++++#', ' ########## '
-  ],
-  profile: [
-    '  ##    ##  ', ' #++#  #++# ', ' #+*####*+# ', ' #++++++++# ',
-    '#++++++++++#', '#++#++++#++#', '#++#++++#++#', '#++++**++++#',
-    '#++**##**++#', ' #++****++# ', '  ##++++##  ', '    ####    '
-  ],
-  assets: [
-    '     ##     ', '    #++# ## ', '   #++++### ', '  #++++++## ',
-    ' #++++++*+# ', '#++++++***+#', '############', ' #**#++#**# ',
-    ' #**#++#**# ', ' #++#+*#++# ', ' #++#++#++# ', ' ########## '
-  ],
-  extra: [
-    '     ##     ', '    #++#    ', '    #++#    ', '   #++++#   ',
-    ' ##++++++## ', '#++++**++++#', '#++++**++++#', ' ##++++++## ',
-    '   #++++#   ', '    #++#    ', '    #++#    ', '     ##     '
-  ]
+export function indicators() {
+  return drawing('0 0 65 14', `
+    <g fill="currentColor">
+      <rect x="0" y="8" width="3" height="5" rx="1"/><rect x="4.5" y="6" width="3" height="7" rx="1"/>
+      <rect x="9" y="3" width="3" height="10" rx="1"/><rect x="13.5" y="1" width="3" height="12" rx="1"/>
+      <path d="M21 4 Q29 -3 37 4 L35.3 6 Q29 .6 22.7 6 Z M24 7 Q29 2.5 34 7 L32.2 9 Q29 6.2 25.8 9 Z M27 10 Q29 8 31 10 L29 13 Z"/>
+      <rect x="41" y="1.6" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".65"/>
+      <rect x="42.5" y="3" width="18" height="8" rx="1.8"/><path d="M63 5 Q66 7 63 9Z" opacity=".65"/>
+    </g>`)
 }
 
-export function symbol(key) {
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 12
-  canvas.className = 'symbol'
-  canvas.setAttribute('aria-hidden', 'true')
-  const g = canvas.getContext('2d')
-  const colors = {bag:'#82d6c2', wallet:'#ffbf70', profile:'#f39579', assets:'#a8baff'}
-  const palette = {'#': '#0d1930', '*': '#fff2c1', '+': colors[key] ?? '#93cdee'}
-  const rows = sprites[key] ?? sprites.extra
-  rows.forEach((row, y) => [...row].forEach((cell, x) => {
-    if (cell !== ' ') {
-      g.fillStyle = palette[cell]
-      g.fillRect(x, y, 1, 1)
+const icons = {
+  bag: `<path d="M25 17V12Q25 8 29 8H35Q39 8 39 12V17" fill="none" stroke="white" stroke-width="3.5"/>
+    <rect x="14" y="14" width="36" height="40" rx="11" fill="white"/>
+    <path d="M18 35H46V44Q46 50 40 50H24Q18 50 18 44Z" fill="#10bba1"/>
+    <path d="M23 35V40M28 24H36" stroke="#0e8d82" stroke-width="3" stroke-linecap="round"/> `,
+  wallet: `<rect x="8" y="12" width="48" height="42" rx="8" fill="#0c0e12"/>
+    <rect x="11" y="16" width="42" height="28" rx="4" fill="#ffab40"/>
+    <rect x="11" y="22" width="42" height="26" rx="4" fill="#fa5872"/>
+    <rect x="11" y="28" width="42" height="22" rx="4" fill="#53d7b4"/>
+    <rect x="11" y="34" width="42" height="17" rx="4" fill="#51afff"/>
+    <path d="M8 39H24 Q32 49 40 39H56V47Q56 55 48 55H16Q8 55 8 47Z" fill="#24242b"/>`,
+  profile: `<circle cx="32" cy="22" r="11"/><path d="M11 50C11 31 53 31 53 50Q32 62 11 50Z"/>`,
+  assets: `<path d="M6 31L29 10Q32 7 35 10L58 31Q60 34 56 34H51V51Q51 55 47 55H17Q13 55 13 51V34H8Q4 34 6 31Z"/>
+    <path fill="#ff8a10" d="M21 48V32L32 22L43 32V48H36V38H28V48Z"/>`,
+  neighbors: `<path d="M52 29C61 34 60 47 53 50L55 56L46 53C38 55 30 53 27 48C40 48 51 40 52 29Z" opacity=".85"/>
+    <path d="M6 27a21 17 0 1 1 42 0C48 38 36 46 22 43L11 48L14 40Q6 35 6 27Z"/>
+    <g fill="#19bc58"><circle cx="18" cy="27" r="2.4"/><circle cx="27" cy="27" r="2.4"/><circle cx="36" cy="27" r="2.4"/></g>`,
+  quests: `<path d="M26 16H53M26 32H53M26 48H53" fill="none" stroke="#bdc3cb" stroke-width="2.5" stroke-linecap="round"/>
+    <circle cx="15" cy="16" r="6" fill="#3688fe"/><circle cx="15" cy="32" r="6" fill="#ff9026"/><circle cx="15" cy="48" r="6" fill="#fa4974"/>
+    <path d="M12 16L14 18L18 14M12 32L14 34L18 30" fill="none" stroke="white" stroke-width="1.8"/>`,
+  places: `<path d="M0 0H30L16 34L0 38Z" fill="#79d679"/><path d="M64 19L39 28L50 64H64Z" fill="#66c6ff"/>
+    <path d="M1 37L64 17M22 0L41 64" stroke="white" stroke-width="9"/>
+    <path d="M22 0L41 64" stroke="#ffbf3c" stroke-width="5"/>
+    <circle cx="32" cy="34" r="19" fill="#187bfa" stroke="white" stroke-width="2.5"/>
+    <path d="M32 20L42 46L32 40L22 46Z"/>`,
+  extra: '<path d="M32 7Q36 28 57 32Q36 36 32 57Q28 36 7 32Q28 28 32 7Z"/>',
+  portrait: `<circle cx="32" cy="32" r="32" fill="currentColor"/><path d="M10 51V33C10 3 54 3 54 33V51Z" fill="#59333e"/>
+    <ellipse cx="32" cy="38" rx="18" ry="17" fill="#ffdbba"/><path d="M12 35Q28 31 32 23Q39 31 52 33L46 17H20Z" fill="#59333e"/>
+    <path d="M8 23Q32 -3 56 23Q32 20 8 23Z" fill="#d84738"/><path d="M28 14H36V19H28Z"/>
+    <g fill="#452d38"><ellipse cx="25" cy="37" rx="2" ry="2.7"/><ellipse cx="39" cy="37" rx="2" ry="2.7"/></g>
+    <path d="M28 44Q32 48 36 44" fill="none" stroke="#aa5a44" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M14 54Q32 49 50 54Q32 73 14 54Z" fill="#218787"/>`
+}
+
+export function symbol(key, tint) {
+  const id = Object.hasOwn(icons, key) ? key : 'extra'
+  const svg = drawing('0 0 64 64', icons[id])
+  svg.classList.add('symbol', id)
+  if (tint) svg.style.color = tint
+  return svg
+}
+
+export function rings(stats) {
+  const svg = drawing('0 0 100 100', '')
+  stats.forEach(({value, max}, i) => {
+    const track = document.createElementNS(svg.namespaceURI, 'circle')
+    for (const [key, val] of Object.entries({cx: 50, cy: 50, r: 43 - i * 13, pathLength: 100})) {
+      track.setAttribute(key, val)
     }
-  }))
-  return canvas
+    track.style.stroke = 'var(--ring' + i + ')'
+    const fill = track.cloneNode()
+    track.setAttribute('opacity', '.22')
+    fill.setAttribute('stroke-dasharray', 100 * value / max + ' 100')
+    svg.append(track, fill)
+  })
+  return svg
 }

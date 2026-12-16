@@ -6,6 +6,7 @@ import {createWalk,canPass,updateStreet} from './runtime/player/town.js'
 import {createEye} from './runtime/player/camera.js'
 import {createHomeBlock} from './tsukimi/block.js'
 import {createStreet} from './city/street.js'
+import {createStreetResidents} from './city/residents.js'
 import {createFlight} from './city/overview.js'
 import {createLayout,SIDE} from './city/layout.js'
 import {createRuntime,createScope} from './core/runtime.js'
@@ -30,10 +31,12 @@ const {store,clock,reflection,mirror,city,moveRain,doors,signs,rand}=home
 const {audio}=store
 const walker=new T.PerspectiveCamera(66,1,.035,150)
 let street,input,panels,session,walk,eye,inside=false,slide=0
-const shops=[{id:'tsukimi',offers:store.offers},...catalog.map(({meta,offers,business})=>({
+const residents=createStreetResidents(scene,layout,()=>walk?.pose,
+  id=>panels.open('neighbors',{id}),reduceMotion)
+const shops=[{id:'tsukimi',name:'月见便利店',offers:store.offers},...catalog.map(({meta,offers,business})=>({
   id:meta.id,name:meta.name,offers,business
 }))]
-const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:true}),{
+const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:true,isNearby:residents.isNearby}),{
   id:'town:street',
   requires:['economy'],
   setup(ctx){
@@ -43,7 +46,8 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
     home.openMenu=(config,signal)=>dining.open(config,signal,street.seatedShop?.stand)
     const checkout=createCheckout(ctx)
     store.connectCheckout(checkout)
-    street=createStreet(scene,home,catalog,startAt,checkout,layout)
+    residents.setup(ctx)
+    street=createStreet(scene,home,catalog,startAt,checkout,layout,residents)
     return {
       update(frame){updateStreet(street,walk,frame)},
       dispose:street.dispose
@@ -108,7 +112,19 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
 },{
   id:'town:phone',
   requires:['town:ui','economy'],
-  setup(ctx){setupPhone(ctx,panels)}
+  setup(ctx){
+    setupPhone(ctx,panels,{
+      shops:flight.shops,
+      flying:()=>!input.walking,
+      locate(id){
+        const target=flight.shops.find(shop=>shop.id===id)
+        if(target && !input.walking){
+          panels.dismiss()
+          flight.goTo(target)
+        }
+      }
+    })
+  }
 },...packs])
 function pick(view,x=0,y=0){
   // The original store keeps its own inventory, checkout and inspection modes.
