@@ -1,14 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {setImmediate} from 'node:timers/promises'
-import {PerspectiveCamera, Scene} from 'three'
+import {PerspectiveCamera, Scene, Texture} from 'three'
 import {createLayout, toWorld} from '../src/city/layout.js'
 import {SIDEWALK} from '../src/city/shop.js'
 import {createStreetResidents} from '../src/city/residents.js'
+import {createStreet} from '../src/city/street.js'
 import {createRuntime} from '../src/core/runtime.js'
 import {createStorage, createMemoryBackend} from '../src/runtime/storage/index.js'
 import {tradingModule, createCheckout} from '../src/modules/trading.js'
 import {setup as post} from '../packs/rain-post/index.js'
+import {createShop} from '../shops/komorebi/index.js'
+import meta from '../shops/komorebi/shop.json' with {type: 'json'}
 import offers from '../shops/komorebi/offers.json' with {type: 'json'}
 
 const shops = [
@@ -194,12 +197,8 @@ test('不同扩展可复用短名，默认错开站位，无法冒充手机或�
   assert.throws(() => service.register('after', spec), /已卸载/)
 })
 
-test('换班后跟随旋转铺位，室内、楼上、坐下和空中不可交谈，卸载释放模型', async t => {
-  const scene = new Scene()
-  const layout = createLayout([{meta: {id: 'komorebi', lot: 1, position: {x: -1, z: 2}, facing: 'east'}}])
-  const shop = layout.byLot.get(1), talks = []
-  let pose, rest, now = 0
-  const street = createStreetResidents(scene, layout, () => pose, who => talks.push(who), {matches: true})
+async function startResidents(t, street) {
+  let rest, now = 0
   const runtime = createRuntime([
     tradingModule({shops, now: () => now, isNearby: street.isNearby}),
     {id: 'town:street', requires: ['economy'], setup: street.setup},
@@ -210,12 +209,62 @@ test('换班后跟随旋转铺位，室内、楼上、坐下和空中不可交�
   ])
   t.after(runtime.dispose)
   await setImmediate()
+  async function morning() {
+    await rest()
+    now += 8 * 60000
+    await rest()
+    await setImmediate()
+  }
+  return {morning, dispose: runtime.dispose}
+}
+
+test('咖啡馆门前优先操作准星命中的营业牌，未命中时仍可朝向小澪交谈', async t => {
+  const scene = new Scene(), lines = [], talks = []
+  const catalog = [{meta, factory: () => createShop}]
+  const layout = createLayout(catalog), plot = layout.byLot.get(meta.lot)
+  const pose = {...toWorld(plot, -.5, 4), y: .005}
+  const residents = createStreetResidents(scene, layout, () => pose, who => talks.push(who), {matches: true})
+  const runtime = await startResidents(t, residents)
+  await runtime.morning()
+  const home = {glowMap: new Texture(), reflection: {texture: new Texture()}, clock: {value: 0},
+    store: {announce: line => lines.push(line)}}
+  const street = createStreet(scene, home, catalog, meta.id, null, layout, residents)
+  t.after(street.dispose)
+  const camera = new PerspectiveCamera(66, 1, .035, 50)
+  camera.position.set(pose.x, pose.y + 1.575, pose.z)
+  street.frame(1, .016, camera, .9)
+  function aim(x, y, z) {
+    camera.lookAt(plot.x + x, SIDEWALK + y, z)
+    camera.updateMatrixWorld()
+  }
+  aim(-1.94, .858, 1.955)
+  street.action(street.pick(camera))
+  assert.deepEqual(talks, [])
+  assert.match(lines.at(-1), /欢迎来躲雨/)
+
+  aim(-1.94, 1.45, 1.955)
+  assert.equal(street.pick(camera, .01, 0), null)
+  street.action(street.pick(camera))
+  assert.deepEqual(talks, [id])
+
+  // When Mio actually stands between the camera and the sign, she gets the hit.
+  pose.x = camera.position.x = plot.x - 1.75
+  street.frame(2, .016, camera, .9)
+  aim(-1.94, .858, 1.955)
+  street.action(street.pick(camera))
+  assert.deepEqual(talks, [id, id])
+})
+
+test('换班后跟随旋转铺位，室内、楼上、坐下和空中不可交谈，卸载释放模型', async t => {
+  const scene = new Scene()
+  const layout = createLayout([{meta: {id: 'komorebi', lot: 1, position: {x: -1, z: 2}, facing: 'east'}}])
+  const shop = layout.byLot.get(1), talks = []
+  let pose
+  const street = createStreetResidents(scene, layout, () => pose, who => talks.push(who), {matches: true})
+  const runtime = await startResidents(t, street)
   const model = scene.getObjectByName(id)
   assert.equal(model.position.x, -1.75)
-  await rest()
-  now += 8 * 60000
-  await rest()
-  await setImmediate()
+  await runtime.morning()
   const spot = toWorld(shop, -1.75, 3.07)
   assert.deepEqual(model.position.toArray(), [spot.x, SIDEWALK, spot.z])
   const canTalk = () => street.isNearby('komorebi', -1.75)

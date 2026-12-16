@@ -100,8 +100,12 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     const resident=residents?.pick(camera,x,y)
     if(resident)return resident
     const tile=loaded.get(current.lot)
-    try{return tile?.shop?.pick(camera,x,y)??null}
-    catch(error){failed(tile,error);return null}
+    try{
+      const item=tile?.shop?.pick(camera,x,y)
+      if(item)return item
+    }catch(error){failed(tile,error);return null}
+    // Center aim assists conversation only when neither model nor shop was hit.
+    return x===0 && y===0 ? residents?.facing(camera)??null : null
   }
   function action(item){
     if(!item?.use)return home.store.action(item)

@@ -9,7 +9,7 @@ const reach = 2.8
 export function createStreetResidents(scene, layout, getPose, onTalk, reducedMotion) {
   const plots = new Map([...layout.byLot.values()].map(plot => [plot.id, plot]))
   const actors = new Map()
-  const ray = new T.Raycaster(), direction = new T.Vector3()
+  const ray = new T.Raycaster(), direction = new T.Vector3(), forward = new T.Vector3()
   let revision = 0
 
   // The storefront ends at z=2.5. A seated camera or an upstairs view cannot
@@ -93,7 +93,7 @@ export function createStreetResidents(scene, layout, getPose, onTalk, reducedMot
   }
   function pick(camera, x, y) {
     ray.setFromCamera({x, y}, camera)
-    let closest = Infinity, hit, focus = .72, facing
+    let closest = Infinity, hit
     for (const {model, shopId, offset, target} of actors.values()) {
       if (!isNearby(shopId, offset)) continue
       model.root.updateWorldMatrix(true, true)
@@ -102,17 +102,23 @@ export function createStreetResidents(scene, layout, getPose, onTalk, reducedMot
         hit = target
         closest = point.distance
       }
-      if (x === 0 && y === 0) {
-        direction.copy(model.root.position)
-        direction.y += 1.4
-        const dot = direction.sub(camera.position).normalize().dot(ray.ray.direction)
-        if (dot > focus) {
-          focus = dot
-          facing = target
-        }
+    }
+    return hit
+  }
+  function facing(camera) {
+    camera.getWorldDirection(forward)
+    let focus = .72, best = null
+    for (const {model, shopId, offset, target} of actors.values()) {
+      if (!isNearby(shopId, offset)) continue
+      direction.copy(model.root.position)
+      direction.y += 1.4
+      const dot = direction.sub(camera.position).normalize().dot(forward)
+      if (dot > focus) {
+        focus = dot
+        best = target
       }
     }
-    return hit ?? facing
+    return best
   }
-  return {setup, isNearby, update, blocks, pick}
+  return {setup, isNearby, update, blocks, pick, facing}
 }
