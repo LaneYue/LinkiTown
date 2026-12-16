@@ -1,7 +1,7 @@
 import {createEconomy} from './economy.js'
 
 // The host binds the player identity. A shop can only sell its own listed SKUs.
-export function tradingModule({shops, storage, playerId = 'player', balance = 10000, running = false, now}) {
+export function tradingModule({shops, storage, playerId = 'player', balance = 10000, running = false, now, isNearby}) {
   return {
     id: 'economy',
     setup(ctx) {
@@ -12,7 +12,7 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
       ]
       let live = true
       const emit = (name, data) => { if (live) ctx.events.emit(name, data) }
-      const ledger = createEconomy({shops, storage, accounts: [{id: playerId, balance}], containers, now, emit})
+      const ledger = createEconomy({shops, storage, accounts: [{id: playerId, balance}], containers, now, emit, isNearby})
       ctx.onDispose(() => { live = false })
       ctx.services.provideScoped('time', 1, ledger.time.bind)
       if (storage?.onChange) {
@@ -44,6 +44,7 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
       ctx.services.provideScoped('player', 1, owner => ledger.players.bind(playerId, owner))
       ctx.services.provideScoped('items', 1, owner => ledger.items.bind(owner))
       ctx.services.provideScoped('inventory', 1, owner => ledger.inventory.bind(playerId, owner))
+      ctx.services.provideScoped('residents', 1, owner => ledger.residents.bind(playerId, owner))
       ctx.services.provide('assets', 1, {list: () => ledger.property.list(playerId)})
       ctx.services.provide('business', 1, {
         quote: ledger.business.quote,

@@ -73,5 +73,5 @@ export function createPlayers({read, transact, profile}) {
       }
     }
   }
-  return {bind, describe, edit, apply}
+  return {bind, record, describe, edit, apply}
 }
