@@ -100,8 +100,8 @@ export function createCheckout(ctx) {
       for (const off of unbind) off()
     }
   }
-  function buy(shopId, lines) {
-    return ctx.commands.execute('economy:purchase', {shopId, requestId: newRequestId(), lines})
+  function buy(shopId, lines, requestId = newRequestId()) {
+    return ctx.commands.execute('economy:purchase', {shopId, requestId, lines})
   }
   return {read, buy, watch, time: ctx.services.get('economy:time', 1)}
 }

@@ -43,7 +43,7 @@ test('旧店可无价目表，重复编号、非整数价格和负库存无法�
   const {path} = await add()
   assert.deepEqual(await readOffers(path), [])
   const good = {id: 'cake', name: '蛋糕', price: 320, stock: 1}
-  for (const items of [[good, good], [{...good, price: .5}], [{...good, stock: -1}]]) {
+  for (const items of [[good, good], [{...good, price: .5}], [{...good, stock: -1}], [{...good, delivery:'unknown'}]]) {
     await writeFile(join(path, 'offers.json'), JSON.stringify(items))
     await assert.rejects(readOffers(path), /offers.json/)
   }
