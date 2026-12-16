@@ -1,4 +1,4 @@
-import {counts} from './items.js'
+import {counts, removeOne} from './items.js'
 import {initialMinute} from './time.js'
 
 const validId = id => typeof id === 'string' && /^[a-z][a-z0-9-]*$/.test(id)
@@ -47,7 +47,13 @@ function situation(resident, state, clock) {
   return {hour, day, shopId: shift.shopId, appointment: null}
 }
 
-export function createResidents({read, players, items, shops, emit, isNearby}) {
+function addAffinity(state, points) {
+  const previous = state.affinity
+  state.affinity = Math.min(100, previous + points)
+  return state.affinity - previous
+}
+
+export function createResidents({read, order, players, items, shops, emit, isNearby}) {
   const definitions = new Map()
   const places = new Map(shops.map(shop => [shop.id, shop.name ?? shop.id]))
   const place = id => ({id, name: places.get(id)})
@@ -96,11 +102,42 @@ export function createResidents({read, players, items, shops, emit, isNearby}) {
     })
   }
 
+  function act(actor, {requestId, id, action, questId, slotId, shopId, inviteId}) {
+    return order(actor, requestId, ['resident', id, action, questId, slotId, shopId, inviteId], data => {
+      const resident = definitions.get(id)
+      if (!resident) throw Error('这位居民已经离开')
+      const player = players.record(data, actor)
+      player.residents ??= {}
+      const state = player.residents[id] ??= {affinity: 0, quests: {}}
+      const where = situation(resident, state, data.clock)
+      const {day} = where
+      const result = {id, action, day}
+      if (!isNearby(where.shopId, resident.offset)) throw Error('请走到' + places.get(where.shopId) + '门前见' + resident.name)
+      if (action === 'greet') {
+        if (state.greeted === day) throw Error('今天已经打过招呼了')
+        state.greeted = day
+        return {...result, gain: addAffinity(state, 2), message: '今天已打过招呼。'}
+      }
+      const {slots} = data.containers[actor]
+      if (action === 'gift') {
+        if (state.gifted === day) throw Error('今天已经送过礼物了')
+        const slot = slots.find(item => item.id === slotId)
+        if (!slot || !isGift(items.describe(slot))) throw Error('请从背包选择食品或饮品')
+        const favorite = resident.favorites.includes(slot.itemId)
+        removeOne(slots, slot)
+        state.gifted = day
+        return {...result, itemId: slot.itemId, gain: addAffinity(state, favorite ? 8 : 2),
+          message: favorite && resident.dialogue.gift ? resident.dialogue.gift : '谢谢你，我会好好享用的。'}
+      }
+      throw Error('未知居民操作')
+    })
+  }
+
   function bind(actor, owner) {
     return {
       register: (name, spec) => register(owner, name, spec),
       list: () => list(actor)
     }
   }
-  return {bind}
+  return {bind, act}
 }

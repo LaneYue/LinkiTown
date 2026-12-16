@@ -63,6 +63,7 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
       playerAction('property', ledger.property.change, 'propertyChanged')
       playerAction('furnish', ledger.property.furnish, 'inventoryChanged')
       playerAction('operate', ledger.business.operate, 'businessChanged')
+      playerAction('resident', ledger.residents.act, 'residentChanged')
       for (const name of ['transfer', 'split', 'merge']) playerAction(name, ledger.inventory[name], 'inventoryChanged')
       ctx.commands.handle('editProfile', async (profile, {source}) => {
         if (source !== 'town:phone') throw Error('请通过角色面板修改档案')
