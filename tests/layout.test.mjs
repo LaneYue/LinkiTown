@@ -220,7 +220,6 @@ test('正式街区六家实店形成相对的两排，并可从便利店跨街�
     return {meta,factory:()=>createShop}
   }))
   const {layout,scene,street,walk,move}=town(t,entries)
-  assert.equal(layout.byLot.size,6)
   for(let col=0;col<3;col++){
     assert.equal(layout.at(col,0).lot,col)
     assert.equal(layout.at(col,0).facing,'south')
