@@ -1,18 +1,23 @@
+import {buildTablet} from './dining-tablet.js'
+import {moveTablet} from './tablet-motion.js'
+
 // Shop data stays declarative. Never load a remote URL or inject markup.
 export function readMenu(config){
   if(!Array.isArray(config?.items) || !config.items.length || config.items.length>64 ||
       typeof config.onConfirm!=='function' ||
       (config.capacity!==undefined && typeof config.capacity!=='function') ||
+      (config.maxPlaces!==undefined && (!Number.isSafeInteger(config.maxPlaces)||config.maxPlaces<1)) ||
+      (config.drinkCapacity!==undefined && typeof config.drinkCapacity!=='function') ||
       (config.onPay!==undefined && typeof config.onPay!=='function'))return null
   const ids=new Set(),items=[]
   for(const item of config.items){
     if(!item)return null
-    const {id,group,label,detail,image,priceJPY}=item
+    const {id,group,label,detail,image,priceJPY,variant}=item
     if(![id,group,label,image].every(v=>typeof v==='string'&&v.length) || ids.has(id) ||
       !Number.isSafeInteger(priceJPY) || priceJPY<0 ||
       !/^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+=*$/i.test(image))return null
     ids.add(id)
-    items.push({id,group,label,detail,image,priceJPY})
+    items.push({id,group,label,detail,image,priceJPY,variant:variant==='拌面'||variant==='饭'?variant:null,orderable:item.orderable===true})
   }
   return {...config,items}
 }
@@ -87,11 +92,17 @@ function createDialog(pauseInput){
   dialog.className='town-dining-menu'
   dialog.setAttribute('aria-labelledby','town-dining-menu-title')
   document.body.append(dialog)
-  let resume=null,signal=null,back=null
+  let resume=null,signal=null,back=null,motion=null
   function close(){
     if(!dialog.open)return false
+    if(motion){motion.close();return true}
+    return finish()
+  }
+  function finish(){
+    if(!dialog.open)return false
+    motion?.reset();motion=null
     dialog.close();dialog.replaceChildren()
-    signal.removeEventListener('abort',close)
+    signal.removeEventListener('abort',finish)
     const release=resume
     resume=signal=back=null
     release()
@@ -110,6 +121,27 @@ function createDialog(pauseInput){
   }
   function open(config,owner,onStand){
     if(dialog.open || owner.aborted)return false
+    dialog.classList.toggle('town-dining-tablet',config.layout==='tablet')
+    if(config.layout==='tablet'){
+      const screen=buildTablet(config,close,owner)
+      const release=pauseInput()
+      resume=()=>{config.setDocked?.(true);release()}
+      try{
+        dialog.append(screen)
+        dialog.showModal()
+        motion=moveTablet(dialog,config.tabletOrigin,finish,config.tabletFace)
+        config.setDocked?.(false)
+      }catch(error){
+        if(dialog.open)dialog.close()
+        dialog.replaceChildren()
+        resume()
+        resume=null
+        throw error
+      }
+      signal=owner
+      signal.addEventListener('abort',finish,{once:true})
+      return true
+    }
     const title=el('h2',config.title??'菜单')
     title.id='town-dining-menu-title'
     const summary=el('p',typeof config.note==='string'?config.note:'选择数量后确认点单。')
@@ -208,11 +240,11 @@ function createDialog(pauseInput){
       throw error
     }
     signal=owner
-    signal.addEventListener('abort',close,{once:true})
+    signal.addEventListener('abort',finish,{once:true})
     return true
   }
   function dispose(){
-    close()
+    finish()
     dialog.remove()
     css.remove()
   }

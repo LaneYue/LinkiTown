@@ -73,7 +73,8 @@ export function createEconomy({accounts, containers = [], shops, storage, now = 
       if (!offer.itemId) items.define(itemId, offer)
       const cost = amount(offer.cost ?? Math.max(1, Math.floor(price * .4)), 1)
       const openingStock = amount(offer.openingStock ?? stock ?? 4)
-      catalog.set(sku, {skuKey, itemId, name: name ?? sku, price: amount(price, 1), cost, openingStock})
+      catalog.set(sku, {skuKey, itemId, name: name ?? sku, price: amount(price, 1),
+        cost, openingStock, onSite: offer.delivery === 'on-site'})
       if (stock !== undefined) initial.shops[id].stock[skuKey] = amount(stock)
       if (offer.itemId) {
         if (!aliases.has(itemId)) aliases.set(itemId, [])
@@ -172,7 +173,8 @@ export function createEconomy({accounts, containers = [], shops, storage, now = 
         if (!items.has(itemId)) throw Error('物品定义尚未加载 ' + itemId)
         total = amount(total + price * quantity)
         if (total > data.wallets[actor]) throw Error('余额不足')
-        items.add(data, backpack, itemId, quantity)
+        // Already served on site. A meal must neither fill a bag nor be handed out twice.
+        if (!offer.onSite) items.add(data, backpack, itemId, quantity)
         return {itemId, name, price, quantity}
       })
       data.wallets[actor] -= total

@@ -14,20 +14,42 @@ export interface ShopMeta {
   readonly indoor: readonly [minX: number, minZ: number, maxX: number, maxZ: number]
 }
 
+/** 仅在玩家点击平板结账的回调内同步提交一次，不能保存此函数。 */
+export type MenuCharge = (lines:readonly {sku:string,quantity:number,quotedPrice:number}[])=>Promise<PurchaseReceipt>
+
 export interface ShopMenu {
   title?:string
   note?:string
+  layout?:'tablet'
+  /** 可拆卸的屏幕组件，只接受被点击屏幕网格的直接父组（不含底座或店铺根节点）。 */
+  tabletDisplay?:Group
+  seat?:number
+  /** 餐桌总席数。大于 1 的平板按份数点单，capacity() 表示当前空余餐位。 */
+  maxPlaces?:number
+  /** 打开时本桌账单金额；只在平板布局中启用手机钱包。 */
+  billJPY?:number
+  bill?():{
+    total:number
+    canPay:boolean
+    lines:readonly {label:string,quantity:number,total:number}[]
+  }
   items:readonly {
     id:string
     group:string
     label:string
     detail?:string
+    variant?:'拌面'|'饭'
+    /** 饮品为 true 时可下单送桌，其他饮品从冷柜自取。 */
+    orderable?:boolean
     image:string
     priceJPY:number
   }[]
   capacity?():number
+  /** 与菜位独立的可用饮品位。 */
+  drinkCapacity?():number
   onConfirm(cart:{id:string,quantity:number}[]):boolean|void
-  onPay?():boolean
+  /** 旧菜单继续使用无参虚拟结账；平板在成功扣款后才清空桌面。 */
+  onPay?(charge?:MenuCharge):boolean|Promise<Pick<PurchaseReceipt,'total'|'balance'>>
 }
 
 export interface ShopContext {

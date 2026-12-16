@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {tabletOrigin} from './tablet-motion.js'
 import {createScene} from '../runtime/world/index.js'
 import {createStorage} from '../runtime/storage/index.js'
 import {shopStorage} from '../runtime/storage/profile.js'
@@ -147,13 +148,65 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     return card
   }
   // A shop may only request a modal in direct response to an interaction.
-  const openMenu=showMenu && (config=>live && using && showMenu(config,signal))
+  const openMenu=showMenu && (config=>{
+    if(!live||!using)return false
+    const menu=bindPayment(config)
+    if(menu?.layout!=='tablet')return showMenu(menu,signal)
+    const {tabletDisplay,...tablet}=menu
+    // A detachable panel must be the picked glass's direct parent, never
+    // the fixture or a separate part of the shop. Keep the group host-side.
+    const detachable=tabletDisplay?.isGroup && tabletDisplay===using.parent &&
+      tabletDisplay!==root && tabletDisplay.visible
+    const texture=using.material?.map
+    return showMenu({...tablet,tabletOrigin:tabletOrigin(using,raycaster.camera),
+      setDocked:detachable?visible=>{tabletDisplay.visible=visible}:null,
+      tabletFace:detachable&&texture?.isCanvasTexture?texture.image:null
+    },signal)
+  })
+  // Wallet opt-in. No payment capability is handed to the shop when a menu opens.
+  function bindPayment(config){
+    if(config?.layout!=='tablet' || config.billJPY===undefined || typeof config.onPay!=='function')return config
+    const {billJPY,onPay,bill}=config
+    let payment
+    async function pay(){
+      if(!live || !checkout?.buy)throw Error('手机钱包暂不可用')
+      if(!Number.isSafeInteger(billJPY) || billJPY<1)throw Error('没有待结账的订单')
+      if(bill){
+        const current=bill()
+        if(current.total!==billJPY)throw Error('金额已变化，请重新打开菜单')
+        if(!current.canPay)throw Error('暂时不能结账')
+      }
+      let active=true,submitted,feedback
+      function charge(lines){
+        if(!active || !live || submitted)throw Error('请重新确认结账')
+        const cart=lines.map(({sku,quantity,quotedPrice})=>({sku,quantity,quotedPrice}))
+        const total=cart.reduce((sum,line)=>sum+line.quantity*line.quotedPrice,0)
+        if(total!==billJPY)throw Error('金额已变化，请重新打开菜单')
+        return submitted=checkout.buy(meta.id,cart)
+      }
+      try{feedback=onPay(charge)}catch(error){feedback=Promise.reject(error)}
+      finally{active=false}
+      if(!submitted){
+        const result=await feedback
+        throw Error(result?.message || '暂时不能结账')
+      }
+      // The ledger, not a failed post-sale animation, decides whether a retry is safe.
+      const [sale,after]=await Promise.allSettled([submitted,feedback])
+      if(sale.status==='rejected')throw sale.reason
+      if(after.status==='rejected')console.error(meta.id,'结账反馈失败',after.reason)
+      return sale.value
+    }
+    return {...config,
+      readBalance:async()=>live && checkout?.read ? (await checkout.read()).balance : null,
+      onPay:()=>payment??=pay().catch(error=>{payment=null;throw error})
+    }
+  }
   function interact(mesh,callback,range=2.8){
     check(building && mesh?.isMesh && !mesh.isInstancedMesh && typeof callback==='function','请注册单独的 Mesh 和交互回调')
     check(positive(range) && range<=4 && !targets.has(mesh),'交互点重复或超出 4 米')
     targets.set(mesh,{obj:{children:[mesh]},range,use:()=>{
       if(!live)return
-      using=true
+      using=mesh
       try{callback()}finally{using=false}
     }})
   }
