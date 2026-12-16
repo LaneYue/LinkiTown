@@ -194,7 +194,7 @@ export function setupPhone(ctx, panels, navigation) {
   })
   ctx.events.on('economy:ledgerChanged', () => {
     panels.refreshShop()
-    panels.refresh('', 'wallet', 'quests', 'neighbors')
+    panels.refresh('', 'bag', 'wallet', 'quests', 'neighbors')
   })
   for (const name of ['residentsChanged', 'residentChanged']) {
     ctx.events.on('economy:' + name, refreshResidents)

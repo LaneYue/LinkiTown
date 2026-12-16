@@ -9,6 +9,7 @@ import {createStreet} from '../src/city/street.js'
 import {createRuntime} from '../src/core/runtime.js'
 import {createStorage, createMemoryBackend} from '../src/runtime/storage/index.js'
 import {tradingModule, createCheckout} from '../src/modules/trading.js'
+import {setupPhone} from '../src/ui/phone.js'
 import {setup as post} from '../packs/rain-post/index.js'
 import {createShop} from '../shops/komorebi/index.js'
 import meta from '../shops/komorebi/shop.json' with {type: 'json'}
@@ -81,6 +82,44 @@ test('跨店委托只取背包物品，两个标签页并发交付与重试只�
   assert.equal((await open('b').mio()).quests[0].status, 'available')
   assert.deepEqual(await open('a', false).people.list(), [])
   assert.equal((await open().mio()).quests[0].status, 'done')
+})
+
+test('一页交付最后一杯咖啡后，同档案另一页已打开的背包自动清空', async t => {
+  const {db, open} = fixture(t)
+  const a = open()
+  await a.act('accept', {questId})
+  await a.buy('coffee')
+
+  // Keep the bag open and exercise its real renderer on each refresh.
+  globalThis.document = {createElement: () => ({
+    children: [], append(...nodes) { this.children.push(...nodes) }, setAttribute() {}, addEventListener() {}
+  })}
+  t.after(() => { delete globalThis.document })
+  const storage = createStorage({profile: 'a', backend: db})
+  let notify, bag, visible
+  storage.onChange = (_, listener) => { notify = listener; return () => {} }
+  async function render() {
+    const page = await bag.render({params: {}})
+    visible = page.children.map(node => node.className)
+  }
+  const b = createRuntime([
+    tradingModule({shops, storage, now: () => 0}),
+    {id: 'town:phone', requires: ['economy'], setup(ctx) {
+      setupPhone(ctx, {
+        clock: {}, date: {}, refreshShop() {},
+        register(_, id, app) { if (id === 'bag') bag = app },
+        refresh(...pages) { if (pages.includes('bag')) return render() }
+      })
+    }}
+  ])
+  t.after(b.dispose)
+  await render()
+  assert.ok(visible.includes('item'))
+  await a.act('deliver', {questId})
+  notify()
+  await setImmediate()
+  assert.ok(!visible.includes('item'))
+  assert.ok(visible.includes('empty'))
 })
 
 test('赠礼与问候按游戏日限次，交付写入失败可携原物品重试', async t => {
