@@ -28,7 +28,7 @@ const items=menu.map(({id,sku,group,label,detail,priceJPY,course})=>({
 
 export function createShop(ctx){
   const shell=buildShell(ctx),room=buildInterior(ctx),machine=mountCoffeeStation(ctx)
-  const jazz=createJazz(),service=createService(ctx.state)
+  const jazz=createJazz(),service=createService(ctx.state,ctx.storage)
   const root=ctx.root
   let floorInside=false,playerFloor=0,welcome=false,currentSeat=null,active=null,displayKey=''
   const notify=text=>ctx.say(text)
@@ -42,6 +42,22 @@ export function createShop(ctx){
   block(pickupTray,'low sides double-woven tray',[.38,.013,.313],[0,.008,0],0x4c3a25)
   block(pickupTray,'natural linen lined tray',[.357,.004,.287],[0,.017,0],0xc0a682)
   const selfServe=mountSelfServe(ctx,startMood)
+  let savingBite=false
+  function serveWater(){
+    const {requestId,waterLeft}=service.order
+    if(waterLeft)selfServe.addWater(waterLeft,left=>{
+      service.drinkWater(requestId,left)?.catch(()=>notify('柠檬水余量保存失败。'))
+    })
+  }
+  // Read at mount. Do not acknowledge a paid ticket until the order has
+  // committed to the profile's shop storage, even if the tablet was closed.
+  let loadError=false
+  const loaded=service.restore().then(()=>{
+    if(!ctx.signal?.aborted&&service.order){
+      serveWater()
+      renderService()
+    }
+  }).catch(()=>{loadError=true})
 
   const caseGroup=new T.Group();caseGroup.name='sonder-pastry-case'
   caseGroup.position.set(dx,dy,dz-.20);root.add(caseGroup)
@@ -129,6 +145,7 @@ export function createShop(ctx){
   function startMood(){jazz.start?.()}
   function counterMenu(){
     if(!floorInside||playerFloor!==1){notify('进店后，用一楼吧台的平板点单。');return}
+    if(loadError){notify('无法读取本店存档，请刷新后重试。');return}
     if(!service.available){
       notify(({preparing:'这单正在制作，入座后会送到桌上。',ready:'托盘已备好，请到右侧取餐。',carrying:'你端着托盘，找个座位吧。',served:'请先享用桌上的餐点。'})[service.order.status])
       return
@@ -139,17 +156,26 @@ export function createShop(ctx){
       note:'堂食入座后上桌，外带放入背包。两层均有免费柠檬水。',items,
       capacity:()=>service.available?2:0,
       complimentary:selfServe.canAddWater?'加一杯柠檬水':undefined,
-      canOrder:(cart,pack,water)=>floorInside&&playerFloor===1&&service.available&&
-        (!pack||cart.length===1)&&(!water||!pack&&selfServe.canAddWater)&&service.validCart(cart),
-      onConfirm:(cart,receipt,pack,water)=>{
+      canOrder:async(cart,pack,water)=>{
+        await loaded
+        return !loadError&&floorInside&&playerFloor===1&&(!pack||cart.length===1)&&
+          (!water||!pack&&selfServe.canAddWater)&&service.validCart(cart)&&service.canStart()
+      },
+      onConfirm:async(cart,receipt,pack,water)=>{
         if(!receipt)return false
+        await loaded
+        if(loadError||ctx.signal?.aborted)return false
         const paid='已结账 ¥'+receipt.total+'，余额 ¥'+receipt.balance+'。'
         if(pack){notify(paid+types[cart[0].id].label+'已放进背包。');return true}
-        if(!service.place(cart,receipt))return false
-        if(water)selfServe.addWater()
+        if(receipt.requestId&&service.order?.requestId===receipt.requestId)return true
+        if(!await service.place(cart,receipt,water))return false
+        if(ctx.signal?.aborted)return false
+        serveWater()
         const drink=service.order.lines.find(l=>l.course==='drink')
-        if(drink)machine.brew(drink.id)
-        notify(paid+(drink?'正在制作。':'正在装盘。'))
+        if(service.order.status==='preparing'){
+          if(drink)machine.brew(drink.id)
+          notify(paid+(drink?'正在制作。':'正在装盘。'))
+        }
         renderService()
         return true
       }
@@ -238,7 +264,7 @@ export function createShop(ctx){
     }
   }
   function take(seat,course){
-    if(!floorInside||currentSeat!==seat||!ctx.resting||active)return
+    if(!floorInside||currentSeat!==seat||!ctx.resting||active||savingBite)return
     const table=tableMap.get(seat),slot=course==='cake'?table.bowl:table.beverage
     const line=service.order?.lines.find(line=>line.course===course)
     if(!slot || !line?.left)return
@@ -246,6 +272,23 @@ export function createShop(ctx){
     if(!part)return
     const vessel=course==='drink'?part.getObjectByName('sonder-vessel'):null
     active={course,seat,item:vessel??part,vessel:!!vessel,t:0,yaw:part.rotation.y,table}
+  }
+
+  function eat(seat,course){
+    function finish(ok){
+      savingBite=false
+      if(!ok||ctx.signal?.aborted)return
+      const line=service.order.lines.find(line=>line.course===course)
+      if(!line.left)notify(course==='cake'?'剩下一点碎屑。':'杯垫上留下一圈浅浅的水痕。')
+      renderService()
+    }
+    const result=service.consume(seat,course)
+    if(!result?.then){finish(result);return}
+    savingBite=true
+    result.then(finish,()=>{
+      savingBite=false
+      notify('餐点进度未保存，请稍后再试。')
+    })
   }
 
   // The mount validator requires all registered target Meshes visible while
@@ -261,7 +304,8 @@ export function createShop(ctx){
       playerFloor=floorInside?(player.y>=2.90?2:1):0
       if(floorInside&&!welcome){
         welcome=true
-        notify('种子 · 在左手边的平板点单结账。沿后墙的楼梯上楼可到露台。')
+        notify(service.order?.status==='ready'?'上次已付款的餐点还在。请到吧台取餐或直接入座。':
+          '种子 · 在左手边的平板点单结账。沿后墙的楼梯上楼可到露台。')
       }
       if(!resting){
         currentSeat=null
@@ -297,11 +341,7 @@ export function createShop(ctx){
         if(u>=1 || currentSeat!==seat){
           item.position.set(0,0,0);item.rotation.set(0,vessel?0:yaw,0)
           table.fork.position.copy(table.forkHome);table.fork.rotation.x=0;active=null
-          if(currentSeat===seat&&service.consume(seat,course)){
-            const line=service.order.lines.find(line=>line.course===course)
-            if(!line.left)notify(course==='cake'?'剩下一点碎屑。':'杯垫上留下一圈浅浅的水痕。')
-            renderService()
-          }
+          if(currentSeat===seat)eat(seat,course)
         }
       }
     },

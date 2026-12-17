@@ -1,15 +1,16 @@
 import test from 'node:test'
+import {setImmediate} from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {createShop} from './index.js'
 import {menu} from './service.js'
 import {tastingNotes} from './tablet.js'
 
-function fixture(){
+function fixture(storage){
  const root=new T.Group(),state={},targets=new Map(),say=[],sales=new Set()
  let rest=false,menu=null,last
  const ctx={
-  root,state,cuboid:(...args)=>{
+  root,state,storage,cuboid:(...args)=>{
    assert(args.slice(0,6).every(Number.isFinite))
    assert(args.slice(3,6).every(x=>x>0))
   },block(){},sign(_text,x,y,z,w,h){
@@ -49,7 +50,7 @@ test('the counter has one order screen, a flush pickup sticker and no legacy sta
   f.tick();for(const [m] of f.available(x=>x.startsWith('sonder-item-')))assert.equal(m.visible,false)
  }finally{f.dispose()}
 })
-test('round trip into every seat: prepare, take upstairs or downstairs, serve, taste each and start again',()=>{
+test('round trip into every seat: prepare, take upstairs or downstairs, serve, taste each and start again',async()=>{
  const f=fixture();try{
   const seats=f.available(x=>x.startsWith('sonder-seat-'))
   for(const [mesh] of seats){
@@ -59,7 +60,7 @@ test('round trip into every seat: prepare, take upstairs or downstairs, serve, t
    assert.equal(f.menu.service,'pickup')
    assert.equal(f.menu.tabletDisplay,f.m('sonder-menu').parent)
    assert.equal(f.menu.items.length,10)
-   assert.equal(f.menu.onConfirm([{id:'fig',quantity:1},{id:'peach',quantity:1}],{total:1470,balance:8530},false),true)
+   assert.equal(await f.menu.onConfirm([{id:'fig',quantity:1},{id:'peach',quantity:1}],{total:1470,balance:8530},false),true)
    f.use('sonder-pickup');assert.equal(f.state.sonderOrder.status,'preparing')
    for(let i=0;i<65;i++)f.tick()
    f.use('sonder-pickup');assert.equal(f.state.sonderOrder.status,'carrying')
@@ -101,30 +102,30 @@ test('wall print shares every item and price with the only order screen',()=>{
   assert(!texts.some(s=>/手冲|布丁/.test(s)))
  }finally{f.dispose()}
 })
-test('host receipt is required. Takeaway bypasses the dining tray and validates the player location',()=>{
+test('host receipt is required. Takeaway bypasses the dining tray and validates the player location',async()=>{
  const f=fixture()
  try{
   f.tick();f.use('sonder-menu')
   for(const item of menu){
    const lines=[{id:item.id,quantity:1}]
-   assert.equal(f.menu.canOrder(lines,true),true)
-   assert.equal(f.menu.onConfirm(lines),false)
-   assert.equal(f.menu.onConfirm(lines,{total:item.priceJPY,balance:9000},true),true)
+   assert.equal(await f.menu.canOrder(lines,true),true)
+   assert.equal(await f.menu.onConfirm(lines),false)
+   assert.equal(await f.menu.onConfirm(lines,{total:item.priceJPY,balance:9000},true),true)
    assert.match(f.say.at(-1),/已放进背包/)
    assert.equal(f.state.sonderOrder,undefined)
   }
-  assert(!f.menu.canOrder([{id:'fig',quantity:1},{id:'latte',quantity:1}],true))
+  assert(!await f.menu.canOrder([{id:'fig',quantity:1},{id:'latte',quantity:1}],true))
   f.tick(.05,false)
-  assert(!f.menu.canOrder([{id:'latte',quantity:1}],true))
+  assert(!await f.menu.canOrder([{id:'latte',quantity:1}],true))
  }finally{f.dispose()}
 })
-test('a paid latte and free lemonade are both set down, including when seated during preparation',()=>{
+test('a paid latte and free lemonade are both set down, including when seated during preparation',async()=>{
  const f=fixture()
  try{
   f.tick();f.use('sonder-menu')
   const order=[{id:'latte',quantity:1}]
-  assert(f.menu.canOrder(order,false,true))
-  f.menu.onConfirm(order,{total:580,balance:9420},false,true)
+  assert(await f.menu.canOrder(order,false,true))
+  await f.menu.onConfirm(order,{total:580,balance:9420},false,true)
   f.tick()
   assert(f.held)
   f.use('sonder-seat-salon-1')
@@ -142,5 +143,58 @@ test('a paid latte and free lemonade are both set down, including when seated du
   f.use('sonder-seat-salon-2');f.tick()
   assert.equal(f.state.sonderOrder.seat,'salon-2')
   assert.equal(f.held,null)
+ }finally{f.dispose()}
+})
+
+test('同档重开从已付单恢复制作、剩余份量和配水，收据重试不会重新出餐',async()=>{
+ const db=new Map()
+ const storage={
+  async read(key){return structuredClone(db.get(key))},
+  async transact(key,version,change){
+   const {data,result}=change(structuredClone(db.get(key)))
+   db.set(key,structuredClone(data))
+   return structuredClone(result)
+  }
+ }
+ const cart=[{id:'latte',quantity:1}],receipt={requestId:'latte-1',total:580,balance:9420}
+ let f=fixture(storage)
+ try{
+  f.tick();f.use('sonder-menu')
+  const tablet=f.menu
+  assert(await tablet.canOrder(cart,false,true))
+  assert(await tablet.onConfirm(cart,receipt,false,true))
+  assert.equal(f.state.sonderOrder.status,'preparing')
+  f.dispose()
+  f=fixture(storage);await setImmediate()
+  assert.equal(f.state.sonderOrder.requestId,receipt.requestId)
+  for(let i=0;i<68;i++)f.tick()
+  assert(f.root.getObjectByName('sonder-ready-tray').visible)
+  f.use('sonder-pickup');f.use('sonder-seat-salon-1')
+  assert.equal(f.state.sonderOrder.status,'served')
+  f.use('sonder-item-salon-1-drink')
+  for(let i=0;i<14;i++)f.tick()
+  await setImmediate()
+  f.use('sonder-cup')
+  for(let i=0;i<21;i++)f.tick()
+  await setImmediate()
+  f.dispose()
+  f=fixture(storage);await setImmediate();f.tick()
+  assert.equal(f.state.sonderOrder.status,'ready')
+  assert.equal(f.state.sonderOrder.lines[0].left,2)
+  assert.match(f.held.label,/2\/3/)
+  f.use('sonder-seat-salon-2')
+  for(let i=0;i<2;i++){
+   f.use('sonder-item-salon-2-drink')
+   for(let j=0;j<14;j++)f.tick()
+   await setImmediate()
+  }
+  assert.equal(f.state.sonderOrder.status,'done')
+  f.dispose()
+  f=fixture(storage);await setImmediate();f.tick();f.use('sonder-menu')
+  assert(await f.menu.onConfirm(cart,receipt,false,true))
+  assert.equal(f.state.sonderOrder.status,'done')
+  assert.equal(f.state.sonderOrder.lines[0].left,0)
+  assert(!f.root.getObjectByName('sonder-ready-tray').visible)
+  assert.match(f.held.label,/2\/3/)
  }finally{f.dispose()}
 })

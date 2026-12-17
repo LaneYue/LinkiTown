@@ -437,7 +437,12 @@ export function mountSelfServe(ctx,startMood=()=>{}){
   grip.name='Sonder / carried serving'
 
   let job=null,t=0,phase='idle',inside=false,first=true,left=0,table=null,seat=null
-  let step=0,walking=0,entered=0
+  let step=0,walking=0,entered=0,waterProgress=null
+  function initialize(){
+    if(!first)return
+    first=false
+    for(const station of stations)station.reset()
+  }
   const previous=new T.Vector3(),local=new T.Vector3()
   const portionCount=3
   const item={model:grip,use:taste,get label(){
@@ -445,7 +450,7 @@ export function mountSelfServe(ctx,startMood=()=>{}){
   }}
   function clear(){
     if(job){job.port.add(job.vessel);job.reset()}
-    job=null;phase='idle';t=0;left=0
+    job=null;phase='idle';t=0;left=0;waterProgress=null
   }
   function hold(){
     const v=job.vessel
@@ -507,6 +512,7 @@ export function mountSelfServe(ctx,startMood=()=>{}){
       job.portion((left-ease((u-.37)/.25))/portionCount)
       if(u>=1){
         left--
+        waterProgress?.(left)
         if(!left){ctx.say(job.finish);clear()}
         else{phase='held';t=0;serve()}
       }
@@ -515,9 +521,12 @@ export function mountSelfServe(ctx,startMood=()=>{}){
   return {
     get heldItem(){return phase==='held'||phase==='tasting'?item:null},
     get canAddWater(){return !job},
-    addWater(){
-      if(job)return
-      job=stations[2];job.make(job.duration);left=portionCount
+    addWater(portions=portionCount,onChange){
+      initialize()
+      if(job||!portions)return
+      waterProgress=onChange
+      job=stations[2];job.make(job.duration);left=portions
+      job.portion(left/portionCount)
       hold();serve()
     },
     sit(at){
@@ -530,7 +539,7 @@ export function mountSelfServe(ctx,startMood=()=>{}){
       }else if(phase==='table')hold()
     },
     update({dt,inside:inShop,player,time=0,resting}){
-      if(first){first=false;for(const s of stations)s.reset()}
+      initialize()
       inside=!!player&&inShop
       if(seat&&!resting)this.sit(null)
       if(!job)return

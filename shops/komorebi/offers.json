@@ -1,4 +1,5 @@
 [
+  {"id":"pudding","name":"プリン","price":320,"cost":120,"openingStock":4,"category":"food","effects":{"satiety":20},"retired":true},
   {"id":"fig","name":"树熟无花果可可戚风","price":780,"cost":310,"openingStock":4,"category":"food","effects":{"satiety":20}},
   {"id":"citrus","name":"金橘窗 · 柑橘酸奶戚风","price":740,"cost":295,"openingStock":4,"category":"food","effects":{"satiety":20}},
   {"id":"coffee","name":"桂花澳白","price":620,"cost":245,"openingStock":4,"category":"drink","effects":{"stamina":15,"energy":10}},
