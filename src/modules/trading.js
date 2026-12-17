@@ -71,6 +71,12 @@ export function tradingModule({shops, storage, playerId = 'player', balance = 10
         emit('profileChanged', player)
         return player
       })
+      ctx.commands.handle('pickup', ({shopId, requestId}, {source}) => {
+        if (source !== 'town:street') throw Error('请通过柜台处理已付订单')
+        return requestId === undefined
+          ? ledger.pendingPickup(playerId, shopId)
+          : ledger.acceptPickup(playerId, shopId, requestId)
+      })
       ctx.commands.handle('purchase', async (order, {source}) => {
         if (source !== 'town:street') throw Error('交易需要由城镇交互触发')
         const {receipt, repeated} = await ledger.purchase(playerId, order)
@@ -102,10 +108,12 @@ export function createCheckout(ctx) {
       for (const off of unbind) off()
     }
   }
-  function buy(shopId, lines, requestId = newRequestId(), dineIn = false) {
-    return ctx.commands.execute('economy:purchase', {shopId, requestId, lines, dineIn})
+  function buy(shopId, lines, requestId = newRequestId(), dineIn = false, pickup) {
+    return ctx.commands.execute('economy:purchase', {shopId, requestId, lines, dineIn, pickup})
   }
-  return {read, buy, watch, quote, time: ctx.services.get('economy:time', 1)}
+  const pendingPickup = shopId => ctx.commands.execute('economy:pickup', {shopId})
+  const acceptPickup = (shopId, requestId) => ctx.commands.execute('economy:pickup', {shopId, requestId})
+  return {read, buy, watch, quote, pendingPickup, acceptPickup, time: ctx.services.get('economy:time', 1)}
 }
 
 export const newRequestId = () => crypto.getRandomValues(new Uint32Array(4)).join('-')

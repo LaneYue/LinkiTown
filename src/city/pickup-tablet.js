@@ -36,7 +36,7 @@ export function fillPickupTablet({config,owner,screen,content,tabs,summary,cta,c
 .river-pad.pickup .order-summary label{display:flex;align-items:center;cursor:pointer;color:#1f5c4a;padding:8px 0 16px;font-size:14px}
 .river-pad.pickup .order-summary input{width:18px;height:18px;accent-color:#245544}
 .river-pad.pickup .order-summary .total{border-top:1px dashed #cbb998;font-size:18px;font-weight:700}
-.river-pad.pickup .order-summary small{display:block;font-size:13px;line-height:1.8;color:#6e5743}
+.river-pad.pickup .order-summary small{display:block;overflow-wrap:anywhere;font-size:13px;line-height:1.8;color:#6e5743}
 .river-pad.pickup .order-summary button{margin-top:15px;color:#1a4839;padding:7px 13px;border:1px solid #b9c6b3;border-radius:7px}
 .river-pad.pickup .pad-large .pad-back{align-self:flex-start;position:sticky;top:0;background:#fffcf2}
 @media(max-width:690px){
@@ -68,6 +68,7 @@ export function fillPickupTablet({config,owner,screen,content,tabs,summary,cta,c
   screen.append(note)
   const {items}=config,basket=pickupBasket(items)
   const groups=[...new Set(items.map(item=>item.group))]
+  let ticket=null
   let current=null,extra=false,takeaway=false,submitted=false,notice='',detail=null,review=false,loading=true,balance=0
   const available=()=>Math.max(0,config.capacity?.()??items.length)
   const limit=()=>takeaway?Math.min(1,available()):available()
@@ -86,6 +87,12 @@ export function fillPickupTablet({config,owner,screen,content,tabs,summary,cta,c
   },'to-go')
   tabs.append(toggle)
   function refresh(){
+    if(ticket){
+      cta.disabled=loading||submitted
+      cta.textContent=submitted?'正在出餐…':'重试出餐'
+      summary.textContent=notice||'该笔订单已付款，重试不会再次扣款。'
+      return
+    }
     const selected=basket.lines(),limitNow=limit()
     for(const row of content.querySelectorAll('[data-choice]')){
       const item=items.find(i=>i.id===row.dataset.choice),checked=basket.has(item)
@@ -127,11 +134,26 @@ export function fillPickupTablet({config,owner,screen,content,tabs,summary,cta,c
       action('‹ 修改订单',()=>{if(!submitted){review=false;notice='';render()}}))
     content.append(sheet)
   }
+  function paidOrder(){
+    const {receipt,extra}=ticket
+    const sheet=el('div',null,'order-summary')
+    sheet.append(el('h3','已付款 · 待出餐'))
+    for(const item of receipt.items){
+      const line=el('div')
+      line.append(el('span',item.name+' × '+item.quantity),el('strong','¥'+item.price*item.quantity))
+      sheet.append(line)
+    }
+    if(extra&&config.complimentary)sheet.append(el('small',config.complimentary+'　¥0'))
+    sheet.append(el('div','已付 ¥'+receipt.total,'total'),el('small','订单号 '+receipt.requestId))
+    content.append(sheet)
+  }
   async function loadPrices(){
     loading=true;refresh()
     try{
       const current=await config.prices()
       if(owner?.aborted)return
+      ticket=current.ticket??null
+      if(ticket){loading=false;render();return}
       balance=current.balance
       current.list.forEach(({open,stock,price},i)=>{
         items[i].priceJPY=price
@@ -151,8 +173,9 @@ export function fillPickupTablet({config,owner,screen,content,tabs,summary,cta,c
     toggle.setAttribute('aria-pressed',String(takeaway))
     toggle.textContent=takeaway?'回堂食':'外带'
     content.replaceChildren();content.scrollTop=0
-    tabs.hidden=review
-    if(review)receipt()
+    tabs.hidden=review||!!ticket
+    if(ticket)paidOrder()
+    else if(review)receipt()
     else if(detail){
       const {item,scroll}=detail
       const panel=el('div',null,'pad-large')
@@ -191,11 +214,14 @@ export function fillPickupTablet({config,owner,screen,content,tabs,summary,cta,c
   cta.addEventListener('click',async()=>{
     if(loading||submitted||owner?.aborted||!screen.isConnected||screen.closest('[data-motion="closing"]'))return
     const lines=basket.lines()
-    if(!lines.length||lines.length>limit()){refresh();return}
-    if(!review){review=true;notice='';render();return}
+    if(!ticket){
+      if(!lines.length||lines.length>limit()){refresh();return}
+      if(!review){review=true;notice='';render();return}
+    }
     submitted=true;refresh()
     try{
-      await config.pay(lines,takeaway,extra)
+      if(ticket)await config.retryPickup(ticket.requestId)
+      else await config.pay(lines,takeaway,extra)
       if(screen.isConnected&&!owner?.aborted)close()
     }catch(error){
       if(!screen.isConnected||owner?.aborted)return

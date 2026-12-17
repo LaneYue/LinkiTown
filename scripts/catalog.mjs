@@ -105,6 +105,9 @@ export async function readOffers(folder) {
         (offer.stock !== undefined && (!Number.isSafeInteger(offer.stock) || offer.stock < 0))) {
       throw Error(folder + '/offers.json 请检查商品编号、名称、整数价格和库存')
     }
+    if (offer.retired !== undefined && typeof offer.retired !== 'boolean') {
+      throw Error(folder + '/offers.json 停售标记须为布尔值')
+    }
     if (offer.delivery !== undefined && !['bag', 'on-site'].includes(offer.delivery)) {
       throw Error(folder + '/offers.json 交付方式须为 bag 或 on-site')
     }

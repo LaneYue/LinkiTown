@@ -172,11 +172,36 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     const items=config.items.map(item=>({...item}))
     const byId=new Map(items.map(item=>[item.id,item]))
     let paid=false
+    const pending=()=>checkout.pendingPickup(meta.id)
     async function prices(){
       if(!live||!checkout?.buy||!checkout.read)throw Error('游戏钱包暂不可用')
+      // A paid order remains deliverable even if a price changed, a product
+      // sold out or the shop closed since checkout.
+      const ticket=await pending()
+      if(ticket)return {ticket}
       const [account,...list]=await Promise.all([checkout.read(),...items.map(item=>
         checkout.quote?.(meta.id,item.sku)??{price:item.priceJPY,open:true,stock:null})])
       return {balance:account.balance,list}
+    }
+    async function deliver({cart,receipt,extra}){
+      const id=receipt.requestId
+      try{
+        if(!live || await config.onConfirm(cart,receipt,false,extra)===false)throw Error('店铺未接单')
+        if(live)await checkout.acceptPickup(meta.id,id)
+      }catch(error){
+        throw Error('已付款，出餐尚未确认。请重试出餐，不会再次扣款。',{cause:error})
+      }
+      return receipt
+    }
+    async function retryPickup(requestId){
+      if(!live||pickupPending)throw Error('正在处理，请勿重复操作')
+      pickupPending=true
+      try{
+        const ticket=await pending()
+        if(!ticket||ticket.requestId!==requestId)throw Error('该笔订单已处理，请重新打开平板')
+        paid=true
+        return await deliver(ticket)
+      }finally{pickupPending=false}
     }
     async function pay(lines,takeaway,extra=false){
       if(!live||paid||pickupPending||!checkout?.buy)throw Error('请勿重复结账')
@@ -184,23 +209,23 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
          !lines.every(line=>byId.has(line?.id)&&Number.isSafeInteger(line.priceJPY)&&line.priceJPY>0)||
          new Set(lines.map(line=>line.id)).size!==lines.length)throw Error('请重新选择餐品')
       const cart=lines.map(({id})=>({id,quantity:1}))
-      if(!config.canOrder(cart,takeaway,extra))throw Error('订单已变化，请重新点单')
       const sale=lines.map(({id,priceJPY})=>({sku:byId.get(id).sku,quantity:1,quotedPrice:priceJPY}))
       pickupPending=true
       try{
-        const receipt=await checkout.buy(meta.id,sale,undefined,!takeaway)
+        if(!await config.canOrder(cart,takeaway,extra)||!live)throw Error('订单已变化，请重新点单')
+        const pickup=takeaway?undefined:{ids:cart.map(line=>line.id),extra}
+        const receipt=await checkout.buy(meta.id,sale,undefined,!takeaway,pickup)
         paid=true
+        if(!takeaway)return await deliver({cart,receipt,extra})
+        // Takeaway was already handed out by the inventory transaction.
         if(live){
-          try{await config.onConfirm(cart,receipt,takeaway,extra)}
-          catch(error){
-            console.error(meta.id,'成交回调失败',error)
-            announce('付款已完成，店铺未能确认出餐。请先核对钱包流水。')
-          }
+          try{await config.onConfirm(cart,receipt,true,false)}
+          catch(error){console.error(meta.id,'外带回调失败',error);announce('付款成功，请查看背包。')}
         }
         return receipt
       }finally{pickupPending=false}
     }
-    return {...config,items,prices,pay}
+    return {...config,items,prices,pay,retryPickup}
   }
   function bindPayment(config){
     if(config?.layout==='tablet' && config.service==='pickup' && typeof config.canOrder==='function' &&
