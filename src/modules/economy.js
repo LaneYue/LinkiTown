@@ -4,6 +4,7 @@ import {createInventory} from './inventory.js'
 import {createProperty, startBusiness} from './property.js'
 import {createBusiness, recordSale, takeStock} from './business.js'
 import {createTownTime} from './time.js'
+import {createResidents} from './residents.js'
 
 // Monetary values are integer yen. Stock, accounts and orders commit together.
 function amount(value, minimum = 0) {
@@ -45,7 +46,7 @@ function restoreListings(shop, {itemId, variants, limited}) {
   delete op.prices[itemId]
 }
 
-export function createEconomy({accounts, containers = [], shops, storage, now = Date.now, emit = () => {}}) {
+export function createEconomy({accounts, containers = [], shops, storage, now = Date.now, emit = () => {}, isNearby = () => false}) {
   const initial = {wallets: {}, containers: {}, shops: {}, orders: {}, nextStack: 1}
   const items = createItems()
   const migrations = new Map([[1, items.migrate]])
@@ -208,6 +209,7 @@ export function createEconomy({accounts, containers = [], shops, storage, now = 
   const players = createPlayers({read, transact, profile: storage?.profile ?? 'default'})
   const property = createProperty({shops, items, read, order, offers})
   const business = createBusiness({read, order, offers, shops, items})
+  const residents = createResidents({read, order, players, items, shops, emit, isNearby})
   const time = createTownTime({now, emit, onHour: business.onHour})
   function syncTime() {
     return transact(data => data.clock)
@@ -233,6 +235,6 @@ export function createEconomy({accounts, containers = [], shops, storage, now = 
   }
   return {
     purchase, transfer: inventory.transfer, inventory, account, statement, players, items,
-    use, property, business, snapshot, time, syncTime, reloadTime, rest
+    use, property, business, residents, snapshot, time, syncTime, reloadTime, rest
   }
 }

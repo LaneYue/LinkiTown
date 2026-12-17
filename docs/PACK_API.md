@@ -96,6 +96,36 @@ export function setup(ctx) {
 
 `economy:inventory` 的 `list()` 返回本人背包与储物容器快照。可调用 `registerContainer('basket', {name: '花篮', capacity: 6})` 添加容器。用 `economy:items` 的 `define('flower', {name: '雏菊', category: 'plant', stackSize: 10})` 登记物品，店铺的 `offers.json` 可用 `itemId` 引用返回的完整编号。含独立 `properties` 的物品堆叠上限为 1。使用时可同步返回 `{effects: {stamina: 5}}` 消耗一件，或用 `{consume: false, properties: {...}}` 保留实例并更新属性。完整签名见 [模块类型](../src/sdk/module-api.d.ts)。
 
+## 街坊与委托
+
+在 `pack.json` 声明 `"requires": ["economy"]`。用 `economy:residents` v1 注册居民后，城镇会根据日程在店门前放置角色，并在手机「街坊」和「委托」中显示对应内容。完整可运行的示例见 [rain-post](../packs/rain-post/index.js)，字段定义见 [ResidentDefinition](../src/sdk/module-api.d.ts)。
+
+```js
+export function setup(ctx) {
+  const residents = ctx.services.get('economy:residents', 1)
+  const id = residents.register('gardener', {
+    name: '阿岚', role: '园丁', coat: '#58a387',
+    schedule: [{hour: 8, shopId: 'amaniwa'}, {hour: 17, shopId: 'tsukimi'}],
+    dialogue: {hello: '早开的栀子花，雨后最香。', meet: '花都浇完了，走走吧！'},
+    favorites: ['komorebi:coffee'],
+    meetingPlaces: ['amaniwa', 'komorebi'],
+    quests: [{
+      id: 'sweet-break', title: '午后的甜点', request: '可以带一份布丁来吗？',
+      shopId: 'komorebi', itemId: 'komorebi:pudding', reward: 400, affinity: 12
+    }]
+  })
+  ctx.events.on('economy:residentChanged', event => {
+    if (event.id === id && event.action === 'deliver') console.info('委托完成', event.questId)
+  })
+}
+```
+
+- 身份由扩展 ID 和居民短名组成，例如 `garden:gardener`。委托编号只需在该居民下唯一。已有玩家的进度按这些编号保存，改名或更新台词时保持编号稳定。卸载会移除定义和模型，恢复同一扩展后可继续。
+- 日程至少一项，整点取 0 到 23，每个时刻只能出现一次。凌晨沿用前一天最后一班。地点使用店铺 ID，随地块位置和朝向自动转动。默认避开可能在同一地点见面的其他居民。可选的 `offset` 指本地横向偏移，绝对值 1.2 到 4 米，和其他居民至少相隔 1 米。
+- `await residents.list()` 读取当前档案的快照。`place` 是当前地点，`nearby` 表示能否当面操作。每份委托的 `status` 为 `available`、`active` 或 `done`，`count` 只计算背包里的目标物品。交付扣一件，按日元结算一次。已完成委托的 `reward` 和 `affinity` 显示实际所得。每日问候加 2 点好感，另可赠送一次食品或饮品，喜爱物品加 8 点，其他加 2 点。
+- `meetingPlaces` 为空时不开启邀约。达到 20 点好感后可在手机上预约下个整点。快照中的 `appointment` 为空或包含 `waiting`、`here`、`met` 三种状态之一。`start` 与 `end` 从第 1 天零时起按小时计，约定有效期为 `[start, end)`。赴约加 5 点好感，每天限一次。
+- 居民增减触发 `economy:residentsChanged`。当面互动、发出或取消邀约由城镇手机执行，事务成功后发出 `economy:residentChanged`。同一请求重试不会再次发出。其他标签页的变动通过 `economy:ledgerChanged` 通知，可重新读取快照。
+
 ## 时间与经营
 
 声明依赖 `economy` 后可以读取当前档案的时间、资产与经营信息。时间按游戏内日历计算，`schedule` 每天触发一次，返回取消函数。回调只在扩展运行期间有效。进度和经营结算在同一事务内提交，同步成功后再通知监听者。

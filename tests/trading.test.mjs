@@ -167,7 +167,9 @@ test('同档案另一页结算后通知手机重读经营报表，不重复写�
     {id: 'town:phone', requires: ['economy'], setup(ctx) {
       const business = ctx.services.get('economy:business', 1)
       ctx.events.on('economy:purchased', sale => sales.push(sale))
-      setupPhone(ctx, {register() {}, refreshShop() { reports.push(business.report(shopId)) }})
+      setupPhone(ctx, {clock: {}, date: {}, register() {}, refresh() {}, refreshShop() {
+        reports.push(business.report(shopId))
+      }})
     }}
   ])
   t.after(runtime.dispose)

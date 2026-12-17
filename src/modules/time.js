@@ -1,6 +1,6 @@
 // One real second per game minute. A suspended session catches up at most one game day.
 const dayLength = 1440
-const initialMinute = 21 * 60
+export const initialMinute = 21 * 60
 const two = number => String(number).padStart(2, '0')
 
 function start(wall) {

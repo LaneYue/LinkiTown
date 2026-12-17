@@ -8,7 +8,7 @@ import {createWorld} from '../runtime/world/index.js'
 export {cellAt as lotAt} from './layout.js'
 
 // Shops and their surroundings share one transform. Only the ground is hidden for reflections.
-export function createStreet(scene,home,catalog,startAt,checkout,layout=createLayout(catalog)){
+export function createStreet(scene,home,catalog,startAt,checkout,layout=createLayout(catalog),residents){
   const world=createWorld(scene)
   const tenants=new Map(catalog.map(shop=>[shop.meta.lot,shop]))
   const {minX,maxX,minZ,maxZ}=layout
@@ -73,7 +73,7 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     const margin=SIDE/2-RADIUS
     if(x<minX-margin || x>maxX+margin || z<minZ-margin || z>maxZ+margin)return false
     const plot=layout.atWorld(x,z)
-    if(!plot || world.closed)return false
+    if(!plot || world.closed || residents?.blocks(x,z))return false
     if(plot.lot===0 || plot.empty)return true
     const tile=loaded.get(plot.lot)
     const local=toLocal(plot,x,z)
@@ -82,6 +82,7 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   }
   function frame(time,dt,walker,rainLevel,visitLot){
     if(walker)current=layout.atWorld(walker.position.x,walker.position.z)??current
+    residents?.update(time)
     for(const tile of loaded.values()){
       tile.rain(time,rainLevel)
       try{tile.shop?.update(time,dt,walker?.position)}catch(error){failed(tile,error)}
@@ -96,9 +97,15 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     }
   }
   function pick(camera,x=0,y=0){
+    const resident=residents?.pick(camera,x,y)
+    if(resident)return resident
     const tile=loaded.get(current.lot)
-    try{return tile?.shop?.pick(camera,x,y)??null}
-    catch(error){failed(tile,error);return null}
+    try{
+      const item=tile?.shop?.pick(camera,x,y)
+      if(item)return item
+    }catch(error){failed(tile,error);return null}
+    // Center aim assists conversation only when neither model nor shop was hit.
+    return x===0 && y===0 ? residents?.facing(camera)??null : null
   }
   function action(item){
     if(!item?.use)return home.store.action(item)

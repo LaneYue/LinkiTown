@@ -1,3 +1,8 @@
+// Giving an item removes one unit without applying its personal use effect.
+export function removeOne(slots, slot) {
+  if (--slot.quantity === 0) slots.splice(slots.indexOf(slot), 1)
+}
+
 // A stack has one stable ID. Items with private properties always occupy their own slot.
 export function createItems() {
   const definitions = new Map()
@@ -74,8 +79,7 @@ export function createItems() {
 
   function use(data, actor, id, players) {
     const slots = data.containers[actor].slots
-    const index = slots.findIndex(slot => slot.id === id)
-    const slot = slots[index]
+    const slot = slots.find(row => row.id === id)
     if (!slot) throw Error('背包中没有这件物品')
     const spec = definitions.get(slot.itemId)
     if (!spec?.onUse && !spec?.effects) throw Error('这件物品无法使用')
@@ -93,7 +97,7 @@ export function createItems() {
         if (spec.limit !== 1) throw Error('独立属性需要单件物品')
         slot.properties = structuredClone(result.properties)
       }
-    } else if (--slot.quantity === 0) slots.splice(index, 1)
+    } else removeOne(slots, slot)
     return {itemId: slot.itemId, name: spec.name, effects: result.effects ?? {}}
   }
   return {define, bind, describe, add, use, migrate, has: id => definitions.has(id)}

@@ -73,6 +73,67 @@ export interface TimeService {
   seconds(): number
   schedule(time: string, run: (time: Readonly<WorldTime>) => void): () => void
 }
+export interface Errand {
+  id: string
+  title: string
+  request: string
+  thanks?: string
+  shopId: string
+  itemId: string
+  reward: number
+  affinity: number
+}
+export interface ResidentDefinition {
+  name: string
+  role: string
+  coat?: string
+  offset?: number
+  schedule: Array<{hour: number, shopId: string}>
+  dialogue: {hello: string, friend?: string, gift?: string, meet?: string}
+  favorites?: string[]
+  meetingPlaces?: string[]
+  quests?: Errand[]
+}
+export interface MeetingPlace {id: string, name: string}
+export interface ResidentSnapshot {
+  id: string
+  name: string
+  role: string
+  coat: string
+  offset: number
+  place: MeetingPlace
+  nearby: boolean
+  affinity: number
+  friendAt: number
+  greeting: string
+  greeted: boolean
+  gifted: boolean
+  met: boolean
+  schedule: Array<{hour: number, place: MeetingPlace}>
+  gifts: Array<{id: string, itemId: string, name: string, quantity: number, favorite: boolean}>
+  meetingPlaces: MeetingPlace[]
+  appointment: null | {
+    id: string, shopId: string, place: MeetingPlace, start: number, end: number,
+    status: 'waiting' | 'here' | 'met', met: boolean
+  }
+  quests: Array<Errand & {
+    source: MeetingPlace, itemName: string, count: number, status: 'available' | 'active' | 'done'
+  }>
+}
+export interface ResidentService {
+  register(name: string, definition: ResidentDefinition): string
+  list(): Promise<ResidentSnapshot[]>
+}
+export type ResidentReceipt = {requestId: string, actor: string, id: string, day: number} & (
+  | {action: 'accept', questId: string}
+  | {action: 'deliver', questId: string, itemId: string, gain: number, message: string,
+      title: string, delta: number, balance: number}
+  | {action: 'greet', gain: number, message: string}
+  | {action: 'meet', inviteId: string, gain: number, message: string}
+  | {action: 'gift', itemId: string, gain: number, message: string}
+  | {action: 'invite', shopId: string, inviteId: string}
+  | {action: 'cancel', inviteId: string}
+)
 export interface PurchaseReceipt {
   requestId: string
   actor: string
@@ -103,6 +164,8 @@ export interface ModuleContext {
   }
   events: {
     on(key: 'economy:purchased', listener: (receipt: PurchaseReceipt) => void): () => void
+    on(key: 'economy:residentsChanged', listener: (change: {id: string}) => void): () => void
+    on(key: 'economy:residentChanged', listener: (receipt: ResidentReceipt) => void): () => void
     on(key: 'economy:minute' | 'economy:newDay', listener: (time: WorldTime) => void): () => void
     on<T>(key: string, listener: (data: T) => void): () => void
     emit(name: string, data?: unknown): void
@@ -120,6 +183,7 @@ export interface ModuleContext {
     }
     get(key: 'town:ui:apps', version: 1): AppService
     get(key: 'economy:time', version: 1): TimeService
+    get(key: 'economy:residents', version: 1): ResidentService
     get(key: 'economy:account', version: 1): {
       read(): Promise<{balance: number, items: Record<string, number>}>
       statement(): Promise<{balance: number, transactions: Array<{title: string, delta: number, balance: number}>}>
