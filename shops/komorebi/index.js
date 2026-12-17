@@ -1,159 +1,310 @@
 import * as T from 'three'
-import offers from './offers.json' with {type:'json'}
+import {orderDesk} from './tablet.js'
+import {mountSelfServe} from './self-serve.js'
+import {buildShell} from './shell.js'
+import {buildInterior} from './interior.js'
+import {mountCoffeeStation} from './coffee-station.js'
+import {product} from './products.js'
+import {createJazz} from './jazz.js'
+import {createService,menu,types,STEPS} from './service.js'
+import {photos} from './photos.js'
 
-// 静物按形状合批。明暗写进顶点色，同一盏灯在店里和街面的倒影里都一样暖。
-function stillLife(root){
-  const cube=new T.BoxGeometry(), tube=new T.CylinderGeometry(1,1,1,16)
-  const leaf=new T.IcosahedronGeometry(1,0), shade=new T.CylinderGeometry(.37,1,1,16)
-  const batches=new Map(), pose=new T.Object3D()
-  const add=shape=>(x,y,z,w,h,d,color,rx=0,ry=0,rz=0)=>{
-    pose.position.set(x,y,z)
-    pose.scale.set(w,h,d)
-    pose.rotation.set(rx,ry,rz)
-    pose.updateMatrix()
-    if(!batches.has(shape))batches.set(shape,[])
-    batches.get(shape).push([pose.matrix.clone(),new T.Color(color)])
-  }
-  function bake(){
-    const paint=new T.MeshBasicMaterial({vertexColors:true})
-    for(const [shape,parts] of batches){
-      const n=shape.attributes.normal, tones=[]
-      for(let i=0;i<n.count;i++){
-        const k=n.getY(i)>.6?1.2:n.getY(i)<-.6?.46:n.getX(i)>.4?.71:n.getZ(i)>.45?1:.82
-        tones.push(k,k,k)
-      }
-      shape.setAttribute('color',new T.Float32BufferAttribute(tones,3))
-      const mesh=new T.InstancedMesh(shape,paint,parts.length)
-      parts.forEach(([matrix,color],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color)})
-      root.add(mesh)
-    }
-  }
-  return {box:add(cube),round:add(tube),oval:add(leaf),cone:add(shade),bake}
+function block(parent,n,dimensions,position,color,ops={}) {
+  const mesh=new T.Mesh(new T.BoxGeometry(...dimensions),
+    new T.MeshBasicMaterial({color,...ops}))
+  mesh.position.set(...position)
+  mesh.name=n
+  parent.add(mesh)
+  return mesh
 }
+function adjustText(sign,name,yaw=0){
+  sign.name=name;sign.rotation.y=yaw;return sign
+}
+const paper={bg:'#eadaba',fg:'#2d453a'}
+const dark={bg:'#324e40',fg:'#fff0c8'}
+const items=menu.map(({id,sku,group,label,detail,priceJPY,course})=>({
+  id,sku,group,label,detail,priceJPY,pickupSlot:course,image:photos[id]
+}))
 
-/** @param {import('../../src/city/shop-api').ShopContext} ctx */
 export function createShop(ctx){
-  const {box,round,oval,cone,bake}=stillLife(ctx.root)
-  const ink=0x2c2331, pine=0x1a544e, wood=0x804538, honey=0xd38a55
-  const cream=0xffdfae, brass=0xe6ad5a, lamp=0xfff7c6, red=0xae4341
-  const menu={bg:'#193b39',fg:'#fff2c0'}
-  function pendant(x,z,y){
-    round(x,(2.735+y)/2,z,.012,2.735-y,.012,ink)
-    cone(x,y,z,.246,.171,.246,pine)
-    round(x,y-.09,z,.25,.025,.25,brass)
-    oval(x,y-.104,z,.17,.093,.17,lamp)
-  }
-  function plant(x,z){
-    ctx.block(x,z,.48,.48)
-    round(x,.204,z,.25,.4,.25,0xb85539)
-    round(x,.38,z,.277,.083,.277,0xe18858)
-    for(let i=0;i<17;i++){
-      const a=i*2.4,h=.24+.031*i
-      oval(x+.19*Math.cos(a),.38+h*.6,z+.19*Math.sin(a),.105,h*.63,.1,
-        [0x277468,0x51865c,0x80ad67][i%3],.48*Math.sin(a),0,-.48*Math.cos(a))
-    }
-  }
-  // 店面朝向 +Z。墙和窗各有碰撞，门口中央的两米留空。
-  box(0,1.8,-4.94,8,3.6,.12,cream)
-  ctx.block(0,-4.94,8,.12)
-  for(let i=0;i<32;i++)box(i*.25-3.875,.026,-2,.248,.05,6,i%2?0xc48157:0xba744c)
-  for(const s of [-1,1]){
-    ctx.block(s*3.94,-2,.12,6)
-    ctx.block(s*2.5,1,3,.12)
-    box(s*3.94,1.78,-3.66,.12,3.56,2.68,cream)
-    box(s*3.94,.52,-.66,.12,1.04,3.32,pine)
-    ctx.box(s*3.94,1.9,-.66,.02,1.85,3.32,0x8ad7ff,{opacity:.13})
-    for(let k=0;k<=4;k++)box(s*3.94,1.55,1-k*.83,.16,3.1,.075,ink)
-    box(s*2.5,.271,1,3,.542,.13,pine)
-    ctx.box(s*2.5,1.66,1,3,2.25,.016,0x93d0ec,{opacity:.1})
-    for(let k=0;k<=3;k++)box(s*(1+k),1.4,1,.084,2.8,.19,ink)
-    for(const y of [.56,2.25])box(s*2.5,y,1,3.06,.073,.19,wood)
-    box(s*2.5,.62,1,3,.026,.17,brass)
-    plant(s*3.57,1.53)
-    // 窗边长椅、双人桌和吊灯
-    box(s*3.47,.29,-.7,.8,.48,3.04,red)
-    box(s*3.75,.71,-.7,.22,.8,3.04,red)
-    ctx.block(s*3.47,-.7,.8,3.04)
-    for(const z of [-1.48,.08]){
-      const x=s*2.62
-      ctx.block(x,z,.88,.88)
-      round(x,.4,z,.057,.72,.057,ink)
-      round(x,.76,z,.49,.062,.49,honey)
-      round(x,.85,z,.054,.112,.054,cream)
-      oval(x,.99,z,.078,.108,.08,0xe76951)
-      pendant(x,z,2.21)
-    }
-  }
-  // 深绿条纹雨篷、铜边灯箱与屋脊
-  box(0,3.14,-2,8.16,.92,6.18,wood)
-  box(0,3.65,-2,8.49,.18,6.52,ink)
-  for(let i=-18;i<=18;i++)box(i*.226,3.74,-2,.158,.05,6.37,0x3c4860)
-  for(let i=-12;i<=12;i++){
-    const x=i*.33,color=i%3?pine:0xffce86
-    box(x,2.69,1.59,.33,.086,1.26,color,.32)
-    box(x,2.4,2.18,.33,.22,.05,color)
-    box(x,2.31,2.205,.33,.024,.025,brass)
-  }
-  box(0,3.15,1.15,4.86,.86,.16,ink)
-  box(0,3.15,1.24,4.76,.79,.04,brass)
-  ctx.sign('木 漏 れ 日 喫 茶',0,3.15,1.266,4.64,.706,{bg:'#ffe5aa',fg:'#583328'})
-  ctx.sign('KOMOREBI  COFFEE',4.088,3.14,-.68,3.45,.57,{...menu,yaw:Math.PI/2})
-  for(const x of [-2.9,-2,2,2.9])pendant(x,1.49,2.31)
-  box(-1.94,.59,1.88,.93,1.18,.14,wood)
-  ctx.block(-1.94,1.88,.93,.14)
-  const board=ctx.sign('営業中',-1.94,.858,1.955,.811,.423,menu)
-  ctx.sign('OPEN  18–02',-1.94,.371,1.955,.811,.534,menu)
-  ctx.interact(board,()=>ctx.say('木漏れ日喫茶 · 欢迎来躲雨。今晚的招牌是手冲咖啡。'))
+  const shell=buildShell(ctx),room=buildInterior(ctx),machine=mountCoffeeStation(ctx)
+  const jazz=createJazz(),service=createService(ctx.state)
+  const root=ctx.root
+  let floorInside=false,playerFloor=0,welcome=false,currentSeat=null,active=null,displayKey=''
+  const notify=text=>ctx.say(text)
+  const [x,y,z]=room.counter
+  const [dx,dy,dz]=room.display
 
-  // 后墙的咖啡豆罐与吧台
-  box(0,.538,-3.02,5.92,.986,.78,wood)
-  ctx.block(0,-3.02,6,.92)
-  for(let i=-14;i<=14;i++)box(i*.2,.57,-2.616,.158,.95,.042,honey)
-  box(0,1.075,-3.02,6,.112,.92,ink)
-  ctx.sign('今夜の珈琲',0,1.9,-4.86,2.4,1.06,menu)
-  for(const s of [-1,1]){
-    pendant(s*1.21,-2.99,2.12)
-    box(s*2.57,1.56,-4.75,2.36,2.14,.19,pine)
-    for(const y of [.99,1.54,2.09]){
-      box(s*2.57,y,-4.56,2.41,.06,.46,wood)
-      for(let i=0;i<7;i++){
-        const x=s*(1.64+i*.31)
-        round(x,y+.195,-4.5,.119,.33,.119,[honey,cream,red][i%3])
-        round(x,y+.354,-4.5,.124,.045,.124,brass)
-        box(x,y+.207,-4.381,.12,.118,.008,ink)
-      }
+  const desk=orderDesk(root,room.counter)
+  const pickupMat=block(root,'sonder-pickup-mat',[.404,.008,.35],[x-.094,y+.004,z-.23],0x5e5746)
+  const pickupTray=new T.Group();pickupTray.name='sonder-ready-tray'
+  pickupTray.position.set(x-.094,y+.013,z-.23);root.add(pickupTray)
+  block(pickupTray,'low sides double-woven tray',[.38,.013,.313],[0,.008,0],0x4c3a25)
+  block(pickupTray,'natural linen lined tray',[.357,.004,.287],[0,.017,0],0xc0a682)
+  const selfServe=mountSelfServe(ctx,startMood)
+
+  const caseGroup=new T.Group();caseGroup.name='sonder-pastry-case'
+  caseGroup.position.set(dx,dy,dz-.20);root.add(caseGroup)
+  const glass={transparent:true,opacity:.065,depthWrite:false}
+  block(caseGroup,'pastry case smoked silver plinth',[.58,.026,.70],[0,.013,0],0x756754)
+  block(caseGroup,'glass cake counter lid',[.572,.013,.68],[0,.226,0],0xc5d7c7,glass)
+  block(caseGroup,'glass cake counter aisle pane',[.012,.208,.67],[.281,.119,0],0x9dbeb4,glass)
+  block(caseGroup,'glass cake counter nose',[.56,.208,.01],[0,.119,.343],0xafc8c4,glass)
+  for(const a of [-1,1]) for(const b of [-1,1])
+    block(caseGroup,'brass glass case post',[.012,.214,.012],[a*.274,.119,b*.334],0x938067)
+  block(caseGroup,'pastry case warm edge',[.012,.013,.68],[.278,.227,0],0xffd69c)
+  for(const [id,d] of [['fig',-.135],['citrus',.135]]){
+    const sweet=product(id);sweet.scale.setScalar(.90);sweet.position.set(0,.029,d);sweet.rotation.y=Math.PI*.45;caseGroup.add(sweet)
+  }
+  adjustText(ctx.sign('今日のケーキ',dx+.307,dy+.067,dz-.155,.335,.107,paper),'sonder-cake-menu',Math.PI/2)
+  const recycle=new T.Group();recycle.name='retained table props';recycle.visible=false
+  root.add(recycle)
+  const cached=new Map()
+  function getPiece(id,left){
+    const k=id+':'+left
+    if(!cached.has(k)){
+      const asset=product(id,{serving:left/STEPS,coaster:false})
+      recycle.add(asset)
+      cached.set(k,asset)
+    }
+    return cached.get(k)
+  }
+  function sweep(host){
+    for(const child of [...host.children]){
+      if(!child.userData.sonderPortion)continue
+      recycle.add(child)
+      child.position.set(0,0,0);child.rotation.set(0,0,0)
     }
   }
-  // 吧台上两块可点击的价牌，点咖啡时杯口会冒热气。
-  round(-.58,1.147,-2.91,.15,.03,.15,cream)
-  round(-.58,1.23,-2.91,.093,.15,.093,cream)
-  round(-.58,1.308,-2.91,.085,.01,.085,wood)
-  round(.58,1.155,-2.91,.21,.04,.21,cream)
-  cone(.58,1.259,-2.91,.146,.168,.146,brass)
-  oval(.58,1.365,-2.91,.05,.052,.05,red)
-  bake()
-  const steam=new T.Mesh(new T.IcosahedronGeometry(.07,1),new T.MeshBasicMaterial({color:lamp,transparent:true,depthWrite:false}))
-  ctx.root.add(steam)
-  steam.position.set(-.58,1.35,-2.91)
-  steam.visible=false
-  let age=8
-  function sell(x,sku,serve){
-    const offer=offers.find(offer=>offer.id===sku)
-    const card=ctx.priceTag
-      ? ctx.priceTag(offer,x,1.022,-2.548,.78,.22,menu)
-      : ctx.sign(offer.name+'  ¥'+offer.price,x,1.022,-2.548,.78,.22,menu)
-    if(ctx.sell)ctx.sell(card,sku,serve)
-    else ctx.interact(card,serve)
+  function putPiece(host,id,left,position,yaw){
+    const piece=getPiece(id,left)
+    piece.userData.sonderPortion=true
+    host.add(piece)
+    piece.position.set(...position);piece.rotation.set(0,yaw,0)
+    return piece
   }
-  sell(-.58,'coffee',()=>{age=0;ctx.say('给你一杯刚冲好的咖啡。坐在窗边听会儿雨吧。')})
-  sell(.58,'pudding',()=>ctx.say('今晚的布丁有一点苦，是焦糖的味道。'))
-  return {update({dt}){
-    age+=dt
-    steam.visible=age<8
-    if(!steam.visible)return
-    const f=age%1
-    steam.position.set(-.58+.046*Math.sin(5*f),1.35+f*.42,-2.91)
-    steam.scale.set(.5+f,1.38,.54+f)
-    steam.material.opacity=.42*Math.sin(Math.PI*f)
-  }}
+  const tableMap=new Map()
+  const coaster=new T.MeshBasicMaterial({color:0xcab698})
+  const hem=new T.MeshBasicMaterial({color:0xb67464})
+  const stain=new T.MeshBasicMaterial({color:0x78523e,transparent:true,opacity:.23,depthWrite:false})
+  const tmp=new T.Vector3()
+  function getTable(seat) {
+    const at=new T.Vector3(...seat.table)
+    const front=new T.Vector3(seat.x-at.x,0,seat.z-at.z)
+    if(front.lengthSq()<.0001)front.z=1
+    front.normalize()
+    const left=new T.Vector3(-front.z,0,front.x)
+    const cake=at.clone().addScaledVector(left,.117)
+    const drink=at.clone().addScaledVector(left,-.106).addScaledVector(front,-.036)
+    const cupMat=new T.Mesh( new T.BoxGeometry(.13,.003,.13),hem )
+    const cupFace=new T.Mesh(new T.BoxGeometry(.117,.003,.117),coaster)
+    const ring=new T.Mesh(new T.RingGeometry(.027,.029,26,1,.12,5.10),stain)
+    ring.rotation.x=-Math.PI/2
+    cupMat.position.copy(drink).y+=.003;cupFace.position.copy(drink).y+=.0045
+    ring.position.copy(drink).y+=.007
+    const bowl=new T.Group(), beverage=new T.Group(), set=new T.Group()
+    const fork=new T.Group();fork.name='sonder-dessert-fork'
+    const forkMetal=0xddd0b3
+    block(fork,'fork satin handle',[.012,.008,.091],[0,0,.027],forkMetal)
+    block(fork,'fork shoulder',[.024,.007,.030],[0,0,-.023],forkMetal)
+    for(let i=0;i<4;i++)block(fork,'four slender tines',[.0032,.006,.021],[(i-1.5)*.006,0,-.043],0xe7d7bd)
+    fork.position.copy(cake).addScaledVector(left,.103).addScaledVector(front,.045)
+    fork.position.y+=.009
+    const forkHome=fork.position.clone()
+    set.add(cupMat,cupFace,ring,bowl,beverage,fork);root.add(set)
+    bowl.position.copy(cake).y+=.006;beverage.position.copy(drink).y+=.008
+    const aim=course=>{
+      const p=course==='cake'?cake:drink
+      // This visible only to raycasting; outlines refer to the placement, not a hidden hand.
+      const target=block(set,'sonder-item-'+seat.id+'-'+course,
+        course==='cake'?[.20,.065,.18]:[.125,.11,.12],[p.x,p.y+(course==='cake'?.04:.065),p.z],
+        0xd5b894,{colorWrite:false,depthWrite:false})
+      ctx.interact(target,()=>take(seat.id,course),1.45)
+      return target
+    }
+    const yaw=Math.atan2(front.x,front.z)
+    fork.rotation.y=yaw+.22
+    return {set,bowl,beverage,aimCake:aim('cake'),aimDrink:aim('drink'),cupMat,cupFace,ring,fork,forkHome,yaw}
+  }
+  function startMood(){jazz.start?.()}
+  function counterMenu(){
+    if(!floorInside||playerFloor!==1){notify('进店后，用一楼吧台的平板点单。');return}
+    if(!service.available){
+      notify(({preparing:'这单正在制作，入座后会送到桌上。',ready:'托盘已备好，请到右侧取餐。',carrying:'你端着托盘，找个座位吧。',served:'请先享用桌上的餐点。'})[service.order.status])
+      return
+    }
+    startMood()
+    const opened=ctx.openMenu?.({
+      title:'Sonder · 种子',layout:'tablet',service:'pickup',tabletDisplay:desk.glass.parent,
+      note:'堂食入座后上桌，外带放入背包。两层均有免费柠檬水。',items,
+      capacity:()=>service.available?2:0,
+      complimentary:selfServe.canAddWater?'加一杯柠檬水':undefined,
+      canOrder:(cart,pack,water)=>floorInside&&playerFloor===1&&service.available&&
+        (!pack||cart.length===1)&&(!water||!pack&&selfServe.canAddWater)&&service.validCart(cart),
+      onConfirm:(cart,receipt,pack,water)=>{
+        if(!receipt)return false
+        const paid='已结账 ¥'+receipt.total+'，余额 ¥'+receipt.balance+'。'
+        if(pack){notify(paid+types[cart[0].id].label+'已放进背包。');return true}
+        if(!service.place(cart,receipt))return false
+        if(water)selfServe.addWater()
+        const drink=service.order.lines.find(l=>l.course==='drink')
+        if(drink)machine.brew(drink.id)
+        notify(paid+(drink?'正在制作。':'正在装盘。'))
+        renderService()
+        return true
+      }
+    })
+    if(!opened)notify('请使用支持柜台平板的街区版本。')
+  }
+  ctx.interact(desk.glass,counterMenu,2.4)
+  function collect(){
+    if(!floorInside||playerFloor!==1)return
+    startMood()
+    if(!service.pickup()){
+      notify(service.order?.status==='preparing'?'这杯还在制作。':service.order?.status==='carrying'?'你已经端着托盘了。选一张椅子吧。':'在吧台平板点单，做好后在这里取。')
+      return
+    }
+    notify('托盘已取。选座坐下，甜点和饮品会放到手边。')
+    renderService()
+  }
+  ctx.interact(desk.pickup,collect,2.25)
+  ctx.interact(pickupMat,collect,2.25)
+  const named=(mesh,name)=>{if(mesh?.isMesh)mesh.name=name;return mesh?.isMesh?mesh:null}
+  const speaker=named(room.speaker??room.targets?.speaker,'sonder-jazz')
+    ?? adjustText(ctx.sign('JAZZ　/　ON・OFF',x-.80,y+.24,z+.49,.53,.136,dark),'sonder-jazz',.20)
+  ctx.interact(speaker,()=>{
+    const now=jazz.toggle()
+    notify(now?'黑胶轻响：《四米巷的雨》。':'店内爵士已暂停。')
+  },2.35)
+  // Standalone nearby previews on physical objects never charge the account.
+  for(const [key,id] of [['espresso','flat-white'],['tap','ume'],['grinder','grinder']]){
+    const target=named(machine.targets?.[key],'sonder-station-'+key)
+    if(!target)continue
+    ctx.interact(target,()=>{
+      if(!floorInside||service.order?.status==='preparing')return
+      startMood()
+      machine.brew(id)
+      notify({espresso:'暖过的瓷杯，接两道浓缩。',tap:'酒液沿杯壁落下，杯顶留一层薄沫。',grinder:'现磨一份，闻到一点烘烤坚果的香。'}[key])
+    },3.25)
+  }
+  for(const seat of room.seats){
+    const id=String(seat.id);seat.id=id
+    tableMap.set(id,getTable(seat))
+    const target=named(seat.mesh,'sonder-seat-'+id)
+    if(!target || !ctx.rest)continue
+    ctx.interact(target,()=>{
+      if(!floorInside)return
+      startMood()
+      if(!ctx.rest(seat.eye??[seat.x,seat.y,seat.z],seat.look)){
+        currentSeat=null;selfServe.sit(null)
+        return
+      }
+      currentSeat=id
+      selfServe.sit(seat)
+      service.pickup()
+      if(service.serve(id)){
+        renderService()
+        notify('餐点已上桌。点击杯子或甜点享用。')
+      }
+    },2.38)
+  }
+
+  function renderService(){
+    const order=service.order
+    const k=order?JSON.stringify([order.status,order.seat,order.lines]):''
+    if(k===displayKey)return
+    displayKey=k
+    sweep(pickupTray)
+    pickupTray.visible=order?.status==='ready'
+    desk.paint(order?.status)
+    for(const table of tableMap.values()){
+      sweep(table.bowl);sweep(table.beverage)
+      table.set.visible=false
+      table.aimCake.visible=false;table.aimDrink.visible=false
+    }
+    if(!order)return
+    if(order.status==='ready'){
+      for(const line of order.lines)putPiece(pickupTray,line.id,line.left,[line.course==='cake'?-.078:.102,.023,line.course==='cake'?+.023:-.026],.30)
+    }
+    if(!['served','done'].includes(order.status)||!tableMap.has(order.seat))return
+    const table=tableMap.get(order.seat);table.set.visible=true
+    const drink=order.lines.find(line=>line.course==='drink')
+    table.fork.visible=order.lines.some(line=>line.course==='cake')
+    table.cupMat.visible=table.cupFace.visible=!!drink;table.ring.visible=!!drink&&drink.left<STEPS
+    for(const line of order.lines){
+      const isCake=line.course==='cake'
+      putPiece(isCake?table.bowl:table.beverage,line.id,line.left,[0,0,0],table.yaw)
+      ;(isCake?table.aimCake:table.aimDrink).visible=line.left>0
+    }
+  }
+  function take(seat,course){
+    if(!floorInside||currentSeat!==seat||!ctx.resting||active)return
+    const table=tableMap.get(seat),slot=course==='cake'?table.bowl:table.beverage
+    const line=service.order?.lines.find(line=>line.course===course)
+    if(!slot || !line?.left)return
+    const part=slot.children.find(o=>o.userData.sonderPortion)
+    if(!part)return
+    const vessel=course==='drink'?part.getObjectByName('sonder-vessel'):null
+    active={course,seat,item:vessel??part,vessel:!!vessel,t:0,yaw:part.rotation.y,table}
+  }
+
+  // The mount validator requires all registered target Meshes visible while
+  // building. Hide unused targets in the first update, before the first pick.
+  let first=true
+  return {
+    get quiet(){return floorInside},
+    get heldItem(){return selfServe.heldItem},
+    update(frame){
+      const {player,inside,dt,resting}=frame
+      if(first){first=false;displayKey='none';renderService()}
+      floorInside=!!player&&inside&&player.y>=-.05&&player.y<5.6
+      playerFloor=floorInside?(player.y>=2.90?2:1):0
+      if(floorInside&&!welcome){
+        welcome=true
+        notify('种子 · 在左手边的平板点单结账。沿后墙的楼梯上楼可到露台。')
+      }
+      if(!resting){
+        currentSeat=null
+        if(service.leaveSeat())renderService()
+      }
+      shell?.update?.(frame);room?.update?.(frame)
+      selfServe.update(frame)
+      machine.update?.(frame)
+      jazz.update({...frame,inside:floorInside})
+      if(service.tick(dt)){
+        if(currentSeat&&resting){service.pickup();service.serve(currentSeat)}
+        renderService()
+        if(floorInside)notify(currentSeat?'餐点已上桌，点击杯子或甜点享用。':'托盘备好了。点击「取餐」贴纸或直接入座。')
+      }
+      if(active){
+        const {item,course,seat,yaw,table,vessel}=active
+        active.t+=Math.max(0,Math.min(.10,dt||0))
+        const d=course==='drink'?.62:.49,u=Math.min(1,active.t/d)
+        const ease=Math.sin(Math.PI*u)
+        if(course==='drink'){
+          tmp.set(Math.sin(vessel?0:yaw),0,Math.cos(vessel?0:yaw)).multiplyScalar(.125*ease)
+          item.position.set(tmp.x,.19*ease,tmp.z)
+          item.rotation.x=-.25*ease*Math.cos(vessel?0:yaw)
+          item.rotation.z=.25*ease*Math.sin(vessel?0:yaw)
+        }else{
+          table.fork.position.copy(table.forkHome)
+          const cut=1-Math.abs(2*u-1)
+          table.fork.position.x+=(table.bowl.position.x-table.forkHome.x)*.68*cut
+          table.fork.position.z+=(table.bowl.position.z-table.forkHome.z)*.68*cut
+          table.fork.position.y+=.13*ease
+          table.fork.rotation.x=-.58*ease
+        }
+        if(u>=1 || currentSeat!==seat){
+          item.position.set(0,0,0);item.rotation.set(0,vessel?0:yaw,0)
+          table.fork.position.copy(table.forkHome);table.fork.rotation.x=0;active=null
+          if(currentSeat===seat&&service.consume(seat,course)){
+            const line=service.order.lines.find(line=>line.course===course)
+            if(!line.left)notify(course==='cake'?'剩下一点碎屑。':'杯垫上留下一圈浅浅的水痕。')
+            renderService()
+          }
+        }
+      }
+    },
+    dispose(){selfServe.dispose();jazz.dispose();shell?.dispose?.();room?.dispose?.();machine?.dispose?.()}
+  }
 }
