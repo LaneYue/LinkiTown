@@ -25,7 +25,7 @@ export interface ShopMenu {
   service?:'pickup'
   /** 自取平板在玩家确认支付前再次校验选择，钱包由城镇管理。 */
   complimentary?:string
-  canOrder?(cart:{id:string,quantity:number}[],takeaway:boolean,extra?:boolean):boolean
+  canOrder?(cart:{id:string,quantity:number}[],takeaway:boolean,extra?:boolean):boolean|Promise<boolean>
   /** 可拆卸的屏幕组件，只接受被点击屏幕网格的直接父组（不含底座或店铺根节点）。 */
   tabletDisplay?:Group
   seat?:number
@@ -59,7 +59,8 @@ export interface ShopMenu {
   capacity?():number
   /** 与菜位独立的可用饮品位。 */
   drinkCapacity?():number
-  onConfirm(cart:{id:string,quantity:number}[],receipt?:PurchaseReceipt,takeaway?:boolean,extra?:boolean):boolean|void
+  /** 自取堂食以 receipt.requestId 去重，确认交付后返回成功。失败时可用同一张收据重试。 */
+  onConfirm(cart:{id:string,quantity:number}[],receipt?:PurchaseReceipt,takeaway?:boolean,extra?:boolean):boolean|void|Promise<boolean|void>
   /** 旧菜单继续使用无参虚拟结账；平板在成功扣款后才清空桌面。 */
   onPay?(charge?:MenuCharge):boolean|Promise<Pick<PurchaseReceipt,'total'|'balance'>>
 }
@@ -104,7 +105,7 @@ export interface ShopContext {
 export interface ShopHooks {
   /** 暂时淡出街区总线，保留用户全局静音设置。 */
   readonly quiet?:boolean
-  /** 显示在第一人称视野里的物品，离开本铺位后仍可使用。 */
+  /** 显示在第一人称视野里的物品，离开本铺位后仍可使用。多店时后拿的优先，放下后恢复上一件。 */
   readonly heldItem?:{model:Group,label:string,use():void}|null
   /** player 为角色脚底的铺位局部坐标，inside 按其 XZ 判定。坐卧只改变视角。 */
   update?(frame: {time:number,dt:number,muted?:boolean,player:Vector3|null,inside:boolean,resting?:boolean}): void

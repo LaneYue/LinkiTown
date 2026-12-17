@@ -72,6 +72,8 @@ export function createEconomy({accounts, containers = [], shops, storage, now = 
       const skuKey = id + ':' + sku
       const itemId = offer.itemId ?? skuKey
       if (!offer.itemId) items.define(itemId, offer)
+      // Keep the definition for old inventory, but never list, restock or sell it.
+      if (offer.retired === true) continue
       const cost = amount(offer.cost ?? Math.max(1, Math.floor(price * .4)), 1)
       const openingStock = amount(offer.openingStock ?? stock ?? 4)
       catalog.set(sku, {skuKey, itemId, name: name ?? sku, price: amount(price, 1),
@@ -163,11 +165,45 @@ export function createEconomy({accounts, containers = [], shops, storage, now = 
     })
   }
 
-  async function purchase(actor, {requestId, shopId, lines, dineIn = false}) {
+  // The wallet and the pending ticket commit together. Only the shop's
+  // successful hand-off acknowledges it. Reopening a tablet never buys it again.
+  const ticketKey = (actor, shopId) => JSON.stringify([actor, shopId])
+  function pendingPickup(actor, shopId) {
+    return read(data => {
+      const ticket = data.pickups?.[ticketKey(actor, shopId)]
+      if (!ticket) return null
+      return {...ticket, receipt: entry(data.orders, ticket.requestId).receipt}
+    })
+  }
+  function acceptPickup(actor, shopId, requestId) {
+    return transact(data => {
+      const key = ticketKey(actor, shopId)
+      if (data.pickups?.[key]?.requestId !== requestId) return false
+      delete data.pickups[key]
+      return true
+    })
+  }
+
+  async function purchase(actor, {requestId, shopId, lines, dineIn = false, pickup}) {
     if (!Array.isArray(lines) || !lines.length) throw Error('订单不能为空')
     const cart = lines.map(({sku, quantity, quotedPrice}) => ({sku, quantity: amount(quantity, 1), quotedPrice}))
     // Keep old bag-order fingerprints stable. A tablet meal shares the same stock and price.
-    return order(actor, requestId, [dineIn === true ? 'dine-in' : 'purchase', shopId, cart], data => {
+    const fingerprint = [dineIn === true ? 'dine-in' : 'purchase', shopId, cart]
+    let ticket
+    if (pickup) {
+      if (dineIn !== true || !Array.isArray(pickup.ids) || pickup.ids.length !== cart.length ||
+          !pickup.ids.every(id => typeof id === 'string' && id.trim())) throw Error('堂食凭单无效')
+      ticket = {requestId, extra: pickup.extra === true,
+        cart: cart.map(({quantity}, i) => ({id: pickup.ids[i], quantity}))}
+      fingerprint.push(ticket)
+    }
+    return order(actor, requestId, fingerprint, data => {
+      if (ticket) {
+        const key = ticketKey(actor, shopId)
+        data.pickups ??= {}
+        if (data.pickups[key]) throw Error('有已付款的餐点尚未出餐，请重试出餐')
+        data.pickups[key] = ticket
+      }
       const shop = entry(data.shops, shopId)
       const backpack = data.containers[actor]
       let total = 0, cost = 0
@@ -241,7 +277,7 @@ export function createEconomy({accounts, containers = [], shops, storage, now = 
     })
   }
   return {
-    purchase, transfer: inventory.transfer, inventory, account, statement, players, items,
+    purchase, pendingPickup, acceptPickup, transfer: inventory.transfer, inventory, account, statement, players, items,
     use, property, business, residents, snapshot, time, syncTime, reloadTime, rest
   }
 }
