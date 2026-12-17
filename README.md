@@ -7,7 +7,7 @@
   <a href="docs/ARCHITECTURE.md">项目架构</a>
 </p>
 
-![月见坂雨夜商店街：从空中俯瞰便利店、咖啡馆、居酒屋和住宅](docs/screenshots/town-overview.jpg)
+![月见坂雨夜商店街：从空中俯瞰六家正式店铺，两排店门朝向中央街道](docs/screenshots/town-overview.jpg)
 
 LinkiTown 以 **Three.js** 渲染街区，用 **Rapier** 处理角色移动和碰撞。你可以从空中落到店门前，沿街走进不同的店，购物、使用背包和经营咖啡馆。每家店都有自己的铺位，贡献者可以独立装修和提交。
 
@@ -26,11 +26,11 @@ npm run dev
 
 ## 实机预览
 
-| 从空中落地，走进街区 | 在游戏内手机查看角色、背包、钱包与资产 |
+| 从空中落地，走进街区 | 新版游戏内手机：街坊、委托、背包和钱包 |
 | --- | --- |
-| ![在木漏れ日喫茶门前的第一人称视角](docs/screenshots/street-walk.jpg) | ![LinkiTown 游戏内手机主页](docs/screenshots/town-phone.jpg) |
+| ![在木漏れ日喫茶门前的第一人称视角](docs/screenshots/street-walk.jpg) | ![LinkiTown 新版手机主页，显示街坊、委托和钱包入口](docs/screenshots/town-phone.jpg) |
 
-截图来自当前版本的共享构建；未使用私有角色模型。
+实机截图来自 [`ef5091a`](https://github.com/LaneYue/LinkiTown/commit/ef5091a2f30444f00ee94650a09eeffa36fa56e7) 的共享构建：全镇总览展示两排六家正式店铺，未加入示例店或私有角色模型。
 
 ## 操作速查
 
@@ -48,10 +48,10 @@ npm run dev
 
 ## 贡献你的店铺
 
-先在 Issue 里约定店铺 ID、编号、网格坐标和门的朝向，再在自己的分支生成模板。下面的例子在便利店正对面开一家门朝北的店：
+先在 Issue 里约定店铺 ID、编号、网格坐标和门的朝向，再在自己的分支生成模板。下面的例子在第二排的东端开一家门朝北的店：
 
 ```sh
-npm run new:shop -- my-shop --at 0 1 --facing north
+npm run new:shop -- my-shop --at 3 1 --facing north
 npm run dev:shop -- my-shop
 ```
 
