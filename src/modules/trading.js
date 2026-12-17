@@ -102,10 +102,10 @@ export function createCheckout(ctx) {
       for (const off of unbind) off()
     }
   }
-  function buy(shopId, lines, requestId = newRequestId()) {
-    return ctx.commands.execute('economy:purchase', {shopId, requestId, lines})
+  function buy(shopId, lines, requestId = newRequestId(), dineIn = false) {
+    return ctx.commands.execute('economy:purchase', {shopId, requestId, lines, dineIn})
   }
-  return {read, buy, watch, time: ctx.services.get('economy:time', 1)}
+  return {read, buy, watch, quote, time: ctx.services.get('economy:time', 1)}
 }
 
 export const newRequestId = () => crypto.getRandomValues(new Uint32Array(4)).join('-')

@@ -5,6 +5,9 @@ import {moveTablet} from './tablet-motion.js'
 export function readMenu(config){
   if(!Array.isArray(config?.items) || !config.items.length || config.items.length>64 ||
       typeof config.onConfirm!=='function' ||
+      (config.canOrder!==undefined&&typeof config.canOrder!=='function') ||
+      (config.service!==undefined&&config.service!=='pickup') ||
+      (config.service==='pickup'&&config.complimentary!==undefined&&typeof config.complimentary!=='string') ||
       (config.capacity!==undefined && typeof config.capacity!=='function') ||
       (config.maxPlaces!==undefined && (!Number.isSafeInteger(config.maxPlaces)||config.maxPlaces<1)) ||
       (config.drinkCapacity!==undefined && typeof config.drinkCapacity!=='function') ||
@@ -12,12 +15,15 @@ export function readMenu(config){
   const ids=new Set(),items=[]
   for(const item of config.items){
     if(!item)return null
-    const {id,group,label,detail,image,priceJPY,variant}=item
+    const {id,group,label,detail,image,priceJPY,variant,pickupSlot,sku}=item
     if(![id,group,label,image].every(v=>typeof v==='string'&&v.length) || ids.has(id) ||
       !Number.isSafeInteger(priceJPY) || priceJPY<0 ||
       !/^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+=*$/i.test(image))return null
+    if(config.service==='pickup'&&pickupSlot!==undefined&&
+        (typeof pickupSlot!=='string'||!pickupSlot.trim()))return null
+    if(config.service==='pickup' && (typeof sku!=='string'||!sku.trim()||typeof config.canOrder!=='function'))return null
     ids.add(id)
-    items.push({id,group,label,detail,image,priceJPY,variant:variant==='拌面'||variant==='饭'?variant:null,orderable:item.orderable===true})
+    items.push({id,group,label,detail,image,priceJPY,...(config.service==='pickup'?{pickupSlot}:{}),variant:variant==='拌面'||variant==='饭'?variant:null,orderable:item.orderable===true})
   }
   return {...config,items}
 }

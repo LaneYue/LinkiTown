@@ -85,8 +85,9 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     residents?.update(time)
     for(const tile of loaded.values()){
       tile.rain(time,rainLevel)
-      try{tile.shop?.update(time,dt,walker?.position)}catch(error){failed(tile,error)}
+      try{tile.shop?.update(time,dt,walker?.position,home.store?.audio?.muted)}catch(error){failed(tile,error)}
     }
+    home.store?.audio?.setQuiet?.(!!walker&&!!loaded.get(current.lot)?.shop?.quiet)
     if(walker && visitLot){
       for(let z=current.row-1;z<=current.row+1;z++)for(let x=current.col-1;x<=current.col+1;x++){
         const plot=layout.at(x,z)
@@ -121,6 +122,14 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   }
   return {frame,pick,action,canWalk,setLot,mirrorPass,dispose:world.dispose,
     get pending(){return world.assets.pending},
+    // A carried object stays with the walker when crossing a lot boundary.
+    get heldItem(){
+      for(const {shop} of loaded.values()){
+        const item=shop?.heldItem
+        if(item)return item
+      }
+      return null
+    },
     get seatedShop(){
       const shop=loaded.get(current.lot)?.shop
       return shop?.restView?shop:null

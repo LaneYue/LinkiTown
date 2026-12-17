@@ -165,7 +165,46 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
   })
   // Wallet opt-in. No payment capability is handed to the shop when a menu opens.
   const pendingCleanup=new Set() // UI hint only; the ledger owns deduplication.
+  let pickupPending=false
+  function bindPickup(config){
+    // Only the host's review screen gets the payment capability. A shop gets
+    // the receipt after the wallet and inventory commit in one transaction.
+    const items=config.items.map(item=>({...item}))
+    const byId=new Map(items.map(item=>[item.id,item]))
+    let paid=false
+    async function prices(){
+      if(!live||!checkout?.buy||!checkout.read)throw Error('游戏钱包暂不可用')
+      const [account,...list]=await Promise.all([checkout.read(),...items.map(item=>
+        checkout.quote?.(meta.id,item.sku)??{price:item.priceJPY,open:true,stock:null})])
+      return {balance:account.balance,list}
+    }
+    async function pay(lines,takeaway,extra=false){
+      if(!live||paid||pickupPending||!checkout?.buy)throw Error('请勿重复结账')
+      if(!Array.isArray(lines)||!lines.length||lines.length>(takeaway?1:items.length)||
+         !lines.every(line=>byId.has(line?.id)&&Number.isSafeInteger(line.priceJPY)&&line.priceJPY>0)||
+         new Set(lines.map(line=>line.id)).size!==lines.length)throw Error('请重新选择餐品')
+      const cart=lines.map(({id})=>({id,quantity:1}))
+      if(!config.canOrder(cart,takeaway,extra))throw Error('订单已变化，请重新点单')
+      const sale=lines.map(({id,priceJPY})=>({sku:byId.get(id).sku,quantity:1,quotedPrice:priceJPY}))
+      pickupPending=true
+      try{
+        const receipt=await checkout.buy(meta.id,sale,undefined,!takeaway)
+        paid=true
+        if(live){
+          try{await config.onConfirm(cart,receipt,takeaway,extra)}
+          catch(error){
+            console.error(meta.id,'成交回调失败',error)
+            announce('付款已完成，店铺未能确认出餐。请先核对钱包流水。')
+          }
+        }
+        return receipt
+      }finally{pickupPending=false}
+    }
+    return {...config,items,prices,pay}
+  }
   function bindPayment(config){
+    if(config?.layout==='tablet' && config.service==='pickup' && typeof config.canOrder==='function' &&
+       Array.isArray(config.items))return bindPickup(config)
     if(config?.layout!=='tablet' || config.billJPY===undefined || typeof config.onPay!=='function')return config
     const {billId,billJPY,onPay,bill}=config
     let payment
@@ -306,12 +345,12 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     }
     return null
   }
-  function update(time,dt,position){
+  function update(time,dt,position,muted=false){
     feet=position
     if(!position)stand()
     if(!live || !hooks.update)return
     if(position)root.worldToLocal(player.copy(position))
-    hooks.update({time,dt,player:position?player:null,resting:!!resting,inside:!!position && contains(meta.indoor,player.x,player.z)})
+    hooks.update({time,dt,muted,player:position?player:null,resting:!!resting,inside:!!position && contains(meta.indoor,player.x,player.z)})
   }
   function dispose(){
     if(!live)return
@@ -344,7 +383,8 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     check(within(min.x,min.z) && within(max.x,max.z) && min.y>=-.02 && max.y<=7.001,'模型为空或超出用地')
     for(let z=2.8;z>=-.001;z-=.05)check(accessible(0,z),'门口中央通道被阻挡')
     root.position.y=SIDEWALK
-    return {root,meta,pick,update,accessible,dispose,blocks:walls,cuboids,stand,get restView(){return resting}}
+    return {root,meta,pick,update,accessible,dispose,blocks:walls,cuboids,stand,
+      get quiet(){return hooks.quiet===true},get heldItem(){return hooks.heldItem},get restView(){return resting}}
   }catch(error){
     dispose()
     throw error

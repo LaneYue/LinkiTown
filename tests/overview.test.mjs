@@ -8,9 +8,9 @@ import {createStreet} from '../src/city/street.js'
 import {initPhysics} from '../src/runtime/physics/index.js'
 import {createWalk,updateStreet} from '../src/runtime/player/town.js'
 import {createEye} from '../src/runtime/player/camera.js'
-import {createShop} from '../shops/komorebi/index.js'
-import meta from '../shops/komorebi/shop.json' with {type:'json'}
-import offers from '../shops/komorebi/offers.json' with {type:'json'}
+import {createShop} from './fixtures/counter-cafe/index.js'
+import meta from './fixtures/counter-cafe/shop.json' with {type:'json'}
+import offers from './fixtures/counter-cafe/offers.json' with {type:'json'}
 import {SIDE} from '../src/city/shop.js'
 import {createFlight} from '../src/city/overview.js'
 

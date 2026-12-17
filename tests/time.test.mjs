@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import {createEconomy} from '../src/modules/economy.js'
 import {createMemoryBackend, createStorage} from '../src/runtime/storage/index.js'
 import {createScope} from '../src/core/runtime.js'
-import business from '../shops/komorebi/business.json' with {type: 'json'}
-import offers from '../shops/komorebi/offers.json' with {type: 'json'}
+import business from './fixtures/counter-cafe/business.json' with {type: 'json'}
+import offers from './fixtures/counter-cafe/offers.json' with {type: 'json'}
 
 function fixture() {
   const backend = createMemoryBackend(), events = []

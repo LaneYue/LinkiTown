@@ -21,6 +21,11 @@ export interface ShopMenu {
   title?:string
   note?:string
   layout?:'tablet'
+  /** 可选柜台自取模式，使用传入的分组，不假定有主食、餐桌或冷柜。 */
+  service?:'pickup'
+  /** 自取平板在玩家确认支付前再次校验选择，钱包由城镇管理。 */
+  complimentary?:string
+  canOrder?(cart:{id:string,quantity:number}[],takeaway:boolean,extra?:boolean):boolean
   /** 可拆卸的屏幕组件，只接受被点击屏幕网格的直接父组（不含底座或店铺根节点）。 */
   tabletDisplay?:Group
   seat?:number
@@ -43,6 +48,9 @@ export interface ShopMenu {
     label:string
     detail?:string
     variant?:'拌面'|'饭'
+    /** 柜台模式下同一槽位只能选择一种；省略时按商品 id 区分。 */
+    pickupSlot?:string
+    sku?:string
     /** 饮品为 true 时可下单送桌，其他饮品从冷柜自取。 */
     orderable?:boolean
     image:string
@@ -51,7 +59,7 @@ export interface ShopMenu {
   capacity?():number
   /** 与菜位独立的可用饮品位。 */
   drinkCapacity?():number
-  onConfirm(cart:{id:string,quantity:number}[]):boolean|void
+  onConfirm(cart:{id:string,quantity:number}[],receipt?:PurchaseReceipt,takeaway?:boolean,extra?:boolean):boolean|void
   /** 旧菜单继续使用无参虚拟结账；平板在成功扣款后才清空桌面。 */
   onPay?(charge?:MenuCharge):boolean|Promise<Pick<PurchaseReceipt,'total'|'balance'>>
 }
@@ -94,8 +102,12 @@ export interface ShopContext {
 }
 
 export interface ShopHooks {
+  /** 暂时淡出街区总线，保留用户全局静音设置。 */
+  readonly quiet?:boolean
+  /** 显示在第一人称视野里的物品，离开本铺位后仍可使用。 */
+  readonly heldItem?:{model:Group,label:string,use():void}|null
   /** player 为角色脚底的铺位局部坐标，inside 按其 XZ 判定。坐卧只改变视角。 */
-  update?(frame: {time:number,dt:number,player:Vector3|null,inside:boolean,resting?:boolean}): void
+  update?(frame: {time:number,dt:number,muted?:boolean,player:Vector3|null,inside:boolean,resting?:boolean}): void
   dispose?(): void
 }
 

@@ -115,7 +115,13 @@ export function createEconomy({accounts, containers = [], shops, storage, now = 
     }
     for (const {id, business} of shops) {
       const shop = data.shops[id]
-      if (business && shop.ownerId) shop.operation ??= startBusiness(offers.get(id))
+      if (business && shop.ownerId) {
+        const menu = offers.get(id)
+        shop.operation ??= startBusiness(menu)
+        // The menu may have grown since the player bought the shop. Leave
+        // existing inventory (including sold-out items) and repricing intact.
+        for (const {skuKey, openingStock} of menu.values()) shop.operation.stock[skuKey] ??= openingStock
+      }
     }
     return data
   }
@@ -157,10 +163,11 @@ export function createEconomy({accounts, containers = [], shops, storage, now = 
     })
   }
 
-  async function purchase(actor, {requestId, shopId, lines}) {
+  async function purchase(actor, {requestId, shopId, lines, dineIn = false}) {
     if (!Array.isArray(lines) || !lines.length) throw Error('订单不能为空')
     const cart = lines.map(({sku, quantity, quotedPrice}) => ({sku, quantity: amount(quantity, 1), quotedPrice}))
-    return order(actor, requestId, ['purchase', shopId, cart], data => {
+    // Keep old bag-order fingerprints stable. A tablet meal shares the same stock and price.
+    return order(actor, requestId, [dineIn === true ? 'dine-in' : 'purchase', shopId, cart], data => {
       const shop = entry(data.shops, shopId)
       const backpack = data.containers[actor]
       let total = 0, cost = 0
@@ -175,7 +182,7 @@ export function createEconomy({accounts, containers = [], shops, storage, now = 
         total = amount(total + price * quantity)
         if (total > data.wallets[actor]) throw Error('余额不足')
         // Already served on site. A meal must neither fill a bag nor be handed out twice.
-        if (!offer.onSite) items.add(data, backpack, itemId, quantity)
+        if (!offer.onSite && dineIn !== true) items.add(data, backpack, itemId, quantity)
         return {itemId, name, price, quantity}
       })
       data.wallets[actor] -= total

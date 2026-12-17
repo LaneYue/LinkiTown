@@ -1,3 +1,4 @@
+import {fillPickupTablet} from './pickup-tablet.js'
 // Host-owned DOM: shop menu content is rendered as text and validated data images.
 const amount=(value)=>new Intl.NumberFormat('zh-CN').format(value)
 const el=(tag,text,klass)=>{
@@ -99,7 +100,8 @@ export function buildTablet(config,close,owner){
   const title=el('h2',config.title,'pad-brand')
   title.id='town-dining-menu-title'
   brand.append(title,el('p',config.note))
-  status.append(el('span','店内点单 · ORDER'),el('span',`座位 ${config.seat}　●`))
+  const pickup=config.service==='pickup'
+  status.append(el('span','店内点单 · ORDER'),el('span',pickup?'吧台自取　●':`座位 ${config.seat}　●`))
   const exit=action('关闭',close,'pad-close')
   exit.setAttribute('aria-label','关闭平板')
   header.append(brand,exit)
@@ -107,9 +109,11 @@ export function buildTablet(config,close,owner){
   const summary=el('p')
   summary.setAttribute('role','status')
   summary.setAttribute('aria-live','polite')
-  const cta=action('',primary,'pad-cta')
+  const cta=pickup?el('button','','pad-cta'):action('',primary,'pad-cta')
+  cta.type='button'
   footer.append(summary,cta)
   screen.append(style,status,header,tabs,content,footer)
+  if(pickup)return fillPickupTablet({config,owner,screen,content,tabs,summary,cta,close,action,el})
   const groups=groupTabletItems(config.items)
   let submitted=false,drink=null,selected=null,view='热菜',busy=false,notice='',receipt=null,balance=null,large=null,restoreScroll=null,balanceRead=0
   const multiple=(config.maxPlaces??config.capacity?.()??1)>1
