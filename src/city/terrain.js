@@ -709,6 +709,7 @@ export function createTerrain({ground, objects, home, layout}) {
   sidewalkTex.dispose()
 
   function canWalk(x, z) {
+    if (x < westMinX || x > eastMaxX || z < -56.0 || z > 56.0) return true
     // 2-tier retaining wall band (Z in [-12.05, -8.05]): open ONLY inside 月见坂 or 石阶横丁
     if (z <= -8.05 && z >= CLIFF_Z - .05) {
       const inMainSlope = x >= SLOPE_STAIR_X0 + .1 && x <= SLOPE_ROAD_X1 - .1
@@ -732,6 +733,7 @@ export function createTerrain({ground, objects, home, layout}) {
   }
 
   function groundHeightAt(x, z) {
+    if (x < westMinX || x > eastMaxX || z < -56.0 || z > 56.0) return null
     if (z < -24.0) {
       // T+1 月见丘
       const plot = layout.atWorld(x, z)

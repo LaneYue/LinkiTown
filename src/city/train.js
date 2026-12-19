@@ -790,7 +790,7 @@ export function createTrain({ground, objects, home}) {
   }
 
   function canWalk(x, z) {
-    if (x >= -8.0) return true
+    if (x >= -8.0 || x < -24.0 || z < -56.0 || z > 56.0) return true
     // Walkable western station plaza & crossing approach up to the east crossing bar (-14.2)
     if (x < PLAZA_MIN_X) return false
     if (z < PLAZA_MIN_Z || z > PLAZA_MAX_Z) return false
@@ -798,7 +798,7 @@ export function createTrain({ground, objects, home}) {
   }
 
   function groundHeightAt(x, z) {
-    if (x >= -8.0) return null
+    if (x >= -8.0 || x < -24.0 || z < -56.0 || z > 56.0) return null
     if (x >= PLAZA_MIN_X && z >= PLAZA_MIN_Z && z <= PLAZA_MAX_Z) return MAIN_Y + .005
     return MAIN_Y + .005
   }

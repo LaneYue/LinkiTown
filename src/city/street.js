@@ -284,13 +284,16 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     for(const tile of loaded.values())tile.ground.visible=!mirroring && tile.objects.visible
   }
   function groundHeightAt(x,z){
-    const ry=train?.groundHeightAt(x,z)
-    if(ry!=null)return ry
-    const cy=canal?.groundHeightAt(x,z)
-    if(cy!=null)return cy
-    const ty=terrain?.groundHeightAt(x,z)
-    if(ty!=null)return ty
-    return (layout.atWorld(x,z)?.y??0)+.005
+    const plot=layout.atWorld(x,z)
+    if(layout.terraced && layout.inSpine?.(cellAt(x),cellAt(z))){
+      const ry=train?.groundHeightAt(x,z)
+      if(ry!=null)return ry
+      const cy=canal?.groundHeightAt(x,z)
+      if(cy!=null)return cy
+      const ty=terrain?.groundHeightAt(x,z)
+      if(ty!=null)return ty
+    }
+    return (plot?.y??0)+.005
   }
   function loadTerrainColliders(physics,scope,col,row){
     if(col===-1){

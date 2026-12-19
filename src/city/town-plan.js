@@ -221,14 +221,17 @@ export function resolveMaxHeight(meta) {
 export function computeActiveMaxX(plots) {
   let maxX = CORE_MAX_X
   if (!plots) return maxX
+  const consider = (col, row) => {
+    if (!Number.isInteger(col) || !Number.isInteger(row)) return
+    if (row < PLAN_MIN_Z || row > PLAN_MAX_Z || col < CORE_MIN_X || col > PLAN_MAX_X) return
+    maxX = Math.max(maxX, col)
+  }
   for (const plot of plots) {
     if (!plot) continue
     if (Array.isArray(plot.occupiedCells) && plot.occupiedCells.length) {
-      for (const cell of plot.occupiedCells) {
-        if (Number.isInteger(cell.col)) maxX = Math.max(maxX, cell.col)
-      }
-    } else if (Number.isInteger(plot.col)) {
-      maxX = Math.max(maxX, plot.col)
+      for (const cell of plot.occupiedCells) consider(cell.col, cell.row)
+    } else {
+      consider(plot.col, plot.row)
     }
   }
   return maxX

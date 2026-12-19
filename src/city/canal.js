@@ -667,6 +667,7 @@ export function createCanal({ground, water, objects, home, layout}) {
   }
 
   function canWalk(x, z) {
+    if (x < westMinX || x > eastMaxX || z < 23.82 || z > 40.0) return true
     // North embankment drop wall at Z = 24.0 (open ONLY at West Staircase mouth & East Ramp mouth)
     if (z >= 23.82 && z <= 24.28) {
       const inWestMouth = x >= WEST_LANDING_X0 + .12 && x <= WEST_LANDING_X1 - .12
@@ -690,7 +691,7 @@ export function createCanal({ground, water, objects, home, layout}) {
   }
 
   function groundHeightAt(x, z) {
-    if (z < 24.0 || z > 40.0) return null
+    if (x < westMinX || x > eastMaxX || z < 24.0 || z > 40.0) return null
     if (z >= 26.8 && z <= 33.8) {
       if (x >= BRIDGE1_X0 && x <= BRIDGE1_X1) return bridgeHeight(z, b1Lift)
       if (x >= BRIDGE2_X0 && x <= BRIDGE2_X1) return bridgeHeight(z, b2Lift)

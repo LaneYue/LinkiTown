@@ -32,9 +32,9 @@ export function parseSpan(span, id = 'shop') {
   return [span[0], span[1]]
 }
 
-export function address(meta) {
+export function address(meta, {protectLandmarks = false} = {}) {
   const {lot, id} = meta
-  const {position, facing, slot: matchedSlot, declaredSlot} = resolvePlanAddress(meta)
+  const {position, facing, slot: matchedSlot, declaredSlot, landmark} = resolvePlanAddress(meta)
   // Keep sub-centimetre Rapier contacts representable in float32.
   if (!position || typeof position !== 'object' || Array.isArray(position) ||
     Object.keys(position).some(k => k !== 'x' && k !== 'z') ||
@@ -44,6 +44,9 @@ export function address(meta) {
   if (turn < 0) throw Error(id + ' · facing 应为 north、east、south 或 west。')
   const span = parseSpan(meta.span, id)
   const {x: col, z: row} = position
+  if (protectLandmarks && landmark) {
+    throw Error(id + ' · 坐标 (' + col + ', ' + row + ') 已被固定地标 ' + landmark.name + ' 占用，请改用空槽位（运行 npm run town:map 查看）。')
+  }
   const cos = [1, 0, -1, 0][turn], sin = [0, 1, 0, -1][turn]
   const occupiedCells = [{col, row}]
   let secondSlot = null
@@ -51,11 +54,12 @@ export function address(meta) {
     const col2 = col + cos, row2 = row - sin
     if (Math.abs(col2) > 1024 || Math.abs(row2) > 1024)
       throw Error(id + ' · span 扩展地块超出坐标范围 (' + col2 + ', ' + row2 + ')。')
+    const secondLandmark = landmarkAt(col2, row2)
+    if (secondLandmark && (protectLandmarks || declaredSlot || matchedSlot)) {
+      throw Error(id + ' · span 扩展地块 (' + col2 + ', ' + row2 + ') 与固定地标 ' + secondLandmark.name + ' 冲突。')
+    }
     if (declaredSlot || matchedSlot) {
       const baseSlot = declaredSlot ?? matchedSlot
-      const secondLandmark = landmarkAt(col2, row2)
-      if (secondLandmark)
-        throw Error(id + ' · span 扩展地块 (' + col2 + ', ' + row2 + ') 与固定地标 ' + secondLandmark.name + ' 冲突。')
       secondSlot = slotAt(col2, row2)
       if (!secondSlot)
         throw Error(id + ' · span 扩展地块 (' + col2 + ', ' + row2 + ') 不在城镇蓝图槽位内。')
@@ -107,7 +111,7 @@ export function createLayout(catalog, {terraced = false} = {}) {
   const byLot = new Map(), cells = new Map(), rows = new Map()
   let left = 0, right = 0, top = 0, bottom = 0, alleys = false
   for (const meta of shops) {
-    const plot = address(meta)
+    const plot = address(meta, {protectLandmarks: terraced})
     const {lot} = plot
     if (byLot.has(lot)) throw Error(meta.id + ' 与 ' + byLot.get(lot).id + ' 的 lot 重复 ' + lot)
     for (const {col, row} of plot.occupiedCells) {
@@ -256,7 +260,7 @@ export function createLayout(catalog, {terraced = false} = {}) {
   }
   function atWorld(x, z) { return at(cellAt(x), cellAt(z)) }
   return {
-    shops, byLot, gaps, alleys: alleys || terraced, at, atWorld, lookup, edgeAt,
+    shops, byLot, gaps, alleys: alleys || terraced, at, atWorld, lookup, edgeAt, inSpine,
     terraced: Boolean(terraced),
     minY: terraced ? TIERS.river.waterY : -.8,
     maxY: terraced ? 16.2 : 7.2,

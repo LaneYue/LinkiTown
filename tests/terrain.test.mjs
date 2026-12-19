@@ -409,3 +409,42 @@ test('实店目录加载于三层台地：所有既有实店入口、双闭环�
   assert.ok(Math.abs(street.groundHeightAt(52.7, 30.3) - (-1.845)) < .01)
   assert.ok(Math.abs(street.groundHeightAt(16, 42) - (-2.395)) < .01)
 })
+
+test('蓝图外合法的传统 position 店铺在三层台地城镇中按实际地块高程 y=0 出生并可正常步行进店', t => {
+  const cases = [
+    {id: 'south-legacy', lot: 10, position: {x: 2, z: 4}, facing: 'south', expectedX: 32, expectedZ: 71.55},
+    {id: 'north-legacy', lot: 11, position: {x: 2, z: -4}, facing: 'north', expectedX: 32, expectedZ: -71.55},
+    {id: 'west-legacy', lot: 12, position: {x: -2, z: 2}, facing: 'north', expectedX: -32, expectedZ: 24.45},
+    {id: 'east-legacy', lot: 13, position: {x: 6, z: 2}, facing: 'north', expectedX: 96, expectedZ: 24.45}
+  ]
+
+  for (const c of cases) {
+    const entries = [...coreMainEntries, shopEntry({id: c.id, lot: c.lot, position: c.position, facing: c.facing})]
+    const {layout, street, walk, stepFrames} = mountTerracedTown(t, entries, c.id)
+
+    // Out-of-blueprint legacy coordinates must never expand the terraced spine past blueprint bounds
+    assert.equal(layout.activeMaxX, 3, `${c.id} must not expand activeMaxX`)
+    const plot = layout.byLot.get(c.lot)
+    assert.equal(plot.y, 0, `${c.id} plot.y should be 0`)
+    assert.equal(layout.inSpine(c.position.x, c.position.z), false, `${c.id} is outside terraced spine`)
+
+    // Spawn height & walkability must fall back to the actual flat lot elevation (0.005), NOT river/hill elevation!
+    assert.equal(street.canWalk(c.expectedX, c.expectedZ), true, `${c.id} spawn (${c.expectedX}, ${c.expectedZ}) must be walkable`)
+    assert.ok(
+      Math.abs(street.groundHeightAt(c.expectedX, c.expectedZ) - .005) < .01,
+      `${c.id} groundHeightAt should be 0.005, got ${street.groundHeightAt(c.expectedX, c.expectedZ)}`
+    )
+    assert.ok(Math.abs(walk.pose.x - c.expectedX) < .1, `${c.id} spawned at x=${walk.pose.x}`)
+    assert.ok(Math.abs(walk.pose.z - c.expectedZ) < .1, `${c.id} spawned at z=${walk.pose.z}`)
+    assert.ok(Math.abs(walk.pose.y - .005) < .05, `${c.id} spawned at y=${walk.pose.y} instead of 0.005`)
+
+    // Step 60 Rapier frames in place & walk forward toward the shop door: must remain cleanly grounded at y >= 0!
+    stepFrames(60, 0, 0)
+    assert.ok(walk.pose.y > -.05 && walk.pose.y < .2, `${c.id} fell through floor after 60 frames: y=${walk.pose.y}`)
+    const startDist = Math.hypot(walk.pose.x - plot.x, walk.pose.z - plot.z)
+    stepFrames(90, 0, -1)
+    const afterDist = Math.hypot(walk.pose.x - plot.x, walk.pose.z - plot.z)
+    assert.ok(afterDist < startDist - 1.5, `${c.id} should walk smoothly toward storefront (${startDist.toFixed(2)} -> ${afterDist.toFixed(2)})`)
+    assert.ok(walk.pose.y > -.05 && walk.pose.y < .3, `${c.id} stayed grounded while walking to shop: y=${walk.pose.y}`)
+  }
+})

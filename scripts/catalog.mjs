@@ -167,6 +167,6 @@ export async function discoverShops(shopsRoot) {
     }
   }
   const shops = [...byLot.values()].sort((a, b) => a.lot - b.lot)
-  createLayout(shops.map(meta => ({meta})))
+  createLayout(shops.map(meta => ({meta})), {terraced: true})
   return shops
 }

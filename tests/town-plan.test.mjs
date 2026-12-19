@@ -14,6 +14,7 @@ import {mountShop, SIDEWALK} from '../src/city/shop.js'
 import {createStreet} from '../src/city/street.js'
 import {wetShader} from '../src/city/wet-shader.js'
 import {discoverShops} from '../scripts/catalog.mjs'
+import {scaffoldShop} from '../scripts/new-shop.mjs'
 import {createScope} from '../src/core/runtime.js'
 import {initPhysics} from '../src/runtime/physics/index.js'
 import {createWalk, updateStreet} from '../src/runtime/player/town.js'
@@ -393,4 +394,42 @@ test('World-Space wetShader、street-fabric 挂载、mirrorPass 显隐切换与 
 
   street.dispose()
   assert.equal(scene.children.length, 0, 'dispose must remove all street, shop, vacant, and fabric nodes')
+})
+
+test('仅用传统 position（未声明 slot）也不得占用固定地标，含主格与宽铺扩展格', async t => {
+  // Primary cell on fixed landmarks without declaring slot must be rejected in terraced mode
+  assert.throws(
+    () => createLayout([shopEntry({id: 'on-slope', lot: 10, position: {x: 0, z: -1}})], {terraced: true}),
+    /固定地标.*月见坂主坡道/
+  )
+  assert.throws(
+    () => createLayout([shopEntry({id: 'on-crossing', lot: 10, position: {x: -1, z: 0}})], {terraced: true}),
+    /固定地标.*江之电复古踏切/
+  )
+  assert.throws(
+    () => createLayout([shopEntry({id: 'on-canal', lot: 10, position: {x: 1, z: 2}})], {terraced: true}),
+    /固定地标.*月见川/
+  )
+  // Wide span hitting a fixed landmark even when primary cell is outside blueprint or omits slot
+  assert.throws(
+    () => createLayout([shopEntry({
+      id: 'west-span-rail', lot: 11, position: {x: -2, z: 0}, facing: 'south', span: [2, 1], indoor: [-3, -4, 18, 1]
+    })], {terraced: true}),
+    /span 扩展地块.*固定地标.*江之电复古踏切/
+  )
+  assert.throws(
+    () => createLayout([shopEntry({
+      id: 'hill-span-overlook', lot: 12, position: {x: 2, z: -2}, facing: 'north', span: [2, 1], indoor: [-3, -4, 18, 1]
+    })], {terraced: true}),
+    /span 扩展地块.*固定地标.*月见展望台/
+  )
+
+  // discoverShops & scaffoldShop must also reject position-only v1 shops landing on fixed landmarks
+  const {root, addShop} = await tempShops(t)
+  await assert.rejects(
+    scaffoldShop(root, 'slope-squatter', 10, {position: {x: 0, z: -1}}),
+    /固定地标.*月见坂主坡道/
+  )
+  await addShop({apiVersion: 1, id: 'slope-squatter', name: '坡道占道店', author: '测试', lot: 10, position: {x: 0, z: -1}, indoor: [-3, -4, 3, 1]})
+  await assert.rejects(discoverShops(root), /固定地标.*月见坂主坡道/)
 })
