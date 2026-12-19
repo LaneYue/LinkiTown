@@ -1,0 +1,109 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from 'three'
+import {createPipeline} from '../src/render/pipeline.js'
+import {film,filmTarget} from '../src/render/film.js'
+
+function fixture(){
+  const scene=new T.Scene()
+  scene.fog=new T.FogExp2()
+  const view=new T.PerspectiveCamera()
+  const home={city:new T.Mesh(),mirror:view.clone(),mirrorY:{value:0},
+    reflection:new T.WebGLRenderTarget(),riverReflection:new T.WebGLRenderTarget()}
+  const events=[],planes=[new T.Plane()]
+  let active=null
+  const renderer={
+    clippingPlanes:planes,getRenderTarget:()=>active,setRenderTarget:t=>{active=t},
+    setPixelRatio(){},setSize(){},getDrawingBufferSize:s=>s.set(720,480),
+    getClearAlpha:()=>1,getPixelRatio:()=>1,
+    render(obj,cam){
+      if(cam===home.mirror)events.push(active===home.reflection?'street':'river')
+      else events.push(obj===scene?'world':'film')
+    }
+  }
+  const street={
+    mirrorPass:enabled=>events.push(enabled?'hide':'restore'),
+    setReflectionMode:m=>events.push(m.mirrorY)
+  }
+  const pipeline=createPipeline({renderer,scene,home,street})
+  const frame={view,ms:0,dt:.02,walking:true,groundY:4.225,flash:0,inspecting:false,aim:()=>events.push('aim')}
+  return {frame,home,scene,renderer,pipeline,events,planes}
+}
+
+test('静止视角仅节流镜面，相机移动、传送和调整窗口立即更新',()=>{
+  const {pipeline,frame,home,events}=fixture()
+  pipeline.render(frame)
+  assert.deepEqual(events.splice(0),['hide','street',4.2,'restore','aim','world','film'])
+  pipeline.render({...frame,ms:60})
+  assert.deepEqual(events.splice(0),['aim','world','film'])
+  frame.view.position.x=1
+  pipeline.render({...frame,ms:64,groundY:0})
+  assert.ok(home.mirrorY.value>0&&home.mirrorY.value<4.2)
+  assert.equal(events.splice(0)[1],'street')
+  pipeline.invalidate()
+  pipeline.render({...frame,ms:65,groundY:-2.4})
+  assert.equal(home.mirrorY.value,-2.4)
+  events.length=0
+  pipeline.resize(1800,1200,1)
+  pipeline.render({...frame,ms:66,walking:false})
+  assert.deepEqual(events,['hide','street','river',0,'restore','world','film'])
+  assert.deepEqual([home.reflection.width,home.riverReflection.width],[960,576])
+  events.length=0
+  pipeline.render({...frame,ms:220,inspecting:true})
+  assert.deepEqual(events,['aim','world','film'])
+  let disposed=0
+  for(const t of [home.reflection,home.riverReflection])t.addEventListener('dispose',()=>disposed++)
+  pipeline.dispose()
+  assert.equal(disposed,2)
+})
+
+test('镜面绘制错误不泄露裁切平面、可见性或离屏目标，下帧可重试',()=>{
+  const {renderer,pipeline,frame,planes,events}=fixture()
+  const output=new T.WebGLRenderTarget()
+  renderer.setRenderTarget(output)
+  const original=renderer.render
+  renderer.render=()=>{throw Error('镜面错误')}
+  assert.throws(()=>pipeline.render(frame),/镜面错误/)
+  assert.deepEqual(events,['hide','restore'])
+  assert.equal(renderer.getRenderTarget(),output)
+  assert.equal(renderer.clippingPlanes,planes)
+  renderer.render=original
+  pipeline.render(frame)
+  assert.ok(events.includes('street'))
+  assert.equal(renderer.getRenderTarget(),output)
+  pipeline.dispose()
+})
+
+test('兼容路径保留 RGBA8，高动态范围使用独立深度，按设备限制抗锯齿采样',()=>{
+  function target(supported,requested=true){
+    return filmTarget({extensions:{has:()=>supported},getContext:()=>({
+      getInternalformatParameter:()=>new Int32Array([8,2])
+    })},requested)
+  }
+  for(const t of [target(false),target(true,false)]){
+    assert.equal(t.texture.type,T.UnsignedByteType)
+    assert.equal(t.samples,4)
+    assert.equal(t.depthTexture,null)
+  }
+  const t=target(true)
+  assert.equal(t.texture.type,T.HalfFloatType)
+  assert.equal(t.samples,2)
+  assert.ok(t.depthTexture.isDepthTexture)
+  assert.equal(t.texture.generateMipmaps,true)
+})
+
+test('主场景异常时移除交互遮罩并恢复透明度',()=>{
+  const {renderer,scene,frame}=fixture()
+  let alpha=.25
+  renderer.getClearAlpha=()=>alpha
+  renderer.setClearAlpha=v=>{alpha=v}
+  renderer.render=()=>{throw Error('主画面错误')}
+  const output=film(renderer)
+  const obj=new T.Group()
+  obj.add(new T.Mesh(new T.BoxGeometry()))
+  assert.throws(()=>output(scene,frame.view,false,0,obj),/主画面错误/)
+  assert.equal(renderer.getRenderTarget(),null)
+  assert.equal(alpha,.25)
+  assert.equal(scene.children.length,0)
+  output.dispose()
+})
