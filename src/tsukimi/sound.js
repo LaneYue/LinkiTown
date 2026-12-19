@@ -13,6 +13,7 @@ const score=[
 export function makeSound(){
   let ctx,master,street,glass,fridge,music,piano,noise
   let muted=false,quiet=false,indoors=false,nextDrop=0,nextCar=9,nextBar=0,bar=0,lastMix=-1
+  let isolation=0, lastIsolation=0
   const random=Math.random
   function bus(output,volume=0){
     const g=ctx.createGain()
@@ -78,6 +79,9 @@ export function makeSound(){
   }
   // The street, rain, footsteps and shopkeeper all feed this bus. A quiet
   // venue can fade it independently of the player's own mute preference.
+  function setRainIsolation(value){
+    isolation=Number.isFinite(value)?Math.min(1,Math.max(0,value)):0
+  }
   function setQuiet(value){
     if(quiet===value)return
     quiet=value
@@ -149,16 +153,24 @@ export function makeSound(){
     }
   }
   function update(t,inside,proximity,rain){
-    if(!ctx || muted || quiet || ctx.state!=='running')return
+    if(!ctx || ctx.state!=='running')return
     const now=ctx.currentTime
-    if(t-lastMix>.06 || inside!==indoors){
+    if(t-lastMix>.06 || inside!==indoors || isolation!==lastIsolation){
       indoors=inside
       lastMix=t
       glass.frequency.setTargetAtTime(inside?1210:6500,now,.23)
-      street.gain.setTargetAtTime(rain*(inside?.48:1),now,.25)
+      // Keep the weather bus current even while the master is muted.
+      if(isolation===1){
+        if(lastIsolation!==1)street.gain.setValueAtTime(0,now)
+      }else{
+        street.gain.setTargetAtTime(rain*(inside?.48:1)*(1-isolation),now,
+          isolation || lastIsolation ? .035 : .25)
+      }
+      lastIsolation=isolation
       fridge.gain.setTargetAtTime(inside?.009+.048*proximity:0,now,.25)
       music.gain.setTargetAtTime(inside?1:0,now,.4)
     }
+    if(muted || quiet)return
     if(now>=nextDrop){
       const f=1010+random()*2260
       wash(f,now,.088,.067,.003,glass)
@@ -210,5 +222,5 @@ export function makeSound(){
     voice.start(started)
     return buffer.duration
   }
-  return {unlock,update,play,toggle,speak,stop,speech,setQuiet,get muted(){return muted}}
+  return {unlock,update,play,toggle,speak,stop,speech,setQuiet,setRainIsolation,get muted(){return muted}}
 }

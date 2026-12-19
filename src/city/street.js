@@ -8,7 +8,7 @@ import {createWorld} from '../runtime/world/index.js'
 export {cellAt as lotAt} from './layout.js'
 
 // Shops and their surroundings share one transform. Only the ground is hidden for reflections.
-export function createStreet(scene,home,catalog,startAt,checkout,layout=createLayout(catalog),residents){
+export function createStreet(scene,home,catalog,startAt,checkout,layout=createLayout(catalog),residents,viewCamera){
   const world=createWorld(scene)
   const tenants=new Map(catalog.map(shop=>[shop.meta.lot,shop]))
   const {minX,maxX,minZ,maxZ}=layout
@@ -92,17 +92,11 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     return !tile.walls.some(b=>Math.abs(local.x-b.x)<b.w && Math.abs(local.z-b.z)<b.d) &&
       (!tile.shop || tile.shop.accessible(local.x,local.z))
   }
-  function frame(time,dt,walker,rainLevel,visitLot){
+  // Physics needs neighbours before movement. Shops need the final feet and
+  // camera pose, including any change of seat, after movement.
+  function prepare(time,walker,visitLot){
     if(walker)current=layout.atWorld(walker.position.x,walker.position.z)??current
     residents?.update(time)
-    for(const tile of loaded.values()){
-      tile.rain(time,rainLevel)
-      try{
-        tile.shop?.update(time,dt,walker?.position,home.store?.audio?.muted)
-        trackCarrier(tile,!!tile.shop?.heldItem)
-      }catch(error){failed(tile,error)}
-    }
-    home.store?.audio?.setQuiet?.(!!walker&&!!loaded.get(current.lot)?.shop?.quiet)
     if(walker && visitLot){
       for(let z=current.row-1;z<=current.row+1;z++)for(let x=current.col-1;x<=current.col+1;x++){
         const plot=layout.at(x,z)
@@ -111,6 +105,28 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
         visitLot(plot.lot,tile?.walls??emptyWalls,tile?.shop,plot)
       }
     }
+  }
+  function updateShops(time,dt,walker,rainLevel){
+    if(walker)current=layout.atWorld(walker.position.x,walker.position.z)??current
+    let isolation=0, quiet=false
+    for(const tile of loaded.values()){
+      tile.rain(time,rainLevel)
+      try{
+        const here=!!walker && tile.meta.lot===current.lot
+        tile.shop?.update(time,dt,walker?.position,home.store?.audio?.muted,here?viewCamera:null)
+        trackCarrier(tile,!!tile.shop?.heldItem)
+        if(here && tile.shop){
+          quiet=tile.shop.quiet
+          isolation=tile.shop.rainIsolation
+        }
+      }catch(error){failed(tile,error)}
+    }
+    home.store?.audio?.setRainIsolation?.(isolation)
+    home.store?.audio?.setQuiet?.(quiet)
+  }
+  function frame(time,dt,walker,rainLevel,visitLot){
+    prepare(time,walker,visitLot)
+    updateShops(time,dt,walker,rainLevel)
   }
   function pick(camera,x=0,y=0){
     const resident=residents?.pick(camera,x,y)
@@ -153,7 +169,7 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     if(vacant)vacant.visible=!mirroring
     for(const tile of loaded.values())tile.ground.visible=!mirroring && tile.objects.visible
   }
-  return {frame,pick,action,useHeld,canWalk,setLot,mirrorPass,dispose:world.dispose,
+  return {frame,prepare,updateShops,pick,action,useHeld,canWalk,setLot,mirrorPass,dispose:world.dispose,
     get pending(){return world.assets.pending},
     // A carried object stays with the walker when crossing a lot boundary.
     get heldItem(){
