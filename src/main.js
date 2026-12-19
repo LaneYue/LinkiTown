@@ -3,6 +3,7 @@ import {createHandView} from './city/hand-view.js'
 import {film} from './city/night.js'
 import {createDiningMenu} from './city/dining.js'
 import {createInput} from './runtime/input/index.js'
+import {createMemoryBackend} from './runtime/storage/index.js'
 import {createWalk,canPass,updateStreet} from './runtime/player/town.js'
 import {createEye} from './runtime/player/camera.js'
 import {createHomeBlock} from './tsukimi/block.js'
@@ -36,12 +37,13 @@ const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
 const layout=createLayout(catalog,{terraced:true})
 const flight=createFlight(catalog,startAt,reduceMotion,layout)
 const {camera}=flight
-const home=createHomeBlock(scene)
+const home=createHomeBlock(scene,{storageBackend:__RENDER_STUDY__?createMemoryBackend():undefined})
 home.setLegacyRain?.(false)
 const {store,clock,reflection,riverReflection,mirrorY,mirror,city,moveRain,doors,signs,rand}=home
 const {audio}=store
 const walker=new T.PerspectiveCamera(66,1,.035,260)
 let street,input,panels,session,walk,eye,hand,inside=false,slide=0
+let studyEye
 const residents=createStreetResidents(scene,layout,()=>walk?.pose,
   id=>panels.open('neighbors',{id}),reduceMotion)
 const shops=[{id:'tsukimi',name:'月见便利店',offers:store.offers},...catalog.map(({meta,offers,business})=>({
@@ -125,7 +127,7 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
       explainDrag:store.explainDrag,mute:store.mute,subtitles:store.subtitles
     })
     return {update(frame){
-      const movement=updateStreet(street,walk,frame,input,eye)
+      const movement=updateStreet(street,walk,frame,input,__RENDER_STUDY__ ? studyEye : eye)
       if(!movement)return
       slide=movement.opening
       inside=movement.inside
@@ -513,7 +515,27 @@ function animate(ms){
   if(walking)store.draw(renderer,view.aspect)
   hand.draw(renderer,view.aspect,walking&&!store.inspecting)
 }
-renderer.setAnimationLoop(animate)
+if(__RENDER_STUDY__){
+  // Only the study build supplies camera poses. Apply before shop updates
+  // so frame.view, world rain, reflections and the main view stay in sync.
+  import('./render/study/index.js').then(({startStudy})=>{
+    input.toggleView(false)
+    startStudy({renderer,scene,mirror,render(ms,[from,to],cut){
+      walk.teleport(from[0],from[2],Math.atan2(from[0]-to[0],from[2]-to[2]))
+      studyEye=()=>{
+        walker.position.set(...from)
+        walker.lookAt(...to)
+        walker.updateMatrixWorld()
+      }
+      if(cut){
+        lastReflection=-100
+        // Warm up once. Scrubbing or revisiting a still must not advance physics.
+        if(previous)previous=ms*.001
+      }
+      animate(ms)
+    }})
+  })
+}else renderer.setAnimationLoop(animate)
 addEventListener('pagehide',event=>{
   if(event.persisted)return
   renderer.setAnimationLoop(null)

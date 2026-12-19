@@ -1,0 +1,170 @@
+import {frameTimes,poseAt,routes,shots} from './locations.js'
+import css from './study.css'
+
+export function startStudy({renderer,scene,mirror,render}){
+  const canvas=renderer.domElement
+  renderer.info.autoReset=false
+  const before=scene.onAfterRender
+  let mirrored
+  scene.onAfterRender=function(...args){
+    before.apply(this,args)
+    // In walking mode the mirror is the first render of each study frame.
+    if(args[2]===mirror)mirrored=renderer.info.render.calls
+  }
+  function draw(id,time=0,cut=true){
+    mirrored=0
+    renderer.info.reset()
+    const pose=poseAt(id,time)
+    render(3000+time*1000,pose,cut)
+    const {calls,triangles}=renderer.info.render
+    return {pose,calls,mirrored,triangles}
+  }
+
+  const params=new URLSearchParams(location.search)
+  if(params.get('capture')==='1'){
+    window.captureStudy=id=>{
+      const stats=draw(id)
+      return {...stats,png:canvas.toDataURL().split(',')[1]}
+    }
+    return
+  }
+  document.title='月见坂 · 渲染观察'
+  const style=document.createElement('style')
+  style.textContent=css
+  document.head.append(style)
+  const panel=document.createElement('section')
+  panel.id='study'
+  panel.innerHTML=`
+    <div class="study-head">
+      <span class="study-pin"></span><b>月见坂</b><span>渲染观察</span>
+      <button data-id="collapse" aria-expanded="true" aria-controls="study-tools">收起</button>
+    </div>
+    <div id="study-tools">
+      <div class="study-row">
+        <select data-id="view" aria-label="机位或路径"></select>
+        <button data-id="save">保存 PNG</button>
+      </div>
+      <div class="study-row" data-id="playback" hidden>
+        <button data-id="play">播放</button>
+        <input type="range" data-id="time" aria-label="路径时间" min="0" step="0.01">
+        <output data-id="elapsed"></output>
+      </div>
+      <div class="study-row">
+        <button data-id="add">载入本地参考图</button>
+        <button data-id="remove" hidden>移除</button>
+        <input type="file" data-id="file" accept="image/png,image/jpeg,image/webp" hidden>
+        <input data-id="split" aria-label="参考图分界" type="range" value="50" hidden>
+      </div>
+      <output data-id="stats"></output>
+    </div>`
+  document.body.classList.add('studying')
+  document.body.append(panel)
+  const get=id=>panel.querySelector('[data-id="'+id+'"]')
+  const view=get('view'),seek=get('time'),play=get('play'),split=get('split')
+  for(const [label,items] of [['固定机位',shots],['移动路径',routes]]){
+    const group=document.createElement('optgroup')
+    group.label=label
+    for(const [key,[name]] of Object.entries(items))group.append(new Option(name,key))
+    view.append(group)
+  }
+  const initial=params.get('view')
+  if(Object.hasOwn(shots,initial)||Object.hasOwn(routes,initial))view.value=initial
+  const reference=new Image()
+  reference.alt='本地参考图'
+  reference.id='study-reference'
+  reference.hidden=true
+  document.body.append(reference)
+  function removeReference(){
+    if(reference.src)URL.revokeObjectURL(reference.src)
+    reference.removeAttribute('src')
+    reference.hidden=split.hidden=get('remove').hidden=true
+  }
+  get('add').onclick=()=>get('file').click()
+  get('remove').onclick=removeReference
+  split.oninput=()=>{reference.style.clipPath='inset(0 '+(100-Number(split.value))+'% 0 0)'}
+  get('file').onchange=async event=>{
+    const file=event.target.files[0]
+    if(!file)return
+    event.target.value=''
+    removeReference()
+    const url=URL.createObjectURL(file)
+    reference.src=url
+    try{
+      await reference.decode()
+      if(reference.src!==url)return
+      reference.hidden=split.hidden=get('remove').hidden=false
+      split.value='50'
+      split.oninput()
+    }catch{
+      if(reference.src!==url)return
+      removeReference()
+      get('stats').textContent='参考图无法解码，请换一张 PNG、JPEG 或 WebP。'
+    }
+  }
+
+  let animation=0,elapsed=0,last=0,intervals=[]
+  function refresh(cut=true){
+    const {calls,mirrored}=draw(view.value,elapsed,cut)
+    const {samples,p50,p95}=frameTimes(intervals)
+    get('stats').textContent='绘制 '+calls+'　镜面 '+mirrored+
+      (samples?'　帧间隔 P50 / P95　'+p50+' / '+p95+' ms':'')
+    get('elapsed').textContent=elapsed.toFixed(1)+' s'
+    seek.value=String(elapsed)
+  }
+  function stop(){
+    cancelAnimationFrame(animation)
+    animation=last=0
+    play.textContent='播放'
+  }
+  function step(now){
+    if(last){
+      intervals.push(now-last)
+      elapsed=Math.min(Number(seek.max),elapsed+(now-last)/1000)
+    }
+    refresh(!last)
+    if(elapsed>=Number(seek.max))return stop()
+    last=now
+    animation=requestAnimationFrame(step)
+  }
+  function change(){
+    stop()
+    const route=routes[view.value]
+    get('playback').hidden=!route
+    if(route)seek.max=String(route[1].at(-1)[0])
+    intervals=[]
+    elapsed=0
+    refresh()
+  }
+  play.onclick=()=>{
+    if(animation)return stop()
+    if(elapsed>=Number(seek.max))elapsed=0
+    intervals=[]
+    play.textContent='暂停'
+    animation=requestAnimationFrame(step)
+  }
+  seek.oninput=()=>{stop();elapsed=Number(seek.value);intervals=[];refresh()}
+  view.onchange=change
+  get('save').onclick=()=>{
+    refresh()
+    const link=document.createElement('a')
+    link.href=canvas.toDataURL()
+    link.download='town-'+view.value+'-'+Math.round(elapsed*1000)+'.png'
+    link.click()
+  }
+  const collapse=get('collapse')
+  collapse.onclick=()=>{
+    const tools=panel.querySelector('#study-tools')
+    tools.hidden=!tools.hidden
+    collapse.textContent=tools.hidden?'展开':'收起'
+    collapse.setAttribute('aria-expanded',String(!tools.hidden))
+  }
+  // The lab camera owns the view. Keep shortcuts out of the gameplay layer.
+  document.addEventListener('keydown',e=>{
+    e.stopPropagation()
+    if(e.key==='Escape')collapse.click()
+  })
+  window.addEventListener('resize',()=>refresh())
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
+  window.addEventListener('pagehide',e=>{if(!e.persisted){stop();removeReference()}})
+  change()
+}

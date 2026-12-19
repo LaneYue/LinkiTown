@@ -9,7 +9,7 @@ import {createProfile} from '../runtime/storage/profile.js'
 import * as T from 'three'
 
 // The original corner occupies lot zero. Its shop interactions stay private to this module.
-export function createHomeBlock(scene){
+export function createHomeBlock(scene,{storageBackend}={}){
   const pi=Math.PI, H=pi/2, {sin,cos}=Math, V=T.Vector3, col=c=>new T.Color(c)
   let seed=883
   const rand=()=> (seed=seed*16807%2147483647)/2147483647
@@ -334,7 +334,7 @@ export function createHomeBlock(scene){
     // Undo the walking clearance for the actual shelf boards and counter.
     if(obstacles.length>count)fixtures.push(obstacles.at(-1).clone().expandByScalar(-radius))
   }
-  const profile=createProfile(new URLSearchParams(location.search).get('profile'))
+  const profile=createProfile(new URLSearchParams(location.search).get('profile'),storageBackend)
   const store=openStore({town,local,box:shopBox,fixtures,cyl,rod,panel,shade,glow,texture,rect,disc,text,label,logo,ads,profile})
   for(let i=0;i<3;i++){
     box(-.77,.28,-.48-i*.63,.35,.006,.075,0xf68443)

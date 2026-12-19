@@ -32,7 +32,7 @@ const boundary={
   }
 }
 
-const base={absWorkingDir:root,bundle:true,write:false,logLevel:'silent',loader:loaders,plugins:[boundary]}
+const base={absWorkingDir:root,bundle:true,write:false,logLevel:'silent',loader:loaders,plugins:[boundary],define:{__RENDER_STUDY__:'false'}}
 
 // Tests use the same asset loaders as the browser. Keep one Three.js instance
 // so custom meshes and engine raycasters come from the same module.
@@ -48,7 +48,8 @@ async function compileEntry(path,requiredExport){
 export const compileShop=meta=>compileEntry('shops/'+meta.id+'/index.js','createShop')
 export const compilePack=meta=>compileEntry('packs/'+meta.id+'/index.js','setup')
 
-export async function compileTown({shop=null,localModel=null,split=false}={}){
+export async function compileTown({shop=null,localModel=null,split=false,study=false}={}){
+  if(study&&(split||localModel))throw Error('渲染观察使用独立的单文件构建')
   const [entries,extensions]=await Promise.all([discoverShops(shops),discoverPacks(packs)])
   if(shop!==null && shop!=='tsukimi' && !entries.some(e=>e.id===shop))throw Error('找不到店铺 '+shop)
   // Check each export without executing a shop on the build machine.
@@ -128,7 +129,9 @@ export async function compileTown({shop=null,localModel=null,split=false}={}){
       }))
     }
   }
-  const {outputFiles:[js]}=await build({...base,entryPoints:['src/start.js'],plugins:[boundary,virtual],minify:true,format:'iife'})
+  const {outputFiles:[js]}=await build({...base,entryPoints:['src/start.js'],plugins:[boundary,virtual],
+    loader:study?{...loaders,'.css':'text'}:loaders,
+    define:{__RENDER_STUDY__:String(study)},minify:true,format:'iife'})
   const html=shell.replace('<!--PANEL_STYLES-->',()=>'<style>'+panelStyles+'</style>')
     .replace('<!--THREE_LICENSE-->',()=>'<!-- Three.js\n'+license+'\nRapier 3D\n'+rapier+' -->')
     .replace('<!--LOCAL_ASSET-->',()=>asset)
@@ -141,10 +144,11 @@ if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url){
   const args=process.argv.slice(2)
   const local=args.includes('--local')
   const split=args.includes('--split')
+  const study=args.includes('--study')
   const modelArg=args.find(a=>!a.startsWith('--'))
   const localModel=local?resolve(root,modelArg??'local/chisa.glb'):null
-  const {html,files,entries}=await compileTown({localModel,split})
-  const out=join(root,local?'local':'dist')
+  const {html,files,entries}=await compileTown({localModel,split,study})
+  const out=join(root,study?'output/render-study':local?'local':'dist')
   await mkdir(out,{recursive:true})
   await writeFile(join(out,'index.html'),html)
   if(split && files){
@@ -155,7 +159,7 @@ if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url){
     }
   }
   const modeLabel=split?'（静态分包）':''
-  console.log((local?'仅本地使用 · local/index.html':'共享版 · dist/index.html')+modeLabel)
+  console.log(study?'渲染观察 · output/render-study/index.html':(local?'仅本地使用 · local/index.html':'共享版 · dist/index.html')+modeLabel)
   if(split && files)console.log(`已输出 ${files.length} 个外部资源文件至 ${local?'local':'dist'}/assets/`)
   console.table(entries.map(meta=>{
     const {lot,id,name,author}=meta
