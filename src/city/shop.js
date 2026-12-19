@@ -381,7 +381,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     rainIsolation=0
     feet=position
     if(!position)stand()
-    if(!live || !hooks.update)return
+    if(!live)return
     if(position)root.worldToLocal(player.copy(position))
     const inside=!!position && contains(meta.indoor,player.x,player.z)
     if(inside && camera){
@@ -389,7 +389,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
       camera.getWorldPosition(view.eye).applyMatrix4(inverse)
       camera.getWorldDirection(view.direction).transformDirection(inverse)
     }
-    hooks.update({time,dt,muted,player:position?player:null,resting:!!resting,inside,
+    hooks.update?.({time,dt,muted,player:position?player:null,resting:!!resting,inside,
       view:inside && camera ? view : null})
     if(inside){
       const amount=hooks.rainIsolation
