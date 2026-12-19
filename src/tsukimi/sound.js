@@ -12,7 +12,7 @@ const score=[
 
 export function makeSound(){
   let ctx,master,street,glass,fridge,music,piano,noise
-  let muted=false,indoors=false,nextDrop=0,nextCar=9,nextBar=0,bar=0,lastMix=-1
+  let muted=false,quiet=false,indoors=false,nextDrop=0,nextCar=9,nextBar=0,bar=0,lastMix=-1
   const random=Math.random
   function bus(output,volume=0){
     const g=ctx.createGain()
@@ -67,7 +67,7 @@ export function makeSound(){
           motor.connect(bus(fridge,f===200?.08:.15))
           motor.start()
         }
-        master.gain.setTargetAtTime(muted?0:1,ctx.currentTime,.16)
+        master.gain.setTargetAtTime(muted||quiet?0:1,ctx.currentTime,.16)
       }catch{
         ctx?.close().catch(()=>{})
         ctx=null
@@ -76,9 +76,16 @@ export function makeSound(){
     }
     if(ctx.state!=='running')ctx.resume().catch(()=>{})
   }
+  // The street, rain, footsteps and shopkeeper all feed this bus. A quiet
+  // venue can fade it independently of the player's own mute preference.
+  function setQuiet(value){
+    if(quiet===value)return
+    quiet=value
+    if(ctx)master.gain.setTargetAtTime(muted||quiet?0:1,ctx.currentTime,quiet?.025:.12)
+  }
   function toggle(){
     muted=!muted
-    if(ctx)master.gain.setTargetAtTime(muted?0:1,ctx.currentTime,.03)
+    if(ctx)master.gain.setTargetAtTime(muted||quiet?0:1,ctx.currentTime,.03)
     return muted
   }
   function envelope(output,at,length,volume,attack){
@@ -110,7 +117,7 @@ export function makeSound(){
     s.stop(at+length)
   }
   function play(cue){
-    if(!ctx || muted)return
+    if(!ctx || muted || quiet)return
     const t=ctx.currentTime
     switch(cue){
       case 'door':
@@ -142,7 +149,7 @@ export function makeSound(){
     }
   }
   function update(t,inside,proximity,rain){
-    if(!ctx || muted || ctx.state!=='running')return
+    if(!ctx || muted || quiet || ctx.state!=='running')return
     const now=ctx.currentTime
     if(t-lastMix>.06 || inside!==indoors){
       indoors=inside
@@ -191,7 +198,7 @@ export function makeSound(){
   }
   async function speak(clip){
     stop()
-    if(!ctx || muted || !clip)return 0
+    if(!ctx || muted || quiet || !clip)return 0
     const id=version
     const bytes=Uint8Array.from(atob(clip.split(',')[1]),c=>c.charCodeAt(0))
     const buffer=await ctx.decodeAudioData(bytes.buffer)
@@ -203,5 +210,5 @@ export function makeSound(){
     voice.start(started)
     return buffer.duration
   }
-  return {unlock,update,play,toggle,speak,stop,speech}
+  return {unlock,update,play,toggle,speak,stop,speech,setQuiet,get muted(){return muted}}
 }

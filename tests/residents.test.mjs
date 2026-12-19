@@ -11,9 +11,9 @@ import {createStorage, createMemoryBackend} from '../src/runtime/storage/index.j
 import {tradingModule, createCheckout} from '../src/modules/trading.js'
 import {setupPhone} from '../src/ui/phone.js'
 import {setup as post} from '../packs/rain-post/index.js'
-import {createShop} from '../shops/komorebi/index.js'
-import meta from '../shops/komorebi/shop.json' with {type: 'json'}
-import offers from '../shops/komorebi/offers.json' with {type: 'json'}
+import {createShop} from './fixtures/counter-cafe/index.js'
+import meta from './fixtures/counter-cafe/shop.json' with {type: 'json'}
+import offers from './fixtures/counter-cafe/offers.json' with {type: 'json'}
 
 const shops = [
   {id: 'tsukimi', name: '便利店', offers: []},

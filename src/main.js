@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {createHandView} from './city/hand-view.js'
 import {film} from './city/night.js'
 import {createDiningMenu} from './city/dining.js'
 import {createInput} from './runtime/input/index.js'
@@ -19,7 +20,7 @@ const {sin,cos}=Math
 const renderer=new T.WebGLRenderer({alpha:true,antialias:true})
 const renderFilm=film(renderer)
 const canvas=renderer.domElement
-canvas.setAttribute('aria-label','月见坂雨夜商店街。方向键或 WASD 飞行，空格升高，Shift 降低，Ctrl 加速。左键拖动转向，右键平移，滚轮缩放。方括号定位店铺，V 或双击切换步行，P 打开手机。步行时按 E 互动，Alt 切换光标，Q 放回，B 看购物篮，H 加热便当，C 字幕，M 静音。Esc 关闭手机或回到空中。')
+canvas.setAttribute('aria-label','月见坂雨夜商店街。方向键或 WASD 飞行，空格升高，Shift 降低，Ctrl 加速。左键拖动转向，右键平移，滚轮缩放。方括号定位店铺，V 或双击切换步行，P 打开手机。步行时按 E 互动，Alt 切换光标，Q 放回，F 吃喝，B 看购物篮，H 加热便当，C 字幕，M 静音。Esc 关闭手机或回到空中。')
 document.body.append(canvas)
 const scene=new T.Scene()
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
@@ -30,7 +31,7 @@ const home=createHomeBlock(scene)
 const {store,clock,reflection,mirror,city,moveRain,doors,signs,rand}=home
 const {audio}=store
 const walker=new T.PerspectiveCamera(66,1,.035,150)
-let street,input,panels,session,walk,eye,inside=false,slide=0
+let street,input,panels,session,walk,eye,hand,inside=false,slide=0
 const residents=createStreetResidents(scene,layout,()=>walk?.pose,
   id=>panels.open('neighbors',{id}),reduceMotion)
 const shops=[{id:'tsukimi',name:'月见便利店',offers:store.offers},...catalog.map(({meta,offers,business})=>({
@@ -60,7 +61,10 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
     addEventListener('resize',resize)
     ctx.onDispose(()=>removeEventListener('resize',resize))
     ctx.onDispose(()=>session?.dispose())
+    hand=createHandView(()=>street.heldItem)
+    ctx.onDispose(hand.dispose)
     input=createInput(ctx,canvas,{
+      taste:hand.taste,
       phone:()=>panels.open(),
       unlock:()=>audio.unlock(),
       view(next){
@@ -239,6 +243,7 @@ function animate(ms){
   const target=walking?input.updateAim():null
   renderFilm(scene,view,store.inspecting,flash,store.inspecting?null:target?.obj)
   if(walking)store.draw(renderer,view.aspect)
+  hand.draw(renderer,view.aspect,walking&&!store.inspecting)
 }
 renderer.setAnimationLoop(animate)
 addEventListener('pagehide',event=>{

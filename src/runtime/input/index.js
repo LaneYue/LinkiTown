@@ -2,7 +2,7 @@ import {createPointerLock} from './pointer-lock.mjs'
 
 const movementKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'])
 const flightKeys=new Set([...movementKeys,'Space','ShiftLeft','ShiftRight','ControlLeft','ControlRight'])
-const buttons={KeyQ:'putBack',KeyB:'basket',KeyH:'heat',KeyE:'action'}
+const buttons={KeyQ:'putBack',KeyB:'basket',KeyH:'heat',KeyF:'taste',KeyE:'action'}
 
 // Actions are synchronous. The character controller consumes motion on its
 // fixed ticks; input events never start another animation loop.

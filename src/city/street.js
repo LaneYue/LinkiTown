@@ -15,8 +15,18 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   const emptyWalls=[]
   const loaded=new Map()
   let current=layout.lookup(catalog.find(s=>s.meta.id===startAt)?.meta.lot??0)
+  // The most recent pickup owns both the foreground and F. Older servings
+  // stay parked until the new one is put down, finished or unloaded. Moving
+  // between lots or changing a serving's label never changes that order.
+  const carriers=[]
+  function trackCarrier(tile,holding){
+    const index=carriers.indexOf(tile)
+    if(holding&&index<0)carriers.push(tile)
+    if(!holding&&index>=0)carriers.splice(index,1)
+  }
   let vacant
   function removeTenant(tile){
+    trackCarrier(tile,false)
     try{tile.shop?.dispose()}catch(e){console.error(tile.meta.id,e)}
     tile.shop=null
   }
@@ -85,8 +95,12 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     residents?.update(time)
     for(const tile of loaded.values()){
       tile.rain(time,rainLevel)
-      try{tile.shop?.update(time,dt,walker?.position)}catch(error){failed(tile,error)}
+      try{
+        tile.shop?.update(time,dt,walker?.position,home.store?.audio?.muted)
+        trackCarrier(tile,!!tile.shop?.heldItem)
+      }catch(error){failed(tile,error)}
     }
+    home.store?.audio?.setQuiet?.(!!walker&&!!loaded.get(current.lot)?.shop?.quiet)
     if(walker && visitLot){
       for(let z=current.row-1;z<=current.row+1;z++)for(let x=current.col-1;x<=current.col+1;x++){
         const plot=layout.at(x,z)
@@ -109,8 +123,11 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   }
   function action(item){
     if(!item?.use)return home.store.action(item)
-    try{item.use()}catch(error){
-      const tile=loaded.get(current.lot)
+    const tile=loaded.get(current.lot)
+    try{
+      item.use()
+      if(tile)trackCarrier(tile,!!tile.shop?.heldItem)
+    }catch(error){
       if(tile)failed(tile,error)
     }
   }
@@ -121,6 +138,15 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   }
   return {frame,pick,action,canWalk,setLot,mirrorPass,dispose:world.dispose,
     get pending(){return world.assets.pending},
+    // A carried object stays with the walker when crossing a lot boundary.
+    get heldItem(){
+      while(carriers.length){
+        const item=carriers.at(-1).shop?.heldItem
+        if(item)return item
+        carriers.pop()
+      }
+      return null
+    },
     get seatedShop(){
       const shop=loaded.get(current.lot)?.shop
       return shop?.restView?shop:null

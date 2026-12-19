@@ -10,11 +10,11 @@ import {createMemoryBackend, createStorage} from '../src/runtime/storage/index.j
 import {setupPhone} from '../src/ui/phone.js'
 import {mountShop, SIDEWALK} from '../src/city/shop.js'
 import {readOffers} from '../scripts/catalog.mjs'
-import {createShop} from '../shops/komorebi/index.js'
+import {createShop} from './fixtures/counter-cafe/index.js'
 import {setup as setupPoints} from '../templates/pack/index.js'
-import meta from '../shops/komorebi/shop.json' with {type: 'json'}
+import meta from './fixtures/counter-cafe/shop.json' with {type: 'json'}
 
-const menu = await readOffers(fileURLToPath(new URL('../shops/komorebi', import.meta.url)))
+const menu = await readOffers(fileURLToPath(new URL('./fixtures/counter-cafe', import.meta.url)))
 const shops = [
   {id: 'komorebi', offers: menu},
   {id: 'tsukimi', offers: [{id: 'drink-101', name: '月見珈琲', price: 150}]}
