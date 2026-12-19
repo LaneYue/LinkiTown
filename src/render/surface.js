@@ -7,9 +7,10 @@ export const finishes=Object.freeze({
   stone:0,step:1,wood:2,iron:3,leaf:4,flower:5,bulb:6,strip:7,lacquer:8,paint:9
 })
 
-export function surfaceMaterial(environment,{lanterns,wallMap,corner=false}={}){
+export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal=false}={}){
   const defines={}
   if(corner)defines.CORNER=1
+  if(canal)defines.CANAL_WALL=1
   if(wallMap)defines.STONE_WALL=1
   if(lanterns)defines.LANTERNS=1
   const material=new T.ShaderMaterial({
@@ -195,6 +196,12 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false}={}){
             gloss+=lamp*min(.26,specular(n,v,l,rough,.04))*(.6+wet);
           }
         }
+        #endif
+        #ifdef CANAL_WALL
+          float distanceX=(fract(world.x*.25)-.5)*4.;
+          vec2 strip=vec2(max(abs(distanceX)-.74,0.),world.y+3.05);
+          localLight+=vec3(2.,.84,.26)*uLamps*exp(-3.7*length(strip));
+          fill*=mix(.56,1.,smoothstep(-3.42,-2.97,world.y));
         #endif
         vec3 color=albedo*(fill+key+localLight)+gloss+emitted;
         #ifdef CORNER

@@ -41,7 +41,14 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
     try{
       renderer.clippingPlanes=clipPlanes
       if(walking){
-        const y=T.MathUtils.clamp(groundY,-3.4,4.2)
+        let y=T.MathUtils.clamp(groundY,-3.4,4.2)
+        // One walking mirror. Near the banks and on the bridges slide it
+        // down to the actual water level, letting pavement fade to sky gloss.
+        if(environment){
+          const bank=1-T.MathUtils.smoothstep(Math.abs(view.position.z-29.1),4.5,8)
+          const low=T.MathUtils.smoothstep(-y,1.25,2.35)
+          y=T.MathUtils.lerp(y,-3.4,Math.max(bank,low))
+        }
         mirrorY.value=lastReflection<0?y:mirrorY.value+(y-mirrorY.value)*Math.min(1,dt*10)
         // In dry weather the only remaining consumer is the canal. Its
         // material already fades out the walking mirror above the waterfront.

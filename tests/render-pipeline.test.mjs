@@ -91,6 +91,23 @@ test('镜面绘制错误不泄露裁切平面、可见性或离屏目标，下�
   pipeline.dispose()
 })
 
+test('桥上和岸边按实际水高取一次镜像，离开河岸平滑回到街面',()=>{
+  const {frame,pipeline,events,home}=fixture(createEnvironment('rain'))
+  frame.view.position.set(-3,1.62,29.1)
+  pipeline.render({...frame,groundY:0})
+  assert.equal(home.mirrorY.value,-3.4)
+  assert.equal(home.mirror.position.y,2*(-3.4)-1.62)
+  assert.equal(events.filter(k=>k==='street').length,1)
+  assert.ok(!events.includes('river'))
+  frame.view.position.set(-3,1.62,19.4)
+  pipeline.render({...frame,ms:18,groundY:0})
+  assert.ok(-3.4<home.mirrorY.value&&home.mirrorY.value<0)
+  pipeline.invalidate()
+  frame.view.position.set(8,-.81,36.1)
+  pipeline.render({...frame,ms:21,groundY:-2.395})
+  assert.equal(home.mirrorY.value,-3.4)
+})
+
 test('兼容路径保留 RGBA8，高动态范围使用独立深度，按设备限制抗锯齿采样',()=>{
   function target(supported,requested=true){
     return filmTarget({extensions:{has:()=>supported},getContext:()=>({

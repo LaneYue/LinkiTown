@@ -4,6 +4,7 @@ import * as T from 'three'
 import {createEnvironment} from '../src/render/environment.js'
 import {finishes} from '../src/render/surface.js'
 import {createTerrain} from '../src/city/terrain.js'
+import {createCanal} from '../src/city/canal.js'
 import {createLayout} from '../src/city/layout.js'
 import {disposeTree} from '../src/city/shop.js'
 
@@ -39,6 +40,27 @@ function mount(environment){
   const terrain=createTerrain({objects,ground,home,layout})
   return {objects,ground,terrain}
 }
+
+test('水流独立于降雨量，切换天气不重建或丢失镜面纹理',t=>{
+  const environment=createEnvironment('night')
+  const objects=new T.Group(),ground=new T.Group(),water=new T.Group()
+  const home={environment,clock:{value:0},reflection:{texture:new T.Texture()},riverReflection:{texture:new T.Texture()}}
+  const canal=createCanal({objects,ground,water,home,layout:createLayout([],{terraced:true})})
+  t.after(()=>{for(const node of [objects,ground,water])disposeTree(node)})
+  const u=water.children[0].material.uniforms
+  environment.uniforms.uWaves.value=.65
+  canal.update(1,0)
+  assert.equal(u.uWaves.value,.65)
+  assert.equal(u.uRain.value,0)
+  environment.select('rain')
+  canal.setReflectionMode({walking:true,mirrorY:-3.4})
+  canal.update(5,environment.uniforms.uPrecipitation.value)
+  assert.equal(u.uWaves.value,.65)
+  assert.ok(u.uRain.value>0)
+  assert.equal(u.uMirror.value,home.reflection.texture)
+  canal.setReflectionMode({walking:false,mirrorY:0})
+  assert.equal(u.uMirror.value,home.riverReflection.texture)
+})
 
 test('台地保留合批和碰撞，只对实验材质提供法线、逐实例类别及真实灯笼位置',t=>{
   const classic=mount(null),env=createEnvironment('day'),study=mount(env)

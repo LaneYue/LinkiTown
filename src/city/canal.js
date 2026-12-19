@@ -1,5 +1,6 @@
 import {createBatches,palette} from '../render/instances.js'
 import {surfaceMaterial} from '../render/surface.js'
+import {canalLight} from '../render/water.js'
 import * as T from 'three'
 import {SIDE} from './layout.js'
 import {createWetMaterial} from './wet-shader.js'
@@ -81,7 +82,10 @@ function makeGlowSprite(home, color, x, y, z, scale, opacity) {
     map, color, transparent: true, depthWrite: false, opacity, blending: T.AdditiveBlending
   }))
   sprite.position.set(x, y, z)
-  sprite.scale.set(scale, scale, 1)
+  // Keep the thin wall strips' additive halo above the surface. A large
+  // camera-facing square gets sliced by the water at grazing angles.
+  const strip=home?.environment && y<WATER_Y+.5
+  sprite.scale.set(scale,strip ? .56 : scale,1)
   if(home?.environment)sprite.onBeforeRender=()=>{sprite.material.opacity=opacity*home.environment.profile.lamps}
   return sprite
 }
@@ -95,7 +99,7 @@ function addTexturedWallFace(objects, home, map, x0, x1, y0, y1, z, normalSignZ 
   const cloned = map.clone ? map.clone() : map
   cloned.needsUpdate = true
   cloned.wrapS = cloned.wrapT = T.RepeatWrapping
-  const material=home?.environment?surfaceMaterial(home.environment,{wallMap:cloned}):new T.MeshBasicMaterial({map:cloned})
+  const material=home?.environment?surfaceMaterial(home.environment,{wallMap:cloned,canal:true}):new T.MeshBasicMaterial({map:cloned})
   const mesh = new T.Mesh(geo, material)
   mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, z)
   if (normalSignZ < 0) mesh.rotation.y = PI
@@ -110,6 +114,7 @@ function makeCanalWaterMaterial(home, coreMinX = -8, coreMaxX = 56) {
     transparent: false,
     uniforms: {
       ...fogUniforms,
+      ...home?.environment?.uniforms,
       uTime: {value: 0},
       uRain: {value: .85},
       uMirror: {value: mirrorTex},
@@ -153,11 +158,12 @@ function makeCanalWaterMaterial(home, coreMinX = -8, coreMaxX = 56) {
         vec2 center = (vec2(hash(cell + 17.3), hash(cell + 41.7)) - .5) * .42;
         float dist = length(local - center);
         float radius = .035 + phase * .38;
-        float outerRing = smoothstep(.016, .0, abs(dist - radius));
-        float innerRing = smoothstep(.012, .0, abs(dist - radius * .62)) * .45;
+        float outerRing = 1.-smoothstep(.0, .016, abs(dist - radius));
+        float innerRing = (1.-smoothstep(.0, .012, abs(dist - radius * .62))) * .45;
         return dropOn * (outerRing + innerRing) * (1. - phase);
       }
 
+      ${home?.environment?canalLight:''}
       void main(){
         vec2 wp = vWorldPos.xz;
         float coreDist = max(uCoreX.x - wp.x, max(wp.x - uCoreX.y, 0.));
@@ -177,6 +183,7 @@ function makeCanalWaterMaterial(home, coreMinX = -8, coreMaxX = 56) {
         // Real-time mirror sampling with subtle water distortion
         vec2 uv = vClip.xy / vClip.w * .5 + .5;
         uv.y = 1. - uv.y;
+        ${home?.environment?'vec3 rgb=canal(wp,uv,wave,rings,reflFade,washFade);':`
         vec2 distort = vec2(wave * .016, wave * .034 + rings * .009);
         vec3 refl = vec3(0.);
         for(int i = -2; i <= 2; i++){
@@ -194,6 +201,7 @@ function makeCanalWaterMaterial(home, coreMinX = -8, coreMaxX = 56) {
         vec3 washColor = vec3(1.0, .66, .28) * wallWash * .78 * washFade;
 
         vec3 rgb = mix(deepWater, mirrorColor, .54) + washColor + vec3(.42, .68, .82) * rings * .22;
+        `}
         gl_FragColor = vec4(rgb, 1.);
         #include <fog_fragment>
         #include <colorspace_fragment>

@@ -25,6 +25,7 @@ export function createEnvironment(id){
     uSun:{value:new Vector3(-.62,.86,.35).normalize()},
     uSunDepth:{value:null},uSunMatrix:{value:new Matrix4()},uShadowTexel:{value:0},
     uContact:{value:1},uCast:{value:1},uPrecipitation:{value:0},
+    uWaves:{value:1},
     uSunColor:{value:new Vector3()},uSkyLight:{value:new Vector3()},uBounce:{value:new Vector3()},
     uDay:{value:0},uLamps:{value:0},uWet:{value:0},
     uZenith:{value:new Color()},uHorizon:{value:new Color()}

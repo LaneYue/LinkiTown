@@ -31,7 +31,7 @@ export const wetShader = {
     #include <fog_pars_fragment>
     #ifdef TOWN_LIGHTING
       uniform vec3 uSkyLight, uSunColor, uSun;
-      uniform float uDay, uWet;
+      uniform float uDay, uWet, uPrecipitation;
       ${sunShadow}
     #endif
     float hash(vec2 p){return fract(52.982 * fract(dot(p, vec2(.06711056, .00583715))));}
@@ -63,6 +63,11 @@ export const wetShader = {
       vec2 uv = clip.xy / clip.w * .5 + .5;
       uv.y = 1. - uv.y;
       vec2 ripple = vec2(wav * .010, (noise(p * vec2(5., 47.) - t * .18) - .5) * .062 + wav * .042);
+      #ifdef TOWN_LIGHTING
+        // Residual puddles mirror the scene but settle once rain stops.
+        vec2 settled=vec2(noise(p*vec2(11.,42.)),noise(p*vec2(8.,36.)))-.5;
+        ripple=mix(settled*.006,ripple,uPrecipitation);
+      #endif
       uv += ripple * (1.05 - .78 * pool);
       vec3 lamp = vec3(0.);
       for(int i = -3; i < 4; i++) lamp += texture2D(mirror, uv + vec2(0., float(i) * (.010 - .0065 * pool))).rgb / 7.;
