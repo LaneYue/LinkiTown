@@ -1,5 +1,8 @@
 import {badges} from '../modules/player.js'
 import {newRequestId} from '../modules/trading.js'
+import {CORE_MIN_X, PLAN_MAX_Z, PLAN_MIN_Z, SLOTS, TIERS, landmarkAt, slotAt} from '../city/town-plan.js'
+import {SIDE} from '../city/layout.js'
+import {SIGNPOST_HUBS} from '../city/signposts.js'
 import {el, button, line, yen} from './panels.js'
 import {assets} from './property.js'
 import {neighbors, quests} from './residents.js'
@@ -45,15 +48,209 @@ async function home(view, services) {
   return el('div', 'phone-home', el('div', 'widgets', balance, activity), grid, dock)
 }
 
+const TIER_ORDER = ['hill', 'main', 'river']
+const HUB_COORDS = new Map([
+  ['-1,1', 'station'],
+  ['1,-2', 'overlook'],
+  ['0,2', 'canal']
+])
+const LANDMARK_GLYPHS = {
+  fumikiri: '╬',
+  'rail-cut': '‖',
+  'rail-bridge': '‖',
+  'slope-main': '▲',
+  'stair-alley': '▲',
+  'torii-exit': '⛩',
+  'bridge-wood': '═',
+  canal: '≈'
+}
+
+function formatElev(y) {
+  return y > 0 ? '+' + y.toFixed(1) + 'm' : y.toFixed(1) + 'm'
+}
+
+function bandClass(col, row) {
+  if (col === -1) return 'band-rail'
+  if (row <= -2) return 'band-hill'
+  if (row === -1) return 'band-slope'
+  if (row <= 1) return 'band-main'
+  if (row === 2) return 'band-canal'
+  return 'band-river'
+}
+
 function places(view, {navigation}) {
-  const flying = navigation.flying()
-  const body = el('div', 'sheet', el('small', '', flying ? '选择店铺定位，按 V 或点「开始步行」落地。'
-    : '退出步行后可从空中定位到店门前。'))
-  for (const shop of navigation.shops) {
-    const link = button(line(shop.name, '定位'), () => navigation.locate(shop.id))
-    link.disabled = !flying
-    body.append(link)
+  const nav = navigation ?? {}
+  const shops = nav.shops ?? []
+  const flying = Boolean(nav.flying?.())
+  const layout = nav.layout ?? null
+  const hubs = nav.hubs ?? SIGNPOST_HUBS
+  const hubsById = new Map(hubs.map(h => [h.id, h]))
+  const pos = nav.playerPos?.() ?? null
+
+  const body = el('div', 'sheet places-sheet')
+
+  // 1) Interactive 3-Tier Mini-Map Card
+  const minCol = CORE_MIN_X
+  const maxCol = Math.max(3, layout?.activeMaxX ?? 3)
+  const colCount = maxCol - minCol + 1
+  const rowCount = PLAN_MAX_Z - PLAN_MIN_Z + 1
+
+  const shopByCoord = new Map()
+  const plotById = new Map()
+  for (const shop of shops) {
+    const plot = layout?.byLot?.get(shop.lot) ?? null
+    if (plot) {
+      plotById.set(shop.id, plot)
+      for (const cell of plot.occupiedCells ?? [{col: plot.col, row: plot.row}]) {
+        shopByCoord.set(cell.col + ',' + cell.row, {shop, plot})
+      }
+    } else if (shop.slot) {
+      const slot = SLOTS.find(s => s.id === shop.slot)
+      if (slot) shopByCoord.set(slot.position.x + ',' + slot.position.z, {shop, plot: null})
+    } else if (shop.lot === 0) {
+      shopByCoord.set('0,0', {shop, plot: null})
+    }
   }
+
+  const grid = el('div', 'minimap-grid')
+  grid.style.gridTemplateColumns = `repeat(${colCount}, minmax(0, 1fr))`
+
+  for (let row = PLAN_MIN_Z; row <= PLAN_MAX_Z; row++) {
+    for (let col = minCol; col <= maxCol; col++) {
+      const coordKey = col + ',' + row
+      const cell = el('div', 'mm-cell ' + bandClass(col, row))
+      const occupied = shopByCoord.get(coordKey)
+      const hubId = HUB_COORDS.get(coordKey)
+      const hub = hubId ? hubsById.get(hubId) : null
+      const slot = slotAt(col, row)
+      const landmark = landmarkAt(col, row)
+
+      if (occupied) {
+        const {shop, plot} = occupied
+        const label = `${shop.name}（${plot?.slot ?? '#' + shop.lot}）`
+        const pin = button('', () => {
+          if (flying) {
+            nav.locate?.(shop.id)
+          } else {
+            const tierName = TIERS[plot?.tier ?? 'main']?.name ?? '月见本通'
+            const dist = pos && plot ? `，约 ${Math.round(Math.hypot(plot.x - pos.x, plot.z - pos.z))}m` : ''
+            nav.announce?.(`${shop.name} 位于 ${tierName}${dist}（退出步行可空中直达）`)
+          }
+        }, 'mm-pin mm-shop')
+        pin.title = label
+        pin.setAttribute('aria-label', label)
+        pin.textContent = shop.lot === 0 ? '0' : String(shop.lot)
+        cell.append(pin)
+      } else if (hub) {
+        const label = flying ? `${hub.name}（飞往${TIERS[hub.tier]?.name ?? ''}）` : `${hub.name}（点击快传）`
+        const pin = button('★', () => {
+          if (flying) nav.locateDistrict?.(hub.district)
+          else nav.fastTravel?.(hub.id)
+        }, 'mm-pin mm-hub')
+        pin.title = label
+        pin.setAttribute('aria-label', label)
+        cell.append(pin)
+      } else if (slot) {
+        const open = el('span', 'mm-slot-open')
+        open.title = `${slot.id} · 空槽位（限高 ${slot.maxHeight}m）`
+        cell.append(open)
+      } else if (landmark) {
+        const glyph = LANDMARK_GLYPHS[landmark.role] ?? ''
+        const mark = el('span', 'mm-landmark', glyph)
+        mark.title = landmark.name
+        cell.append(mark)
+      }
+      grid.append(cell)
+    }
+  }
+
+  if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.z)) {
+    const u = (pos.x / SIDE - (minCol - 0.5)) / colCount
+    const v = (pos.z / SIDE - (PLAN_MIN_Z - 0.5)) / rowCount
+    const leftPct = Math.max(3, Math.min(97, u * 100))
+    const topPct = Math.max(4, Math.min(96, v * 100))
+    const beacon = el('span', 'mm-beacon')
+    beacon.style.left = leftPct.toFixed(1) + '%'
+    beacon.style.top = topPct.toFixed(1) + '%'
+    beacon.title = flying ? '当前视角位置' : '当前步行位置'
+    grid.append(beacon)
+  }
+
+  const legend = el('div', 'minimap-legend',
+    el('span', '', el('i', 'dot dot-shop'), '店铺'),
+    el('span', '', el('i', 'dot dot-hub'), '★快传'),
+    el('span', '', el('i', 'dot dot-pos'), '当前位置')
+  )
+  const minimapCard = el('section', 'town-minimap',
+    el('div', 'minimap-head', el('strong', '', '月见坂三层导览图'), legend),
+    grid,
+    el('small', 'minimap-hint', flying
+      ? '点金色铺位直达店门，点 ★ 飞往片区，按 V 或「开始步行」落地。'
+      : '点 ★ 或下方枢纽按钮可跨片区快传，点金色铺位查看方位。')
+  )
+  body.append(minimapCard)
+
+  // 2) Quick District / Hub Strip
+  const quick = el('div', 'places-quick')
+  if (flying) {
+    for (const tierId of TIER_ORDER) {
+      const tier = TIERS[tierId]
+      const btn = button(tier.name, () => nav.locateDistrict?.('district:' + tierId), 'quick-pill')
+      btn.append(el('small', '', tier.code))
+      quick.append(btn)
+    }
+  } else {
+    const hubLabels = {
+      station: ['站前广场', 'T0'],
+      overlook: ['展望台', 'T+1'],
+      canal: ['1号石桥', 'T-1']
+    }
+    for (const hub of hubs) {
+      const [label, code] = hubLabels[hub.id] ?? [hub.shortName, TIERS[hub.tier]?.code ?? '']
+      const btn = button(label, () => nav.fastTravel?.(hub.id), 'quick-pill hub-pill')
+      btn.append(el('small', '', code))
+      quick.append(btn)
+    }
+  }
+  body.append(quick)
+
+  // 3) District-Grouped Shop Directory
+  const tierSlotTotals = {hill: 0, main: 0, river: 0}
+  for (const slot of SLOTS) tierSlotTotals[slot.tier]++
+
+  const grouped = {hill: [], main: [], river: []}
+  for (const shop of shops) {
+    const plot = plotById.get(shop.id)
+    const tierId = plot?.tier ?? (shop.slot ? SLOTS.find(s => s.id === shop.slot)?.tier : null) ?? 'main'
+    ;(grouped[tierId] ?? grouped.main).push({shop, plot})
+  }
+
+  for (const tierId of TIER_ORDER) {
+    const tier = TIERS[tierId]
+    const list = grouped[tierId]
+    const section = el('div', 'places-tier',
+      el('div', 'places-tier-head',
+        el('strong', '', `${tier.code} ${tier.name}（${formatElev(tier.elevation)}）`),
+        el('span', 'tier-count', `${list.length} / ${tierSlotTotals[tierId]}`)
+      )
+    )
+    if (!list.length) {
+      section.append(el('p', 'places-empty', '虚位以待 · 运行 npm run town:map 查看空槽'))
+    } else {
+      for (const {shop, plot} of list) {
+        const slotTag = plot?.slot ?? shop.slot ?? ('#' + shop.lot)
+        const rightText = flying
+          ? '定位'
+          : (pos && plot ? Math.round(Math.hypot(plot.x - pos.x, plot.z - pos.z)) + 'm' : '步行中')
+        const left = el('span', 'place-label', shop.name, el('small', '', slotTag))
+        const link = button(el('div', 'line', left, el('strong', '', rightText)), () => nav.locate?.(shop.id), 'place-row')
+        link.disabled = !flying
+        section.append(link)
+      }
+    }
+    body.append(section)
+  }
+
   return body
 }
 
