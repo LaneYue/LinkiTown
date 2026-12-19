@@ -227,8 +227,7 @@ function animate(ms){
   city.visible=city.material.opacity>0
   city.position.set(view.position.x,0,view.position.z)
   view.updateMatrixWorld()
-  const reflectionAge=ms-lastReflection
-  if(!store.inspecting && (reflectionAge>=84 || (reflectionAge>=33 && !lastView.equals(view.matrixWorld)))){
+  if(!store.inspecting && (ms-lastReflection>84 || !lastView.equals(view.matrixWorld))){
     lastView.copy(view.matrixWorld)
     lastReflection=ms
     mirror.copy(view)
