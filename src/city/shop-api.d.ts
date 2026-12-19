@@ -97,6 +97,8 @@ export interface ShopContext {
   sell?(mesh:Mesh,sku:string,onPurchase:(receipt:PurchaseReceipt)=>void,range?:number): void
   /** 在 interact 的同步回调中打开街区菜单。图片限内嵌 WebP、JPEG 或 PNG。 */
   openMenu?(config:ShopMenu):boolean
+  /** 店铺从自有存档恢复已落盘的堂食单后，核销同单号的街区待出餐凭单。 */
+  confirmPickup?(requestId:string):Promise<boolean>
   /** 建店时注册室内门。传 true 关门，玩家与门重叠时拒绝关门并返回 false。 */
   gate?(x:number,z:number,w:number,d:number):(closed:boolean)=>boolean
   say(text:string): void

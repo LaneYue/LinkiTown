@@ -2,13 +2,13 @@ import {PerspectiveCamera} from 'three'
 
 // A separate depth pass keeps the serving clear of walls and out of reflections.
 // A model in this pass is owned and disposed by the originating shop.
-export function createHandView(read){
+export function createHandView(read,use=()=>read()?.use()){
   const camera=new PerspectiveCamera(54,1,.012,3)
   const button=document.createElement('button')
   button.type='button'
   button.className='town-use-held'
   button.hidden=true
-  const taste=()=>{if(!button.hidden)read()?.use()}
+  const taste=()=>{if(!button.hidden)use()}
   button.addEventListener('click',taste)
   document.body.append(button)
   function draw(renderer,aspect,visible){

@@ -34,7 +34,8 @@ function resume(saved){
   const remaining=saved.status==='preparing'&&Number.isFinite(saved.readyAt)
     ?Math.max(0,Math.min(3.2,(saved.readyAt-Date.now())/1000)):0
   const status=lines.every(line=>!line.left)?'done':remaining?'preparing':'ready'
-  return {...saved,status,remaining,seat:null,lines}
+  const waterLeft=Number.isInteger(saved.waterLeft)&&saved.waterLeft>=0&&saved.waterLeft<=STEPS?saved.waterLeft:0
+  return {...saved,status,remaining,seat:null,lines,waterLeft}
 }
 
 export function createService(state,storage) {
@@ -128,8 +129,14 @@ export function createService(state,storage) {
     },
     drinkWater(requestId,left){
       if(!order||requestId!==order.requestId)return
-      order.waterLeft=left
-      if(storage)return persist(saved=>{saved.waterLeft=Math.min(saved.waterLeft,left)})
+      if(!Number.isInteger(left)||left<0||left>STEPS)return
+      if(!storage){order.waterLeft=left;return}
+      return persist(saved=>{
+        const current=Number.isInteger(saved.waterLeft)&&saved.waterLeft>=0&&saved.waterLeft<=STEPS?saved.waterLeft:0
+        saved.waterLeft=Math.min(current,left)
+      }).then(saved=>{
+        if(order?.requestId===saved.requestId)order.waterLeft=saved.waterLeft
+      })
     },
     tick(dt){
       if(order?.status!=='preparing'||!Number.isFinite(dt)||dt<=0)return false

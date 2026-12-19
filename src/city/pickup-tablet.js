@@ -143,7 +143,7 @@ export function fillPickupTablet({config,owner,screen,content,tabs,summary,cta,c
       line.append(el('span',item.name+' × '+item.quantity),el('strong','¥'+item.price*item.quantity))
       sheet.append(line)
     }
-    if(extra&&config.complimentary)sheet.append(el('small',config.complimentary+'　¥0'))
+    if(extra)sheet.append(el('small',(config.complimentary||'免费配品')+'　¥0'))
     sheet.append(el('div','已付 ¥'+receipt.total,'total'),el('small','订单号 '+receipt.requestId))
     content.append(sheet)
   }

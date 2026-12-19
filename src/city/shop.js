@@ -50,7 +50,7 @@ export function disposeTree(root){
 
 // A shop always builds in metres around its own origin. Only the street
 // knows its world offset. No camera, renderer or mutable city state is passed in.
-export function mountShop(info,createShop,announce,state={},checkout,{assets,openMenu:showMenu,storage=createStorage()}={}){
+export function mountShop(info,createShop,announce,state={},checkout,{assets,openMenu:showMenu,storage=createStorage(),onCarrier}={}){
   const meta=Object.freeze({...info,indoor:Object.freeze([...info.indoor]),
     ...(info.position && {position:Object.freeze({...info.position})})})
   const scene=createScene(meta.id,null,assets)
@@ -186,7 +186,10 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     async function deliver({cart,receipt,extra}){
       const id=receipt.requestId
       try{
-        if(!live || await config.onConfirm(cart,receipt,false,extra)===false)throw Error('店铺未接单')
+        let accepted
+        try{accepted=await config.onConfirm(cart,receipt,false,extra)}
+        finally{if(live)onCarrier?.()}
+        if(!live || accepted===false)throw Error('店铺未接单')
         if(live)await checkout.acceptPickup(meta.id,id)
       }catch(error){
         throw Error('已付款，出餐尚未确认。请重试出餐，不会再次扣款。',{cause:error})
@@ -221,6 +224,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
         if(live){
           try{await config.onConfirm(cart,receipt,true,false)}
           catch(error){console.error(meta.id,'外带回调失败',error);announce('付款成功，请查看背包。')}
+          finally{if(live)onCarrier?.()}
         }
         return receipt
       }finally{pickupPending=false}
@@ -392,12 +396,19 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
       disposeTree(root)
     }
   }
+  async function confirmPickup(requestId){
+    if(!live||!checkout?.pendingPickup||!checkout.acceptPickup||typeof requestId!=='string'||!requestId)return false
+    const ticket=await checkout.pendingPickup(meta.id)
+    if(!live||ticket?.requestId!==requestId)return false
+    return checkout.acceptPickup(meta.id,requestId)
+  }
   try{
     check(typeof createShop==='function','缺少 createShop(ctx) 导出')
     const say=s=>{if(live && !building)announce(String(s).slice(0,100))}
     hooks=createShop(Object.freeze({meta,root,box,block,cuboid,rest,sign,interact,say,state,gate,openMenu,
       get resting(){return !!resting},
       sell:checkout?sell:undefined,priceTag:checkout?.watch?priceTag:undefined,
+      confirmPickup:checkout?.acceptPickup?confirmPickup:undefined,
       signal,onDispose,loadModel,storage:shopStorage(storage,meta.id)
     }))??{}
     building=false

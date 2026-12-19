@@ -210,3 +210,116 @@ test('两家店都提供携带物时，后拿的先显示和使用，释放后�
     assert.deepEqual(used.splice(0),[b,a])
   }
 })
+
+test('useHeld 隔离故障携带物，action 异常不误伤无关店铺',t=>{
+  t.mock.method(console,'error',()=>{})
+  const holding=new Set(),safeUsed=[]
+  const items=[
+    {model:new Group(),label:'安全饮品',use(){safeUsed.push('safe');holding.delete(1)}},
+    {model:new Group(),label:'故障饮品',use(){throw Error('drink broke')}}
+  ]
+  const catalog=[1,2].map(lot=>({
+    meta:{...meta,id:'shop-'+lot,lot},
+    factory:()=>ctx=>{
+      ctx.box(1,.9,-1,.3,.3,.3,0xffffff)
+      return {get heldItem(){return holding.has(lot)?items[lot-1]:null}}
+    }
+  }))
+  const home={glowMap:new Texture(),reflection:{texture:new Texture()},clock:{value:0},store:{}}
+  const street=createStreet(new Scene(),home,catalog,'shop-1')
+  t.after(street.dispose)
+  const walker={position:new Vector3(16,.171,-.8)}
+  holding.add(1);street.frame(1,.016,walker,.9)
+  walker.position.x=32;holding.add(2);street.frame(2,.016,walker,.9)
+  assert.equal(street.heldItem,items[1])
+  assert.equal(street.useHeld(),true)
+  assert.equal(street.heldItem,items[0])
+  assert.equal(street.useHeld(),true)
+  assert.deepEqual(safeUsed,['safe'])
+  assert.equal(street.heldItem,null)
+  assert.equal(street.useHeld(),false)
+  // An external action (e.g. resident) throwing must not unload the current shop.
+  walker.position.x=16;street.frame(3,.016,walker,.9)
+  holding.add(1)
+  street.action({use(){throw Error('resident error')}})
+  street.frame(4,.016,walker,.9)
+  assert.equal(street.heldItem,items[0])
+})
+
+test('confirmPickup 只核销同单号的待出餐凭单，并支持在恢复后跳过重复重试',async t=>{
+  const backend=createMemoryBackend()
+  const storage=createStorage({backend,profile:'reconcile'})
+  let id,confirm
+  const boot=()=>counter(t,10000,{storage,confirm:async(_cart,receipt)=>{
+    id=receipt.requestId
+    throw Error('模拟确认前中断')
+  }})
+  const first=boot()
+  const menu=first.open()
+  await assert.rejects(menu.pay(menu.items,false,true),/已付款/)
+  first.dispose()
+  let runtime,checkout,shop
+  runtime=createRuntime([
+    tradingModule({shops:[{id:meta.id,offers,business}],balance:10000,storage}),
+    {id:'town:street',requires:['economy'],setup(ctx){
+      checkout=createCheckout(ctx)
+      shop=mountShop(meta,ctx2=>{
+        ctx2.box(1,.9,-1,.3,.3,.3,0xffffff)
+        confirm=ctx2.confirmPickup
+      },()=>{},{},checkout,{storage})
+    }}
+  ])
+  t.after(()=>{shop.dispose();runtime.dispose()})
+  assert.equal(await confirm('other-id'),false)
+  assert.equal((await checkout.pendingPickup(meta.id)).requestId,id)
+  assert.equal(await confirm(id),true)
+  assert.equal(await checkout.pendingPickup(meta.id),null)
+})
+
+test('异步 onConfirm 完成后立即按完成顺序登记携带物',async t=>{
+  const holding=new Set(),gates=[]
+  const items=[1,2].map(lot=>({model:new Group(),label:'异步'+lot,use(){holding.delete(lot)}}))
+  let checkout,street
+  const runtime=createRuntime([
+    tradingModule({shops:[1,2].map(lot=>({id:'async-'+lot,offers,business})),balance:10000}),
+    {id:'town:street',requires:['economy'],setup(ctx){
+      checkout=createCheckout(ctx)
+      const catalog=[1,2].map(lot=>({
+        meta:{...meta,id:'async-'+lot,lot},
+        factory:()=>ctx2=>{
+          const pad=ctx2.box(0,1,-1,.4,.4,.4,0xffffff)
+          ctx2.interact(pad,()=>ctx2.openMenu({
+            title:'async-'+lot,layout:'tablet',service:'pickup',
+            items:offers.slice(0,1).map(({id,name,price,category})=>({
+              id:'d-'+id,sku:id,group:category,label:name,priceJPY:price,image:'data:image/png;base64,YWJj'
+            })),
+            canOrder:()=>true,
+            onConfirm:()=>new Promise(resolve=>{gates.push(()=>resolve(holding.add(lot)))})
+          }))
+          return {get heldItem(){return holding.has(lot)?items[lot-1]:null}}
+        }
+      }))
+      const home={glowMap:new Texture(),reflection:{texture:new Texture()},clock:{value:0},store:{},
+        openMenu(options){
+          const menu=readMenu(options)
+          void menu.pay(menu.items,false,false)
+          return true
+        }}
+      street=createStreet(new Scene(),home,catalog,'async-1',checkout)
+    }}
+  ])
+  t.after(()=>{street.dispose();runtime.dispose()})
+  const camera=new PerspectiveCamera(66,1,.035,50)
+  for(const lot of [1,2]){
+    camera.position.set(16*lot,SIDEWALK+1,1)
+    camera.lookAt(16*lot,SIDEWALK+1,-1)
+    camera.updateMatrixWorld()
+    street.frame(lot,.016,camera,.9)
+    street.action(street.pick(camera))
+  }
+  await new Promise(resolve=>setTimeout(resolve,20))
+  // Resolve lot 2 first, then lot 1 — without calling frame() in between.
+  gates[1]();await new Promise(resolve=>setTimeout(resolve,10))
+  gates[0]();await new Promise(resolve=>setTimeout(resolve,20))
+  assert.equal(street.heldItem,items[0])
+})

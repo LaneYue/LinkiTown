@@ -52,10 +52,11 @@ export function createShop(ctx){
   // Read at mount. Do not acknowledge a paid ticket until the order has
   // committed to the profile's shop storage, even if the tablet was closed.
   let loadError=false
-  const loaded=service.restore().then(()=>{
+  const loaded=service.restore().then(async()=>{
     if(!ctx.signal?.aborted&&service.order){
       serveWater()
       renderService()
+      if(service.order.requestId)await Promise.resolve().then(()=>ctx.confirmPickup?.(service.order.requestId)).catch(()=>{})
     }
   }).catch(()=>{loadError=true})
 
@@ -147,6 +148,7 @@ export function createShop(ctx){
     if(!floorInside||playerFloor!==1){notify('进店后，用一楼吧台的平板点单。');return}
     if(loadError){notify('无法读取本店存档，请刷新后重试。');return}
     if(!service.available){
+      if(service.order?.requestId)Promise.resolve().then(()=>ctx.confirmPickup?.(service.order.requestId)).catch(()=>{})
       notify(({preparing:'这单正在制作，入座后会送到桌上。',ready:'托盘已备好，请到右侧取餐。',carrying:'你端着托盘，找个座位吧。',served:'请先享用桌上的餐点。'})[service.order.status])
       return
     }

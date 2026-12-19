@@ -61,7 +61,7 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
     addEventListener('resize',resize)
     ctx.onDispose(()=>removeEventListener('resize',resize))
     ctx.onDispose(()=>session?.dispose())
-    hand=createHandView(()=>street.heldItem)
+    hand=createHandView(()=>street.heldItem,street.useHeld)
     ctx.onDispose(hand.dispose)
     input=createInput(ctx,canvas,{
       taste:hand.taste,

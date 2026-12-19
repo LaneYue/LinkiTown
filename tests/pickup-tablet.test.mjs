@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readMenu} from '../src/city/dining.js'
-import {pickupBasket} from '../src/city/pickup-tablet.js'
+import {pickupBasket,fillPickupTablet} from '../src/city/pickup-tablet.js'
 
 const catalogue=['cake','coffee','tea'].map((id,i)=>({
   id,sku:id,group:id,label:id,priceJPY:120,image:'data:image/png;base64,YWJj',
@@ -29,4 +29,29 @@ test('自取平板跨分类选择、同槽替换、取消选中并遵守本轮�
   assert.deepEqual(basket.lines(),[cake])
   basket.clear()
   assert.deepEqual(basket.lines(),[])
+})
+
+test('待出餐摘要在 complimentary 暂不可用时仍提示免费配品',async()=>{
+  const node=(tag,text='',klass='')=>{
+    const el={tag,textContent:text,className:klass,children:[],hidden:false,disabled:false,
+      classList:{add(){},toggle(){}},style:{},attrs:{},dataset:{},
+      setAttribute(k,v){this.attrs[k]=v},append(...xs){this.children.push(...xs)},
+      replaceChildren(){this.children=[]},querySelectorAll(){return []},
+      addEventListener(){},closest(){return null},isConnected:true}
+    return el
+  }
+  const screen=node('div'),content=node('div'),tabs=node('div'),summary=node('p'),cta=node('button')
+  const el=(tag,text,klass)=>node(tag,text??'',klass??'')
+  const action=(text,_fn,klass)=>node('button',text,klass??'')
+  fillPickupTablet({
+    config:{
+      ...options,
+      prices:async()=>({ticket:{requestId:'r-extra',extra:true,receipt:{requestId:'r-extra',total:120,items:[{name:'拿铁',quantity:1,price:120}]}}}),
+      retryPickup:async()=>{}
+    },
+    owner:new AbortController().signal,screen,content,tabs,summary,cta,close(){},action,el
+  })
+  await new Promise(resolve=>setTimeout(resolve,0))
+  const text=JSON.stringify(content.children)
+  assert.match(text,/免费配品　¥0/)
 })

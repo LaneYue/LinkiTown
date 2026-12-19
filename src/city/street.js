@@ -19,6 +19,7 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   // stay parked until the new one is put down, finished or unloaded. Moving
   // between lots or changing a serving's label never changes that order.
   const carriers=[]
+  const targetOwners=new WeakMap()
   function trackCarrier(tile,holding){
     const index=carriers.indexOf(tile)
     if(holding&&index<0)carriers.push(tile)
@@ -54,6 +55,7 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
       const announce=text=>{if(lot===current.lot)home.store.announce(text)}
       tile.shop=mountShop(meta,entry.factory(),announce,{},checkout,{
         assets:world.assets,storage:home.storage,
+        onCarrier:()=>trackCarrier(tile,!!tile.shop?.heldItem),
         openMenu:home.openMenu && ((config,signal)=>lot===current.lot && home.openMenu(config,signal))
       })
       objects.add(tile.shop.root)
@@ -116,27 +118,42 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     const tile=loaded.get(current.lot)
     try{
       const item=tile?.shop?.pick(camera,x,y)
-      if(item)return item
+      if(item){targetOwners.set(item,tile);return item}
     }catch(error){failed(tile,error);return null}
     // Center aim assists conversation only when neither model nor shop was hit.
     return x===0 && y===0 ? residents?.facing(camera)??null : null
   }
   function action(item){
     if(!item?.use)return home.store.action(item)
-    const tile=loaded.get(current.lot)
+    const owner=targetOwners.get(item)
+    const trackTile=owner??loaded.get(current.lot)
     try{
       item.use()
-      if(tile)trackCarrier(tile,!!tile.shop?.heldItem)
+      if(trackTile)trackCarrier(trackTile,!!trackTile.shop?.heldItem)
     }catch(error){
-      if(tile)failed(tile,error)
+      if(owner)failed(owner,error)
+      else console.error('交互失败',error)
     }
+  }
+  function useHeld(){
+    while(carriers.length){
+      const tile=carriers.at(-1)
+      const item=tile.shop?.heldItem
+      if(!item){carriers.pop();continue}
+      try{
+        item.use()
+        trackCarrier(tile,!!tile.shop?.heldItem)
+      }catch(error){failed(tile,error)}
+      return true
+    }
+    return false
   }
   function mirrorPass(mirroring){
     home.ground.visible=!mirroring && home.town.visible
     if(vacant)vacant.visible=!mirroring
     for(const tile of loaded.values())tile.ground.visible=!mirroring && tile.objects.visible
   }
-  return {frame,pick,action,canWalk,setLot,mirrorPass,dispose:world.dispose,
+  return {frame,pick,action,useHeld,canWalk,setLot,mirrorPass,dispose:world.dispose,
     get pending(){return world.assets.pending},
     // A carried object stays with the walker when crossing a lot boundary.
     get heldItem(){

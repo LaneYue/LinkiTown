@@ -43,3 +43,22 @@ test('retired items are not served and a stale order does not lock the tablet',(
  assert.equal(service.place([one('flat-white')]),true)
  assert.equal(service.order.total,620)
 })
+
+test('恢复时校验配水份量，跨标签页换单时 drinkWater 不覆盖本地进度',async()=>{
+ const saved={requestId:'r1',status:'ready',readyAt:0,waterLeft:9,lines:[{id:'latte',left:2}]}
+ const storage={
+  async read(){return structuredClone(saved)},
+  async transact(_key,_version,change){
+   const next=structuredClone(saved)
+   next.requestId='other-tab'
+   return change(next).result
+  }
+ }
+ const service=createService({},storage)
+ await service.restore()
+ assert.equal(service.order.waterLeft,0)
+ service.order.waterLeft=2
+ await assert.rejects(service.drinkWater('r1',1),/订单已变化/)
+ assert.equal(service.order.waterLeft,2)
+ assert.equal(service.drinkWater('r1',-1),undefined)
+})
