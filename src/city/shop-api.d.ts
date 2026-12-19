@@ -107,10 +107,13 @@ export interface ShopContext {
 export interface ShopHooks {
   /** 暂时淡出街区总线，保留用户全局静音设置。 */
   readonly quiet?:boolean
+  /** 当前铺位室内有效，0 为原声，1 完全隔绝街道雨声。 */
+  readonly rainIsolation?:number
   /** 显示在第一人称视野里的物品，离开本铺位后仍可使用。多店时后拿的优先，放下后恢复上一件。 */
   readonly heldItem?:{model:Group,label:string,use():void}|null
   /** player 为角色脚底的铺位局部坐标，inside 按其 XZ 判定。坐卧只改变视角。 */
-  update?(frame: {time:number,dt:number,muted?:boolean,player:Vector3|null,inside:boolean,resting?:boolean}): void
+  update?(frame: {time:number,dt:number,muted?:boolean,player:Vector3|null,inside:boolean,resting?:boolean,
+    view?:{eye:Readonly<Vector3>,direction:Readonly<Vector3>}|null}): void
   dispose?(): void
 }
 

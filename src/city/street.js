@@ -8,7 +8,7 @@ import {createWorld} from '../runtime/world/index.js'
 export {cellAt as lotAt} from './layout.js'
 
 // Shops and their surroundings share one transform. Only the ground is hidden for reflections.
-export function createStreet(scene,home,catalog,startAt,checkout,layout=createLayout(catalog),residents){
+export function createStreet(scene,home,catalog,startAt,checkout,layout=createLayout(catalog),residents,viewCamera){
   const world=createWorld(scene)
   const tenants=new Map(catalog.map(shop=>[shop.meta.lot,shop]))
   const {minX,maxX,minZ,maxZ}=layout
@@ -95,14 +95,21 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   function frame(time,dt,walker,rainLevel,visitLot){
     if(walker)current=layout.atWorld(walker.position.x,walker.position.z)??current
     residents?.update(time)
+    let isolation=0, quiet=false
     for(const tile of loaded.values()){
       tile.rain(time,rainLevel)
       try{
-        tile.shop?.update(time,dt,walker?.position,home.store?.audio?.muted)
+        const here=!!walker && tile.meta.lot===current.lot
+        tile.shop?.update(time,dt,walker?.position,home.store?.audio?.muted,here?viewCamera:null)
         trackCarrier(tile,!!tile.shop?.heldItem)
+        if(here && tile.shop){
+          quiet=tile.shop.quiet
+          isolation=tile.shop.rainIsolation
+        }
       }catch(error){failed(tile,error)}
     }
-    home.store?.audio?.setQuiet?.(!!walker&&!!loaded.get(current.lot)?.shop?.quiet)
+    home.store?.audio?.setRainIsolation?.(isolation)
+    home.store?.audio?.setQuiet?.(quiet)
     if(walker && visitLot){
       for(let z=current.row-1;z<=current.row+1;z++)for(let x=current.col-1;x<=current.col+1;x++){
         const plot=layout.at(x,z)

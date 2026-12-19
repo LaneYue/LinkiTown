@@ -48,7 +48,7 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
     const checkout=createCheckout(ctx)
     store.connectCheckout(checkout)
     residents.setup(ctx)
-    street=createStreet(scene,home,catalog,startAt,checkout,layout,residents)
+    street=createStreet(scene,home,catalog,startAt,checkout,layout,residents,walker)
     return {
       update(frame){updateStreet(street,walk,frame)},
       dispose:street.dispose

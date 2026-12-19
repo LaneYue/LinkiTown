@@ -374,12 +374,27 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     }
     return null
   }
-  function update(time,dt,position,muted=false){
+  const view={eye:new T.Vector3(),direction:new T.Vector3()}
+  const inverse=new T.Matrix4()
+  let rainIsolation=0
+  function update(time,dt,position,muted=false,camera=null){
+    rainIsolation=0
     feet=position
     if(!position)stand()
     if(!live || !hooks.update)return
     if(position)root.worldToLocal(player.copy(position))
-    hooks.update({time,dt,muted,player:position?player:null,resting:!!resting,inside:!!position && contains(meta.indoor,player.x,player.z)})
+    const inside=!!position && contains(meta.indoor,player.x,player.z)
+    if(inside && camera){
+      inverse.copy(root.matrixWorld).invert()
+      camera.getWorldPosition(view.eye).applyMatrix4(inverse)
+      camera.getWorldDirection(view.direction).transformDirection(inverse)
+    }
+    hooks.update({time,dt,muted,player:position?player:null,resting:!!resting,inside,
+      view:inside && camera ? view : null})
+    if(inside){
+      const amount=hooks.rainIsolation
+      if(Number.isFinite(amount))rainIsolation=T.MathUtils.clamp(amount,0,1)
+    }
   }
   function dispose(){
     if(!live)return
@@ -420,6 +435,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     for(let z=2.8;z>=-.001;z-=.05)check(accessible(0,z),'门口中央通道被阻挡')
     root.position.y=SIDEWALK
     return {root,meta,pick,update,accessible,dispose,blocks:walls,cuboids,stand,
+      get rainIsolation(){return live?rainIsolation:0},
       get quiet(){return hooks.quiet===true},get heldItem(){return hooks.heldItem},get restView(){return resting}}
   }catch(error){
     dispose()
