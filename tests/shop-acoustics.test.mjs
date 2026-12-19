@@ -7,6 +7,9 @@ import {createWalk,updateStreet} from '../src/runtime/player/town.js'
 import {createEye} from '../src/runtime/player/camera.js'
 import {mountShop,SIDEWALK} from '../src/city/shop.js'
 import {createStreet} from '../src/city/street.js'
+import {createLayout} from '../src/city/layout.js'
+import katamenMeta from '../shops/katamen/shop.json' with {type:'json'}
+import {createShop as createKatamen} from '../shops/katamen/index.js'
 
 const meta={id:'gallery',lot:6,position:{x:3,z:1},facing:'north',indoor:[-3.6,-5.76,3.6,2.19]}
 
@@ -122,4 +125,68 @@ test('真实街区帧顺序下，坐下、转头、起身当帧的局部视角�
   tick()
   assert.ok(camera.position.y>SIDEWALK+1.45)
   checkView()
+})
+
+test('三层台地城镇联调：高位 T+1 局部视角、远距快传首帧离店刷新与片面堂入驻 main-s3',async t=>{
+  await initPhysics()
+  const levels=[]
+  const audio={muted:false,play(){},setQuiet(){},setRainIsolation(v){levels.push(v)}}
+  const home={glowMap:new Texture(),reflection:{texture:new Texture()},riverReflection:{texture:new Texture()},
+    clock:{value:0},mirrorY:{value:0},store:{announce(){},audio},obstacles:[]}
+  const hillMeta={id:'hill-vinyl',lot:9,slot:'hill-n2',name:'丘上听音室',author:'tester',indoor:[-3,-4,3,1.5]}
+  let hillRoot,hillFrame
+  const catalog=[
+    {meta:katamenMeta,factory:()=>createKatamen},
+    {meta:hillMeta,factory:()=>ctx=>{
+      hillRoot=ctx.root
+      ctx.box(2,.5,-2,1,1,1,0xffffff)
+      return {update(f){hillFrame=f},rainIsolation:.85}
+    }}
+  ]
+  const layout=createLayout(catalog,{terraced:true})
+  assert.equal(layout.byLot.get(katamenMeta.lot).slot,'main-s3')
+  assert.equal(layout.byLot.get(hillMeta.lot).elevation,4.2)
+
+  const camera=new PerspectiveCamera()
+  const reducedMotion={matches:true}
+  let street,walk,eye,time=0
+  const runtime=createRuntime([
+    {id:'town:street',setup(){
+      street=createStreet(new Scene(),home,catalog,hillMeta.id,null,layout,null,camera,reducedMotion)
+      return {dispose:street.dispose}
+    }},
+    {id:'town:controls',requires:['town:street'],setup(ctx){
+      walk=createWalk(ctx,street,home)
+      eye=createEye(camera,audio,reducedMotion)
+      eye(walk.pose)
+      return {update(frame){updateStreet(street,walk,frame,{motion:()=>({})},eye)}}
+    }}
+  ])
+  t.after(runtime.dispose)
+
+  // Step onto T+1 hill shop indoor floor (+4.2m elevation)
+  const hillPlot=layout.byLot.get(hillMeta.lot)
+  walk.teleport(hillPlot.x,hillPlot.z,0)
+  eye(walk.viewPose)
+  runtime.update({time:time+=1/60,dt:1/60,rain:.9})
+  assert.equal(hillFrame.inside,true)
+  assert.ok(hillFrame.view,'T+1 shop must receive local frame.view')
+  assert.ok(hillRoot.localToWorld(hillFrame.view.eye.clone()).distanceTo(camera.position)<1e-6)
+  assert.equal(levels.at(-1),.85)
+  assert.equal(street.train.getState().trainZ,18,'reducedMotion remains active alongside viewCamera')
+
+  // Fast-travel >45m away to 月见坂站 (-12, 16): leaving shop flushes inside=false immediately & restores street audio
+  walk.teleport(-12,16,0)
+  eye(walk.viewPose)
+  runtime.update({time:time+=1/60,dt:1/60,rain:.9})
+  assert.equal(hillFrame.inside,false,'leaving shop flushes on first frame even beyond 45m throttle radius')
+  assert.equal(levels.at(-1),0,'street rain isolation resets immediately after fast-travel')
+
+  // Teleport inside 片面堂レコード (main-s3, north) and let doors settle shut
+  const kPlot=layout.byLot.get(katamenMeta.lot)
+  walk.teleport(kPlot.x,kPlot.z+2,Math.PI)
+  eye(walk.viewPose)
+  for(let i=0;i<180;i++)runtime.update({time:time+=1/60,dt:1/60,rain:.9})
+  assert.equal(street.lot,katamenMeta.lot)
+  assert.ok(levels.at(-1)>0.9,'katamen isolates street rain inside main-s3 when doors close')
 })

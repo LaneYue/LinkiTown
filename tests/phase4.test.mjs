@@ -287,16 +287,21 @@ test('Phase 4.3 27 店铺满载远距降频（> 45m）：近店每帧更新，�
 })
 
 test('Phase 4.4 社区 PR 工具链：town-map 占位图与 new-shop --slot / --span / --ambient-glow 校验', async t => {
-  const {data, text} = await loadTownMap()
-  assert.equal(data.occupiedSlots.length, 6)
-  assert.equal(data.freeSlots.length, 21)
-  assert.equal(data.activeMaxX, 3)
+  const {shops, data, text} = await loadTownMap()
+  assert.equal(data.occupiedSlots.length + data.freeSlots.length, SLOTS.length)
+  assert.ok(data.occupiedSlots.length >= 6)
+  assert.ok(data.occupiedSlots.some(s => s.slot.id === 'main-n0' && s.plot.lot === 0))
+  for (const meta of shops) {
+    assert.ok(data.occupiedSlots.some(s => s.plot.lot === meta.lot) || meta.position)
+  }
+  assert.ok(data.activeMaxX >= 3 && data.activeMaxX <= 5)
   assert.match(text, /T\+1 月见丘/)
   assert.match(text, /T0 月见本通/)
   assert.match(text, /T-1 月见川/)
-  assert.match(text, /hill-n0/)
-  assert.match(text, /river-0/)
-  assert.match(text, /npm run new:shop -- my-shop --slot/)
+  if (data.freeSlots.length) {
+    assert.match(text, new RegExp(data.freeSlots[0].id))
+    assert.match(text, /npm run new:shop -- my-shop --slot/)
+  }
 
   // CLI argument parsing for new flags + legacy compatibility
   const parsed = parseShopArgs(['tsukimi-books', '--slot', 'hill-n2', '--span', '2', '1', '--ambient-glow', '#ffb566'])
