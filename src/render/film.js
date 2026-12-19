@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {depthEffects} from './depth.js'
 
 // The normal game keeps its RGBA8 + MSAA path. Requesting HDR is optional:
 // sample counts for RGBA16F can be lower than the default framebuffer's.
@@ -14,9 +15,10 @@ export function filmTarget(renderer,hdr){
   return new T.WebGLRenderTarget(1,1,options)
 }
 
-export function film(renderer,{hdr=false}={}){
+export function film(renderer,{hdr=false,environment}={}){
   const target=filmTarget(renderer,hdr)
   const highRange=target.texture.type===T.HalfFloatType
+  const depth=highRange&&environment
   const size=new T.Vector2(),eye=new T.Camera()
   // Indoors the frame is opaque. Mark just the visible part of one package
   // in its alpha channel after the shelf has written depth. Keep RGB intact.
@@ -29,12 +31,14 @@ export function film(renderer,{hdr=false}={}){
   mask.renderOrder=100
   const mat=new T.ShaderMaterial({
     defines:highRange?{TOWN_HDR:1}:{},
-    uniforms:{picture:{value:target.texture},focus:{value:0},flash:{value:0},outline:{value:0}},
+    uniforms:{picture:{value:target.texture},focus:{value:0},flash:{value:0},outline:{value:0},
+      ...environment?.uniforms,sceneDepth:{value:target.depthTexture},invProjection:{value:null},eyeWorld:{value:null}},
     vertexShader:'varying vec2 v; void main(){v=uv; gl_Position=vec4(position.xy,0.,1.);}',
     fragmentShader:`
       uniform sampler2D picture;
       uniform float focus,flash,outline;
       varying vec2 v;
+      ${depth?depthEffects:''}
       void main(){
         vec4 a=textureLod(picture,v,focus*2.75);
         vec4 b=textureLod(picture,v,3.);
@@ -42,6 +46,7 @@ export function film(renderer,{hdr=false}={}){
         vec3 glow=max(b.rgb-.49,0.)*.14+max(c.rgb-.25,0.)*.18;
         vec2 p=v-.5;
         vec3 color=a.rgb*(1.-.43*dot(p,p));
+        ${depth?'if(focus==0.)color=applyDepth(color,v);':''}
         #ifdef TOWN_HDR
           color+=glow*vec3(1.,.85,.71)*(1.-min(a.rgb,vec3(1.))*.6)+flash*vec3(.23,.39,.56)*(.24+a.rgb);
           // Roll off highlights once, in linear light, before the UI outline.
@@ -107,6 +112,10 @@ export function film(renderer,{hdr=false}={}){
     mat.uniforms.outline.value=item?T.MathUtils.clamp(2.67+Math.log2(renderer.getPixelRatio()),1.5,3):0
     mat.uniforms.focus.value=inspect?1:0
     mat.uniforms.flash.value=flash
+    if(depth){
+      mat.uniforms.invProjection.value=camera.projectionMatrixInverse
+      mat.uniforms.eyeWorld.value=camera.matrixWorld
+    }
     renderer.render(quad,eye)
   }
   render.hdr=highRange

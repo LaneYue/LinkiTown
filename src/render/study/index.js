@@ -6,19 +6,20 @@ export function startStudy({renderer,scene,mirror,environment,hdr,render}){
   const canvas=renderer.domElement
   renderer.info.autoReset=false
   const before=scene.onAfterRender
-  let mirrored
+  let mirrored,shadowCalls
   scene.onAfterRender=function(...args){
     before.apply(this,args)
-    // In walking mode the mirror is the first render of each study frame.
-    if(args[2]===mirror)mirrored=renderer.info.render.calls
+    if(args[2].isOrthographicCamera)shadowCalls=renderer.info.render.calls
+    if(args[2]===mirror)mirrored=renderer.info.render.calls-shadowCalls
   }
   function draw(id,time=0,cut=true){
     mirrored=0
+    shadowCalls=0
     renderer.info.reset()
     const pose=poseAt(id,time)
     render(3000+time*1000,pose,cut)
     const {calls,triangles}=renderer.info.render
-    return {pose,calls,mirrored,triangles,preset:environment?.id??'classic',hdr}
+    return {pose,calls,mirrored,shadowCalls,triangles,preset:environment?.id??'classic',hdr}
   }
 
   const params=new URLSearchParams(location.search)
@@ -42,6 +43,17 @@ export function startStudy({renderer,scene,mirror,environment,hdr,render}){
     </div>
     <div id="study-tools">
       <div class="study-row" data-id="presets"></div>
+      <details data-id="adjust">
+        <summary>光照与天气</summary>
+        <label>主光转角 <input type="range" data-id="sun" min="-160" max="160" value="0"><output></output></label>
+        <label>地面湿度 <input type="range" data-id="wet" min="0" max="100"><output></output></label>
+        <label>降雨量 <input type="range" data-id="rain" min="0" max="100"><output></output></label>
+        <div class="study-row">
+          <label><input type="checkbox" data-id="shadow" checked> 主光投影</label>
+          <label><input type="checkbox" data-id="contact" checked> 接触阴影</label>
+          <button data-id="reset">复位</button>
+        </div>
+      </details>
       <div class="study-row">
         <select data-id="view" aria-label="机位或路径"></select>
         <button data-id="save">保存 PNG</button>
@@ -63,6 +75,37 @@ export function startStudy({renderer,scene,mirror,environment,hdr,render}){
   document.body.append(panel)
   const get=id=>panel.querySelector('[data-id="'+id+'"]')
   const view=get('view'),seek=get('time'),play=get('play'),split=get('split')
+  get('adjust').hidden=!environment
+  function syncSliders(){
+    const u=environment.uniforms
+    get('wet').value=String(Math.round(u.uWet.value*100))
+    get('rain').value=String(Math.round(u.uPrecipitation.value*100))
+    for(const id of ['wet','rain','sun'])get(id).nextElementSibling.textContent=get(id).value+(id==='sun'?'°':'%')
+  }
+  if(environment){
+    const u=environment.uniforms
+    for(const id of ['shadow','contact']){
+      get(id).disabled=!hdr
+      get(id).checked=hdr
+    }
+    syncSliders()
+    get('adjust').oninput=()=>{
+      environment.turnSun(Number(get('sun').value))
+      u.uWet.value=get('wet').value/100
+      u.uPrecipitation.value=get('rain').value/100
+      u.uContact.value=Number(get('contact').checked)
+      u.uCast.value=Number(get('shadow').checked)
+      syncSliders()
+      refresh()
+    }
+    get('reset').onclick=()=>{
+      environment.select(environment.id)
+      get('sun').value='0'
+      get('shadow').checked=get('contact').checked=hdr
+      syncSliders()
+      get('adjust').oninput()
+    }
+  }
   const profileNames={classic:'原版',...Object.fromEntries(Object.entries(presets).map(([k,p])=>[k,p.label]))}
   function markPreset(){
     for(const el of get('presets').children)el.setAttribute('aria-pressed',String(el.dataset.render===(environment?.id??'classic')))
@@ -80,6 +123,7 @@ export function startStudy({renderer,scene,mirror,environment,hdr,render}){
         return
       }
       environment.select(id)
+      syncSliders()
       markPreset()
       intervals=[]
       refresh()
@@ -130,9 +174,9 @@ export function startStudy({renderer,scene,mirror,environment,hdr,render}){
 
   let animation=0,elapsed=0,last=0,intervals=[]
   function refresh(cut=true){
-    const {calls,mirrored}=draw(view.value,elapsed,cut)
+    const {calls,mirrored,shadowCalls}=draw(view.value,elapsed,cut)
     const {samples,p50,p95}=frameTimes(intervals)
-    get('stats').textContent=(hdr?'HDR':'SDR')+'　绘制 '+calls+'　镜面 '+mirrored+
+    get('stats').textContent=(hdr?'HDR':'SDR')+'　绘制 '+calls+'　镜面 '+mirrored+(shadowCalls?'　投影 '+shadowCalls:'')+
       (samples?'　帧间隔 P50 / P95　'+p50+' / '+p95+' ms':'')
     get('elapsed').textContent=elapsed.toFixed(1)+' s'
     seek.value=String(elapsed)

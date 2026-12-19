@@ -451,7 +451,7 @@ function animate(ms){
     updateSelection()
   }
   const view=walking?walker:camera
-  const rain=environment?.profile.rain??(.89+.245*sin(t*.071)+.102*cos(t*.21))
+  const rain=environment?.uniforms.uPrecipitation.value??(.89+.245*sin(t*.071)+.102*cos(t*.21))
   runtime.update(Object.freeze({time:t,dt,rain}))
   if(!walking){
     const phase=t%15

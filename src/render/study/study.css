@@ -12,6 +12,12 @@ body.studying>canvas{pointer-events:none}
 #study [data-id=presets]{gap:4px;border-radius:9px;background:#050e1ccc;padding:3px}
 #study [data-render]{flex:1;background:transparent;border:0;padding:4px;min-height:30px;color:#d4e5fb}
 #study [aria-pressed=true]{background:#ffe0a8;color:#182532;font-weight:650}
+#study details{margin-top:8px;font-size:13px;color:#d5e1ee}
+#study summary{cursor:pointer}
+#study details>label{display:grid;grid-template-columns:62px 1fr 42px;align-items:center;gap:7px;margin-top:6px}
+#study details output{text-align:right}
+#study details .study-row{justify-content:space-between}
+#study details button{padding:3px 9px;min-height:28px}
 #study select,#study button{font:inherit;min-height:34px;padding:4px 11px;border:1px solid #a5bdd942;border-radius:7px;cursor:pointer;background:#20334c;color:inherit;white-space:nowrap}
 #study [data-id=collapse]{margin-left:auto;color:#c2d5e6;background:none;border:none;min-height:28px;padding:1px 5px;font-size:13px}
 #study [data-id=save],#study [data-id=play]{background:#a5e5d5;color:#14292e;font-weight:650}

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {sunShadow} from './sun.js'
 
 // Surface tags are per instance, not extra draw calls. Base color is the
 // instance pigment, never the legacy vertex brightness multiplied into it.
@@ -54,6 +55,7 @@ export function terraceMaterial(environment,lanterns,wallMap){
       uniform vec3 uSun,uSunColor,uSkyLight,uBounce,lanterns[4];
       uniform float uDay,uLamps,uWet;
       uniform sampler2D wallMap;
+      ${sunShadow}
       flat varying float kind;
       varying vec3 pigment,world,norm,localMetres;
       varying vec2 wallUV;
@@ -110,28 +112,32 @@ export function terraceMaterial(environment,lanterns,wallMap){
           }
         }else if(kind==2.||kind==8.){
           rough=kind==2.?.59:.34;
-          albedo*=kind==2.?1.85*(.84+.28*grain(p*vec2(4.,68.))):1.12;
+          albedo*=kind==2.?1.85*(.84+.28*grain(p*vec2(4.,68.))):.79;
         }else if(kind==3.){
           rough=.32;
           albedo*=1.64;
         }else if(kind==4.||kind==5.){
           albedo*=mix(.69,1.35,sky)*(.84+.34*mottle);
         }else if(kind==6.){
-          emitted=vec3(3.7,1.48,.45)*uLamps;
-          albedo*=.66;
+          emitted=vec3(2.4,1.15,.38)*uLamps;
+          albedo*=.44;
         }else if(kind==7.){
           // The recessed step markers stay subordinate to the paper lanterns.
           albedo=vec3(.115,.089,.067);
           emitted=vec3(.34,.146,.044)*uLamps;
         }
         vec3 fill=mix(uBounce,uSkyLight,sky);
-        vec3 key=uSunColor*broadLight(nl);
+        if(kind==1.&&world.x>40.5&&world.x<44.5)
+          fill*=mix(.55,1.,smoothstep(0.,.25,min(world.x-40.5,44.5-world.x)));
+        float visibility=sunVisibility(world,n,nl);
+        vec3 key=uSunColor*broadLight(nl)*visibility;
+        fill*=.82+.18*visibility;
         float nh=max(0.,dot(n,normalize(v+uSun)));
         float sheen=pow(1.-nv,4.);
         float shine=pow(nh,mix(128.,6.,rough*rough));
-        vec3 gloss=uSunColor*shine*(1.-rough)*.22*max(nl,0.);
+        vec3 gloss=uSunColor*shine*(1.-rough)*.22*max(nl,0.)*visibility;
         gloss+=uSkyLight*(.016+.15*sheen)*(1.-rough);
-        if(kind==4.||kind==5.)key+=uSunColor*.33*max(-nl,0.);
+        if(kind==4.||kind==5.)key+=uSunColor*.18*max(-nl,0.);
         if(kind==3.)gloss+=uSkyLight*(.043+.21*sheen);
         if(kind==1.){
           gloss+=wet*vec3(.034,.091,.20)*(edge*.48+sheen)*(.54+grit);

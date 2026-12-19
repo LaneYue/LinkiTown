@@ -1,11 +1,13 @@
 import * as T from 'three'
 import {film} from './film.js'
+import {createSunMap} from './sun.js'
 
 // A view may need several draws. Simulation and shop updates belong to the
 // caller and happen only once, before the first reflection.
 export function createPipeline({renderer,scene,home,street,hdr=false}){
   const {reflection,riverReflection,mirrorY,mirror,city,environment}=home
-  const output=film(renderer,{hdr})
+  const output=film(renderer,{hdr,environment})
+  const sun=environment&&output.hdr?createSunMap(renderer,scene,environment.uniforms):null
   const lastView=new T.Matrix4(),look=new T.Vector3()
   const clipPlane=new T.Plane(new T.Vector3(0,1,0),0)
   const clipPlanes=[clipPlane]
@@ -34,7 +36,7 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
     if(ms-lastReflection<=84&&lastView.equals(view.matrixWorld))return
     const previous=renderer.getRenderTarget()
     const planes=renderer.clippingPlanes
-    const dry=environment?.profile.wet===0
+    const dry=environment?.uniforms.uWet.value===0
     street.mirrorPass(true)
     try{
       renderer.clippingPlanes=clipPlanes
@@ -75,17 +77,18 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
       city.position.set(view.position.x,-T.MathUtils.smoothstep(y,6,60)*14,view.position.z)
     }
     view.updateMatrixWorld()
+    sun?.bake()
     if(!inspecting)reflections(view,ms,dt,walking,groundY)
     const target=walking?aim():null
     output(scene,view,inspecting,flash,inspecting?null:target?.obj)
   }
   function dispose(){
     output.dispose()
-    if(environment){
-      city.geometry.dispose()
-      city.material.uniforms.windows.value.dispose()
-      city.material.dispose()
-    }
+    sun?.dispose()
+    city.geometry.dispose()
+    if(environment)city.material.uniforms.windows.value.dispose()
+    else city.material.map?.dispose()
+    city.material.dispose()
     reflection.dispose()
     riverReflection.dispose()
   }

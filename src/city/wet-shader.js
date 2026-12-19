@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {sunShadow} from '../render/sun.js'
 
 // World-space wet asphalt & sidewalk shader shared across Lot 0, shop lots,
 // vacant strips, and unified street fabric. Puddle noise, asphalt grain, and
@@ -29,8 +30,9 @@ export const wetShader = {
     uniform float sloped;
     #include <fog_pars_fragment>
     #ifdef TOWN_LIGHTING
-      uniform vec3 uSkyLight, uSunColor;
+      uniform vec3 uSkyLight, uSunColor, uSun;
       uniform float uDay, uWet;
+      ${sunShadow}
     #endif
     float hash(vec2 p){return fract(52.982 * fract(dot(p, vec2(.06711056, .00583715))));}
     float noise(vec2 p){
@@ -47,7 +49,8 @@ export const wetShader = {
         // readable while lifting the stone pigment in daylight.
         float luma=dot(base,vec3(.2126,.7152,.0722));
         vec3 stone=mix(base,vec3(luma)*vec3(1.13,1.01,.96),uDay*.69);
-        vec3 light=(uSkyLight+uSunColor*.65)*mix(1.52,1.94,walk);
+        float sun=sunVisibility(vWorldPos,vec3(0.,1.,0.),uSun.y);
+        vec3 light=(uSkyLight*(.83+.17*sun)+uSunColor*.65*sun)*mix(1.52,1.94,walk);
         vec3 dry=stone*mix(light,vec3(1.),smoothstep(.12,.77,luma));
         dry+=vec3(.044,.046,.054)*uDay;
         rgb=dry;

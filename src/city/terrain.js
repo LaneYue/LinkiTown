@@ -13,6 +13,7 @@ import {
 } from './ground-textures.js'
 import {R} from '../runtime/physics/index.js'
 import {terraceMaterial,finishes} from '../render/terrace.js'
+import {sunLayer} from '../render/sun.js'
 
 const {PI, abs, atan2, cos, hypot, max, min, sin} = Math
 
@@ -93,6 +94,7 @@ function shapes(parent,environment,lanterns) {
         geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
       }
       const group = new T.InstancedMesh(geometry, material, list.length)
+      if(environment)group.layers.enable(sunLayer)
       list.forEach(([m, c], i) => {
         group.setMatrixAt(i, m)
         group.setColorAt(i, c)

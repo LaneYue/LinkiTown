@@ -1,4 +1,4 @@
-import {Color,Vector3} from 'three'
+import {Color,Vector3,Matrix4} from 'three'
 
 // Fixed development conditions, independent of the economy clock.
 // Keep rainfall, persisted moisture, skylight and artificial light separate.
@@ -23,6 +23,8 @@ export function createEnvironment(id){
   // doesn't rebuild meshes, restart the simulation, or recompile programs.
   const uniforms={
     uSun:{value:new Vector3(-.62,.86,.35).normalize()},
+    uSunDepth:{value:null},uSunMatrix:{value:new Matrix4()},uShadowTexel:{value:0},
+    uContact:{value:1},uCast:{value:1},uPrecipitation:{value:0},
     uSunColor:{value:new Vector3()},uSkyLight:{value:new Vector3()},uBounce:{value:new Vector3()},
     uDay:{value:0},uLamps:{value:0},uWet:{value:0},
     uZenith:{value:new Color()},uHorizon:{value:new Color()}
@@ -35,6 +37,7 @@ export function createEnvironment(id){
     uniforms.uDay.value=p.day
     uniforms.uLamps.value=p.lamps
     uniforms.uWet.value=p.wet
+    uniforms.uPrecipitation.value=p.rain
     uniforms.uSunColor.value.fromArray(p.key)
     uniforms.uSkyLight.value.fromArray(p.sky)
     uniforms.uBounce.value.fromArray(p.bounce)
@@ -42,5 +45,8 @@ export function createEnvironment(id){
     uniforms.uHorizon.value.setHex(p.horizon)
   }
   select(id)
-  return {uniforms,select,get id(){return current},get profile(){return presets[current]}}
+  function turnSun(degrees){
+    uniforms.uSun.value.set(-.62,.86,.35).normalize().applyAxisAngle(new Vector3(0,1,0),degrees*Math.PI/180)
+  }
+  return {uniforms,select,turnSun,get id(){return current},get profile(){return presets[current]}}
 }
