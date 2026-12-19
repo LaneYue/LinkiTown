@@ -1,8 +1,10 @@
 {
   "apiVersion": 1,
   "id": "komorebi",
-  "name": "木漏れ日喫茶",
-  "author": "月见坂",
+  "name": "Sonder 种子",
+  "author": "kksdf286",
   "lot": 1,
-  "indoor": [-4, -5, 4, 1]
+  "position": {"x": 1, "z": 0},
+  "facing": "south",
+  "indoor": [-5.40, -5.64, 5.40, 0.99]
 }
