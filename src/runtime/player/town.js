@@ -178,6 +178,14 @@ export function createWalk(ctx,street,home){
 
 // Keep lot selection and shop triggers on the physical player. The view
 // camera can move independently when a player uses a seat or bed.
-export function updateStreet(street,walk,{time,dt,rain}){
-  street.frame(time,dt,walk?.body,rain,walk?.visit)
+export function updateStreet(street,walk,frame,input,eye){
+  const {time,dt,rain}=frame
+  street.prepare(time,walk?.body,walk?.visit)
+  let movement
+  if(walk && input){
+    movement=walk.update(frame,input.motion())
+    eye(walk.viewPose,dt,movement.distance)
+  }
+  street.updateShops(time,dt,walk?.body,rain)
+  return movement
 }

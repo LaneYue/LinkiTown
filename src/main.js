@@ -77,11 +77,8 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
     const checkout=createCheckout(ctx)
     store.connectCheckout(checkout)
     residents.setup(ctx)
-    street=createStreet(scene,home,catalog,startAt,checkout,layout,residents,reduceMotion)
-    return {
-      update(frame){updateStreet(street,walk,frame)},
-      dispose:street.dispose
-    }
+    street=createStreet(scene,home,catalog,startAt,checkout,layout,residents,walker,reduceMotion)
+    return {dispose:street.dispose}
   }
 },{
   id:'town:controls',
@@ -128,11 +125,10 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
       explainDrag:store.explainDrag,mute:store.mute,subtitles:store.subtitles
     })
     return {update(frame){
-      if(!walk)return
-      const {opening,inside:indoors,distance}=walk.update(frame,input.motion())
-      slide=opening
-      inside=indoors
-      eye(walk.viewPose,frame.dt,distance)
+      const movement=updateStreet(street,walk,frame,input,eye)
+      if(!movement)return
+      slide=movement.opening
+      inside=movement.inside
     }}
   }
 },{

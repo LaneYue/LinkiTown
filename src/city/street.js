@@ -16,7 +16,11 @@ import {createWorld} from '../runtime/world/index.js'
 export {cellAt as lotAt} from './layout.js'
 
 // Shops and their surroundings share one transform. Only the ground is hidden for reflections.
-export function createStreet(scene,home,catalog,startAt,checkout,layout=createLayout(catalog),residents,reducedMotion){
+export function createStreet(scene,home,catalog,startAt,checkout,layout=createLayout(catalog),residents,viewCamera,reducedMotion){
+  if(viewCamera && !viewCamera.isCamera && 'matches' in viewCamera && reducedMotion===undefined){
+    reducedMotion=viewCamera
+    viewCamera=null
+  }
   const world=createWorld(scene)
   const tenants=new Map(catalog.map(shop=>[shop.meta.lot,shop]))
   const {minX,maxX,minZ,maxZ}=layout
@@ -53,7 +57,7 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     scope.root.position.set(plot.x,plot.y??0,plot.z)
     scope.root.rotation.y=plot.yaw
     scope.root.add(ground,objects)
-    const tile={meta,plot,ground,objects,walls,shop:null,measuredTopY:plot.maxHeight,pendingDt:0,skipCount:0}
+    const tile={meta,plot,ground,objects,walls,shop:null,measuredTopY:plot.maxHeight,pendingDt:0,skipCount:0,wasHere:false}
     scope.onDispose(()=>{
       loaded.delete(lot)
       removeTenant(tile)
@@ -181,24 +185,32 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
       visitLot(plot.lot,tile?.walls??emptyWalls,tile?.shop,plot)
     }
   }
-  function frame(time,dt,walker,rainLevel,visitLot){
+  // Physics needs neighbours before movement. Shops need the final feet and
+  // camera pose, including any change of seat, after movement.
+  function prepare(time,walker,visitLot){
     if(walker)current=layout.atWorld(walker.position.x,walker.position.z)??current
     const rm=Boolean(reducedMotion?.matches)
     residents?.update(time)
-    canal?.update(time,rainLevel)
     train?.update(time,{reducedMotion:rm,walkerPos:walker?.position??null})
+    if(walker && visitLot)preloadNeighborhood(walker.position.x,walker.position.z,visitLot)
+  }
+  function updateShops(time,dt,walker,rainLevel){
+    if(walker)current=layout.atWorld(walker.position.x,walker.position.z)??current
+    const rm=Boolean(reducedMotion?.matches)
+    canal?.update(time,rainLevel)
     horizon?.update(time,{reducedMotion:rm})
     if(worldRain && walker?.position && lastRainTime!==time){
       worldRain.update(walker.position,time,rainLevel)
       lastRainTime=time
     }
-    let farThrottled=0
+    let farThrottled=0, isolation=0, quiet=false
     for(const tile of loaded.values()){
       tile.rain(time,rainLevel)
       try{
+        const here=!!walker && tile.meta.lot===current.lot
         let runUpdate=true
         let stepDt=dt
-        if(layout.terraced && walker?.position && tile.meta.lot!==current.lot && !tile.shop?.heldItem){
+        if(layout.terraced && walker?.position && !here && !tile.wasHere && !tile.shop?.heldItem){
           const dist=Math.hypot(walker.position.x-tile.plot.x,walker.position.z-tile.plot.z)
           if(dist>45){
             farThrottled++
@@ -221,14 +233,23 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
           tile.skipCount=0
         }
         if(runUpdate){
-          tile.shop?.update(time,stepDt,walker?.position,home.store?.audio?.muted)
+          tile.shop?.update(time,stepDt,walker?.position,home.store?.audio?.muted,here?viewCamera:null)
           trackCarrier(tile,!!tile.shop?.heldItem)
+          tile.wasHere=here
+        }
+        if(here && tile.shop){
+          quiet=tile.shop.quiet
+          isolation=tile.shop.rainIsolation
         }
       }catch(error){failed(tile,error)}
     }
     throttledCount=farThrottled
-    home.store?.audio?.setQuiet?.(!!walker&&!!loaded.get(current.lot)?.shop?.quiet)
-    if(walker && visitLot)preloadNeighborhood(walker.position.x,walker.position.z,visitLot)
+    home.store?.audio?.setRainIsolation?.(isolation)
+    home.store?.audio?.setQuiet?.(quiet)
+  }
+  function frame(time,dt,walker,rainLevel,visitLot){
+    prepare(time,walker,visitLot)
+    updateShops(time,dt,walker,rainLevel)
   }
   function pick(camera,x=0,y=0){
     const resident=residents?.pick(camera,x,y)
@@ -307,7 +328,7 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   function setReflectionMode(mode){
     canal?.setReflectionMode(mode)
   }
-  return {frame,pick,action,useHeld,canWalk,setLot,mirrorPass,groundHeightAt,loadTerrainColliders,setReflectionMode,updateWorldRain,preloadNeighborhood,dispose:world.dispose,
+  return {frame,prepare,updateShops,pick,action,useHeld,canWalk,setLot,mirrorPass,groundHeightAt,loadTerrainColliders,setReflectionMode,updateWorldRain,preloadNeighborhood,dispose:world.dispose,
     get layout(){return layout},
     get train(){return train},
     get infill(){return infill},
