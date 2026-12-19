@@ -1,0 +1,10 @@
+{
+  "apiVersion": 1,
+  "id": "katamen",
+  "name": "片面堂レコード",
+  "author": "kksdf286",
+  "lot": 6,
+  "position": {"x": 3, "z": 1},
+  "facing": "north",
+  "indoor": [-3.60, -5.76, 3.60, 2.19]
+}
