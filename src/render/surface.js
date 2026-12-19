@@ -4,13 +4,17 @@ import {sunShadow} from './sun.js'
 // Surface tags are per instance, not extra draw calls. Base color is the
 // instance pigment, never the legacy vertex brightness multiplied into it.
 export const finishes=Object.freeze({
-  stone:0,step:1,wood:2,iron:3,leaf:4,flower:5,bulb:6,strip:7,lacquer:8
+  stone:0,step:1,wood:2,iron:3,leaf:4,flower:5,bulb:6,strip:7,lacquer:8,paint:9
 })
 
-export function terraceMaterial(environment,lanterns,wallMap){
+export function surfaceMaterial(environment,{lanterns,wallMap,corner=false}={}){
+  const defines={}
+  if(corner)defines.CORNER=1
+  if(wallMap)defines.STONE_WALL=1
+  if(lanterns)defines.LANTERNS=1
   const material=new T.ShaderMaterial({
     fog:true,clipping:true,
-    defines:wallMap?{STONE_WALL:1}:{},
+    defines,
     uniforms:{
       ...T.UniformsUtils.clone(T.UniformsLib.fog),...environment.uniforms,
       lanterns:{value:lanterns},wallMap:{value:wallMap??null}
@@ -21,6 +25,11 @@ export function terraceMaterial(environment,lanterns,wallMap){
       #include <clipping_planes_pars_vertex>
       #ifdef USE_INSTANCING
         attribute float surface;
+      #endif
+      #ifdef CORNER
+        attribute vec4 unlit;
+        attribute vec3 color;
+        varying vec4 original;
       #endif
       flat varying float kind;
       varying vec3 pigment,world,norm,localMetres;
@@ -35,6 +44,11 @@ export function terraceMaterial(environment,lanterns,wallMap){
           point=instanceMatrix*point;
           vec3 size=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
           localMetres=(.5-position)*size;
+        #elif defined(CORNER)
+          kind=9.;
+          pigment=unlit.rgb;
+          original=vec4(color,unlit.a);
+          localMetres=vec3(0.);
         #else
           kind=0.;
           pigment=vec3(1.);
@@ -55,6 +69,9 @@ export function terraceMaterial(environment,lanterns,wallMap){
       uniform vec3 uSun,uSunColor,uSkyLight,uBounce,lanterns[4];
       uniform float uDay,uLamps,uWet;
       uniform sampler2D wallMap;
+      #ifdef CORNER
+        varying vec4 original;
+      #endif
       ${sunShadow}
       flat varying float kind;
       varying vec3 pigment,world,norm,localMetres;
@@ -73,6 +90,21 @@ export function terraceMaterial(environment,lanterns,wallMap){
       }
       float broadLight(float nl){
         return .68*max(nl,0.)+.32*smoothstep(-.08,.54,nl);
+      }
+      // Isotropic GGX with height-correlated masking and Schlick Fresnel.
+      // The broad diffuse lobe and the brightness cap remain art-directed.
+      float specular(vec3 n,vec3 v,vec3 l,float rough,float f0){
+        float nl=dot(n,l);
+        if(nl<=0.)return 0.;
+        vec3 h=normalize(v+l);
+        float nv=max(.001,dot(n,v));
+        float nh=clamp(dot(n,h),0.,1.);
+        float a2=rough*rough*rough*rough;
+        float d=nh*nh*(a2-1.)+1.;
+        float distribution=a2/(3.141593*d*d);
+        float masking=.5/max(.0001,nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2));
+        float fresnel=f0+(1.-f0)*pow(1.-clamp(dot(v,h),0.,1.),5.);
+        return nl*distribution*masking*fresnel;
       }
       void main(){
         #include <clipping_planes_fragment>
@@ -117,7 +149,12 @@ export function terraceMaterial(environment,lanterns,wallMap){
           rough=.32;
           albedo*=1.64;
         }else if(kind==4.||kind==5.){
-          albedo*=mix(.69,1.35,sky)*(.84+.34*mottle);
+          vec3 weight=n*n;
+          float leaf=dot(weight,vec3(grain(world.zy*24.),grain(world.xz*20.),grain(world.xy*22.)));
+          float profile=smoothstep(.18,.74,leaf*.72+.28*mottle);
+          albedo*=mix(.64,.99,sky)*mix(.73,1.25,profile);
+          if(kind==4.)albedo*=mix(vec3(.72,.93,.93),vec3(1.38,1.,.43),sky*profile);
+          else albedo=mix(albedo,vec3(.76,.59,.89),.24*profile);
         }else if(kind==6.){
           emitted=vec3(2.4,1.15,.38)*uLamps;
           albedo*=.44;
@@ -125,6 +162,8 @@ export function terraceMaterial(environment,lanterns,wallMap){
           // The recessed step markers stay subordinate to the paper lanterns.
           albedo=vec3(.115,.089,.067);
           emitted=vec3(.34,.146,.044)*uLamps;
+        }else{
+          albedo*=mix(1.63,.68,uDay);
         }
         vec3 fill=mix(uBounce,uSkyLight,sky);
         if(kind==1.&&world.x>40.5&&world.x<44.5)
@@ -132,18 +171,19 @@ export function terraceMaterial(environment,lanterns,wallMap){
         float visibility=sunVisibility(world,n,nl);
         vec3 key=uSunColor*broadLight(nl)*visibility;
         fill*=.82+.18*visibility;
-        float nh=max(0.,dot(n,normalize(v+uSun)));
         float sheen=pow(1.-nv,4.);
-        float shine=pow(nh,mix(128.,6.,rough*rough));
-        vec3 gloss=uSunColor*shine*(1.-rough)*.22*max(nl,0.)*visibility;
-        gloss+=uSkyLight*(.016+.15*sheen)*(1.-rough);
+        float shine=specular(n,v,uSun,rough,kind==3.?.20:.04);
+        vec3 gloss=uSunColor*(shine/(1.+3.*shine))*visibility;
+        float horizon=smoothstep(-.28,.48,reflect(-v,n).y);
+        gloss+=mix(uBounce,uSkyLight,horizon)*(.016+.15*sheen)*(1.-rough);
         if(kind==4.||kind==5.)key+=uSunColor*.18*max(-nl,0.);
-        if(kind==3.)gloss+=uSkyLight*(.043+.21*sheen);
+        if(kind==3.)gloss+=mix(uBounce,uSkyLight,horizon)*(.039+.14*sheen);
         if(kind==1.){
           gloss+=wet*vec3(.034,.091,.20)*(edge*.48+sheen)*(.54+grit);
           albedo*=1.-.22*wet;
         }
         vec3 localLight=vec3(0.);
+        #ifdef LANTERNS
         if(abs(world.x-42.5)<8.&&world.z> -29.&&world.z< -3.){
           for(int i=0;i<4;i++){
             vec3 l=lanterns[i]-world;
@@ -152,10 +192,16 @@ export function terraceMaterial(environment,lanterns,wallMap){
             l*=inversesqrt(max(d2,.001));
             vec3 lamp=vec3(2.6,1.15,.44)*uLamps*fade/(.5+d2);
             localLight+=lamp*(max(dot(n,l),0.)+.042);
-            gloss+=lamp*pow(max(0.,dot(n,normalize(l+v))),38.)*(.022+.24*wet);
+            gloss+=lamp*min(.26,specular(n,v,l,rough,.04))*(.6+wet);
           }
         }
+        #endif
         vec3 color=albedo*(fill+key+localLight)+gloss+emitted;
+        #ifdef CORNER
+          // Retain the convenience store's private interior shading. Outside,
+          // blend two independently lit results rather than relighting baked RGB.
+          color=mix(original.rgb,color,original.a*mix(.25,.94,uDay));
+        #endif
         gl_FragColor=vec4(color,1.);
         #include <fog_fragment>
         #include <colorspace_fragment>

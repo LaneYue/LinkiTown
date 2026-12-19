@@ -1,3 +1,4 @@
+import {createBatches,palette} from '../render/instances.js'
 import * as T from 'three'
 import {ALLEY_EDGE, CURB, SIDE} from './layout.js'
 import {SIDEWALK} from './shop.js'
@@ -12,8 +13,7 @@ import {
   makeSlopeORingTexture
 } from './ground-textures.js'
 import {R} from '../runtime/physics/index.js'
-import {terraceMaterial,finishes} from '../render/terrace.js'
-import {sunLayer} from '../render/sun.js'
+import {surfaceMaterial,finishes} from '../render/surface.js'
 
 const {PI, abs, atan2, cos, hypot, max, min, sin} = Math
 
@@ -60,48 +60,14 @@ function paint(w, h, draw) {
   return map
 }
 
-const pigments=new Map([
-  [cedar,finishes.wood],[cedarDark,finishes.wood],[0x4f3641,finishes.wood],
-  [ink,finishes.iron],[steel,finishes.iron],[poleGrey,finishes.iron],
-  [warmLed,finishes.strip],[warmBulb,finishes.bulb],[0xffd584,finishes.bulb],
-  [vermilion,finishes.lacquer],[vermilionDark,finishes.lacquer],
-  ...hydrangeaColors.map(c=>[c,finishes.flower]),
-  ...foliageColors.map(c=>[c,finishes.leaf])
-])
+const tags=palette({
+  stone:[stoneDark,stoneMid,stoneLight,mossStone],wood:[cedar,cedarDark,0x4f3641],
+  iron:[ink,steel,poleGrey],strip:[warmLed],bulb:[warmBulb,0xffd584],
+  lacquer:[vermilion,vermilionDark],flower:hydrangeaColors,leaf:foliageColors
+})
 
 function shapes(parent,environment,lanterns) {
-  const parts = new Map(), transform = new T.Object3D()
-  const add = geometry => (x, y, z, w, h, d, rgb, rx = 0, ry = 0, rz = 0, kind = pigments.get(rgb)??finishes.stone) => {
-    transform.position.set(x, y, z)
-    transform.scale.set(w, h, d)
-    transform.rotation.set(rx, ry, rz)
-    transform.updateMatrix()
-    if (!parts.has(geometry)) parts.set(geometry, [])
-    parts.get(geometry).push([transform.matrix.clone(), new T.Color(rgb),kind])
-  }
-  function finish() {
-    if (!parts.size) return
-    const material = environment ? terraceMaterial(environment,lanterns) : new T.MeshBasicMaterial({vertexColors: true})
-    for (const [geometry, list] of parts) {
-      if(environment){
-        geometry.setAttribute('surface',new T.InstancedBufferAttribute(Float32Array.from(list,part=>part[2]),1))
-      }else{
-        const n = geometry.attributes.normal, colors = []
-        for (let j = 0; j < n.count; j++) {
-          const v = n.getY(j) > .55 ? 1.2 : n.getY(j) < -.55 ? .42 : n.getZ(j) > .4 ? .92 : .64
-          colors.push(v, v, v)
-        }
-        geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-      }
-      const group = new T.InstancedMesh(geometry, material, list.length)
-      if(environment)group.layers.enable(sunLayer)
-      list.forEach(([m, c], i) => {
-        group.setMatrixAt(i, m)
-        group.setColorAt(i, c)
-      })
-      parent.add(group)
-    }
-  }
+  const {add,finish}=createBatches(parent,environment,{tags,lanterns})
   const addBox = add(new T.BoxGeometry())
   const addCyl = add(new T.CylinderGeometry(1, 1, 1, 10))
   const addLeaf = add(new T.IcosahedronGeometry(1, 0))
@@ -321,7 +287,7 @@ export function createTerrain({ground, objects, home, layout}) {
   const asphaltTex = makeWetAsphaltTexture()
   const sidewalkTex = makeConcreteSidewalkTexture()
   const ishigakiTex = makeWeatheredStoneWallTexture({mossTop: true})
-  const wallFaceMat = home?.environment ? terraceMaterial(home.environment,lanterns,ishigakiTex) : new T.MeshBasicMaterial({map: ishigakiTex})
+  const wallFaceMat = home?.environment ? surfaceMaterial(home.environment,{lanterns,wallMap:ishigakiTex}) : new T.MeshBasicMaterial({map: ishigakiTex})
 
   // =========================================================================
   // 1. T+1 月见丘 (y = +4.2m, row = -3, -2, plus forward cliff terraces Z in [-24, -12])

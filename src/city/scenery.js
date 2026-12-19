@@ -1,3 +1,4 @@
+import {createBatches,palette} from '../render/instances.js'
 import * as T from 'three'
 import {ALLEY_EDGE, CURB as curb, SIDE} from './layout.js'
 import {resolveMaxHeight} from './town-plan.js'
@@ -30,30 +31,12 @@ function paint(w, h, draw) {
 }
 
 // Separate the two layers so the mirror samples the trees and lamps but never itself.
-function shapes(parent) {
-  const parts = new Map(), transform = new T.Object3D()
-  const add = geometry => (x, y, z, w, h, d, rgb, rx = 0, ry = 0, rz = 0) => {
-    transform.position.set(x, y, z)
-    transform.scale.set(w, h, d)
-    transform.rotation.set(rx, ry, rz)
-    transform.updateMatrix()
-    if (!parts.has(geometry)) parts.set(geometry, [])
-    parts.get(geometry).push([transform.matrix.clone(), new T.Color(rgb)])
-  }
-  function finish() {
-    const material = new T.MeshBasicMaterial({vertexColors: true})
-    for (const [geometry, list] of parts) {
-      const n = geometry.attributes.normal, colors = []
-      for (let j = 0; j < n.count; j++) {
-        const v = n.getY(j) > .55 ? 1.22 : n.getY(j) < -.55 ? .4 : n.getZ(j) > .4 ? .93 : .65
-        colors.push(v, v, v)
-      }
-      geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-      const group = new T.InstancedMesh(geometry, material, list.length)
-      list.forEach(([m, c], i) => { group.setMatrixAt(i, m); group.setColorAt(i, c) })
-      parent.add(group)
-    }
-  }
+const tags=palette({
+  stone:[blue],iron:[ink,steel],wood:[0x56384c,0x684755],bulb:[0xeafcff,0xfff3b7]
+})
+
+function shapes(parent,environment) {
+  const {add,finish}=createBatches(parent,environment,{tags,legacy:[1.22,.4,.93,.65]})
   return {box: add(new T.BoxGeometry()), cyl: add(new T.CylinderGeometry(1, 1, 1, 12)), leaf: add(new T.IcosahedronGeometry(1)), finish}
 }
 
@@ -66,7 +49,7 @@ function wetSurface(ground, material, plane, x, z, isWalk) {
 
 // One repeating surface per vacant strip, without spawning idle shops or rain emitters.
 export function makeVacantLand(ground, home, gaps) {
-  const {box, finish} = shapes(ground)
+  const {box, finish} = shapes(ground,home?.environment)
   const map = paint(512, 512, c => {
     c.fillStyle = GROUND_PALETTE.asphalt
     c.fillRect(0, 0, 512, 512)
@@ -127,7 +110,7 @@ function paving(ground, home, meta, plot, random, alleys) {
   const isStone = frontage === 'stone'
   const isWaterfront = frontage === 'waterfront'
 
-  const {box, cyl, finish} = shapes(ground)
+  const {box, cyl, finish} = shapes(ground,home?.environment)
   const skirtDepth = isStone ? 3.55 : isWaterfront ? .78 : .65
   const skirtCenterY = -skirtDepth / 2 - .035
   box(centerX, skirtCenterY, 0, totalW, skirtDepth, 16, isStone ? 0x222a3b : 0x171e2d)
@@ -319,7 +302,7 @@ function paving(ground, home, meta, plot, random, alleys) {
 }
 
 function furniture(objects, home, meta, plot, block, random, alleys) {
-  const {box, cyl, leaf, finish} = shapes(objects)
+  const {box, cyl, leaf, finish} = shapes(objects,home?.environment)
   const spanX = plot?.span?.[0] ?? 1
   const localMaxX = -SIDE / 2 + spanX * SIDE
   const leftEdge = plot?.edges?.left
@@ -384,6 +367,7 @@ function furniture(objects, home, meta, plot, block, random, alleys) {
     transparent: true, depthWrite: false, opacity: .71, blending: T.AdditiveBlending
   }))
   glow.scale.set(3.5, 3.5, 1); glow.position.set(x, 5.48, z + 1.503)
+  if(home?.environment)glow.onBeforeRender=()=>{glow.material.opacity=.71*home.environment.profile.lamps}
   objects.add(glow)
   box(x, 2.65, z + .13, 1.87, .85, .11, ink)
   box(x, 3.121, z + .13, 1.98, .095, .28, blue)

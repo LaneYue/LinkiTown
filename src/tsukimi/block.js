@@ -6,6 +6,8 @@ import {cityBike} from './bike.js'
 import {vending} from './vending.js'
 import {plantPots} from './plants.js'
 import {createProfile} from '../runtime/storage/profile.js'
+import {surfaceMaterial} from '../render/surface.js'
+import {sunLayer} from '../render/sun.js'
 import * as T from 'three'
 
 // The original corner occupies lot zero. Its shop interactions stay private to this module.
@@ -35,7 +37,7 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
   // Bake cel lighting into the static geometry, and batch the ink lines separately.
   const cube=new T.BoxGeometry(), ball=new T.IcosahedronGeometry(1,0)
   const tube=new T.CylinderGeometry(1,1,1,10), edges=new T.EdgesGeometry(cube)
-  let pos=[],rgb=[],ink=[]
+  let pos=[],rgb=[],ink=[],normals=[],unlit=[]
   const up=new V(0,1,0),p=new V(),n=new V(),q=new T.Quaternion(),mat=new T.Matrix4()
   function shape(g,x,y,z,w,h,d,color,line=false,rotation){
     q.identity()
@@ -57,6 +59,10 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
       const k=n.y>.65?1.18:n.y<-.6?.41:n.x>.5?.63:n.z>.5?.94:n.x<-.5?.76:.57
       pos.push(p.x,p.y,p.z)
       const outside=parent===town && (p.y>4.45 || p.x>3.22 || p.x< -6.6 || p.z>1.25 || p.z< -6.5)
+      if(environment&&parent===town){
+        normals.push(n.x,n.y,n.z)
+        unlit.push(base.r,base.g,base.b,outside||p.z>.74||p.x>3?1:0)
+      }
       if(outside){
         const lamp=Math.max(0,1-((p.x-5.96)**2+(p.y-6)**2+(p.z-2.98)**2)/26)
         const warm=Math.max(0,1-((p.z-.5)**2+(p.y-2)**2)/10)
@@ -92,7 +98,16 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
     console.assert(pos.length===rgb.length && pos.every(Number.isFinite) && ink.every(Number.isFinite), "Invalid model geometry")
     const g=geo(pos)
     g.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
-    parent.add(new T.Mesh(g,new T.MeshBasicMaterial({vertexColors:true,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1})))
+    const material=normals.length?surfaceMaterial(environment,{corner:true}):new T.MeshBasicMaterial({vertexColors:true})
+    Object.assign(material,{polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1})
+    const batch=new T.Mesh(g,material)
+    if(normals.length){
+      g.setAttribute('normal',new T.Float32BufferAttribute(normals,3))
+      g.setAttribute('unlit',new T.Float32BufferAttribute(unlit,4))
+      batch.layers.enable(sunLayer)
+      normals=[];unlit=[]
+    }
+    parent.add(batch)
     if(ink.length) parent.add(new T.LineSegments(geo(ink),new T.LineBasicMaterial({color:0x10132c,transparent:true,opacity:.56})))
     pos=[];rgb=[];ink=[]
   }

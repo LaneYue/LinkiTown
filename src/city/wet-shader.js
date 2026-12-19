@@ -48,7 +48,7 @@ export const wetShader = {
         // Existing pavement is painted for a dark street. Keep the markings
         // readable while lifting the stone pigment in daylight.
         float luma=dot(base,vec3(.2126,.7152,.0722));
-        vec3 stone=mix(base,vec3(luma)*vec3(1.13,1.01,.96),uDay*.69);
+        vec3 stone=mix(base,vec3(luma)*vec3(1.13,1.01,.96),uDay*.87);
         float sun=sunVisibility(vWorldPos,vec3(0.,1.,0.),uSun.y);
         vec3 light=(uSkyLight*(.83+.17*sun)+uSunColor*.65*sun)*mix(1.52,1.94,walk);
         vec3 dry=stone*mix(light,vec3(1.),smoothstep(.12,.77,luma));

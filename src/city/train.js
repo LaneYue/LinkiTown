@@ -1,3 +1,4 @@
+import {createBatches,palette} from '../render/instances.js'
 import * as T from 'three'
 import {createWetMaterial} from './wet-shader.js'
 import {GROUND_PALETTE, makeAshlarFlagstoneTexture} from './ground-textures.js'
@@ -60,34 +61,13 @@ function paint(w, h, draw) {
   return map
 }
 
-function shapes(parent) {
-  const parts = new Map(), transform = new T.Object3D()
-  const add = geometry => (x, y, z, w, h, d, rgb, rx = 0, ry = 0, rz = 0) => {
-    transform.position.set(x, y, z)
-    transform.scale.set(w, h, d)
-    transform.rotation.set(rx, ry, rz)
-    transform.updateMatrix()
-    if (!parts.has(geometry)) parts.set(geometry, [])
-    parts.get(geometry).push([transform.matrix.clone(), new T.Color(rgb)])
-  }
-  function finish() {
-    if (!parts.size) return
-    const material = new T.MeshBasicMaterial({vertexColors: true})
-    for (const [geometry, list] of parts) {
-      const n = geometry.attributes.normal, colors = []
-      for (let j = 0; j < n.count; j++) {
-        const v = n.getY(j) > .55 ? 1.2 : n.getY(j) < -.55 ? .42 : n.getZ(j) > .4 ? .92 : .64
-        colors.push(v, v, v)
-      }
-      geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-      const group = new T.InstancedMesh(geometry, material, list.length)
-      list.forEach(([m, c], i) => {
-        group.setMatrixAt(i, m)
-        group.setColorAt(i, c)
-      })
-      parent.add(group)
-    }
-  }
+const tags=palette({
+  stone:[stoneDark,stoneMid,stoneLight],iron:[ink,railSteel,mastGrey,trussGreen,trussDark],
+  wood:[cedar,cedarDark,sleeperWood],bulb:[warmBulb,windowAmber],leaf:foliageColors,flower:hydrangeaColors
+})
+
+function shapes(parent,environment,casts=true) {
+  const {add,finish}=createBatches(parent,environment,{tags,casts})
   const addBox = add(new T.BoxGeometry())
   const addCyl = add(new T.CylinderGeometry(1, 1, 1, 10))
   const addLeaf = add(new T.IcosahedronGeometry(1, 0))
@@ -276,7 +256,7 @@ function addHydrangea(obj, x, y, z, radius = .64, seed = 1) {
 function buildTrainModel(home) {
   const trainGroup = new T.Group()
   trainGroup.name = 'enoden-train'
-  const tObj = shapes(trainGroup)
+  const tObj = shapes(trainGroup,home?.environment,false)
   const destMap = makeDestinationTexture()
   const destMat = new T.MeshBasicMaterial({map: destMap})
 
@@ -394,7 +374,7 @@ function buildTrainModel(home) {
 }
 
 export function createTrain({ground, objects, home}) {
-  const obj = shapes(objects)
+  const obj = shapes(objects,home?.environment)
   const plazaTex = makeAshlarFlagstoneTexture({tone: 'plaza'})
   const crossingTex = makeCrossingRoadTexture()
 

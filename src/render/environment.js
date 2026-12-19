@@ -5,7 +5,7 @@ import {Color,Vector3,Matrix4} from 'three'
 export const presets={
   day:{label:'晴日',day:1,rain:0,wet:0,lamps:.03,
     zenith:0x3e66b9,horizon:0xdce6fa,fog:0xaec9ee,density:.011,
-    sky:[.67,.85,1.27],bounce:[.48,.38,.42],key:[3.36,2.69,2.13]},
+    sky:[.56,.79,1.22],bounce:[.38,.36,.42],key:[3.16,2.69,2.13]},
   night:{label:'夜晚',day:0,rain:0,wet:0,lamps:1,
     zenith:0x131739,horizon:0x655182,fog:0x424775,density:.009,
     sky:[.21,.32,.72],bounce:[.096,.104,.21],key:[.22,.3,.55]},
