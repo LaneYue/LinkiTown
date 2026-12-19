@@ -7,6 +7,21 @@ import {createTerrain} from '../src/city/terrain.js'
 import {createCanal} from '../src/city/canal.js'
 import {createLayout} from '../src/city/layout.js'
 import {disposeTree} from '../src/city/shop.js'
+import {createWetMaterial} from '../src/city/wet-shader.js'
+import {surfaceMaterial} from '../src/render/surface.js'
+
+test('只有准备了深度比较纹理的高画质路径才启用投影采样器',()=>{
+  for(const shadows of [false,true]){
+    const environment=createEnvironment('rain',{shadows})
+    const wet=createWetMaterial({environment,reflection:{texture:new T.Texture()}},null,true)
+    const stone=surfaceMaterial(environment)
+    assert.equal(!!wet.defines.TOWN_SHADOWS,shadows)
+    assert.equal(!!stone.defines.TOWN_SHADOWS,shadows)
+    assert.equal(!!wet.defines.TOWN_LIGHTING,true)
+    wet.dispose()
+    stone.dispose()
+  }
+})
 
 test('雨后没有雨丝但路面仍湿，切换环境保持同一份光照输入',()=>{
   assert.equal(createEnvironment('classic'),null)

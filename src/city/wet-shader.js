@@ -95,7 +95,7 @@ export function createWetMaterial(home, map, isWalk, options = {}) {
   const fogUniforms = base.fog ? T.UniformsUtils.clone(T.UniformsLib.fog) : {}
   const material = new T.ShaderMaterial({
     ...base,
-    defines:home.environment?{TOWN_LIGHTING:1}:{},
+    defines:home.environment?{TOWN_LIGHTING:1,TOWN_SHADOWS:home.environment.shadows}:{},
     uniforms: {
       ...fogUniforms,
       ...home.environment?.uniforms,

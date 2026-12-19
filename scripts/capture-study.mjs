@@ -19,7 +19,9 @@ try{
   const page=await browser.newPage({viewport,deviceScaleFactor:1,reducedMotion:'reduce'})
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
-  page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
+  page.on('console',m=>{
+    if(m.type()==='error'||/GL_INVALID_|WebGL: too many errors/.test(m.text()))errors.push(m.text())
+  })
   await page.clock.setFixedTime(new Date(wallTime))
   const url='http://127.0.0.1:4321/?capture=1&render='+preset
   await page.route('**/*',r=>r.request().url()===url?

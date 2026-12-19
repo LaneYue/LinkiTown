@@ -34,6 +34,9 @@ export function startStudy({renderer,scene,mirror,environment,hdr,setVendingGlow
   if(params.get('capture')==='1'){
     window.captureStudy=id=>{
       const stats=draw(id)
+      const gl=renderer.getContext()
+      const error=gl.getError()
+      if(error!==gl.NO_ERROR)throw Error('WebGL '+id+' 绘制错误 '+error)
       return {...stats,png:canvas.toDataURL().split(',')[1]}
     }
     return

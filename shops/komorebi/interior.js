@@ -40,7 +40,7 @@ function finish(ctx){
   const grain=finishMap()
   ctx.onDispose?.(()=>grain.dispose())
   return new T.ShaderMaterial({
-    uniforms:{grain:{value:grain}},side:T.DoubleSide,
+    uniforms:{grain:{value:grain},daylight:{get value(){return ctx.weather?.daylight??0}}},side:T.DoubleSide,
     vertexShader:`
       attribute vec4 tint;
       varying vec4 paint;
@@ -55,6 +55,7 @@ function finish(ctx){
       }`,
     fragmentShader:`
       uniform sampler2D grain;
+      uniform float daylight;
       varying vec3 p,ns,v;
       varying vec4 paint;
       float pool(vec2 r){return 1./(1.+dot(r,r));}
@@ -88,6 +89,7 @@ function finish(ctx){
         float shade=.57+.35*n.y+.115*n.z-.067*n.x;
         shade*=.57+.43*smoothstep(0.,.84,height);
         vec3 illumination=vec3(.42,.36,.335)+vec3(1.,.758,.49)*light*1.14;
+        illumination+=daylight*vec3(.65,.78,.94)*smoothstep(-4.3,1.3,p.z);
         float under=pool(vec2((p.y-1.99)*5.,(p.z+2.87)*8.));
         illumination+=vec3(.88,.68,.40)*under;
         float base=pool(vec2((height-.80)*7.,(p.z+.25)*6.));

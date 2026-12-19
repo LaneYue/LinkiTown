@@ -9,6 +9,7 @@ export const finishes=Object.freeze({
 
 export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal=false}={}){
   const defines={}
+  if(environment.shadows)defines.TOWN_SHADOWS=1
   if(corner)defines.CORNER=1
   if(canal)defines.CANAL_WALL=1
   if(wallMap)defines.STONE_WALL=1

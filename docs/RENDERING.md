@@ -65,6 +65,21 @@
 
 [`surface.js`](../src/render/surface.js) 组合保留固有色的风格化漫反射、GGX 镜面高光、天空与地面反射近似、叶片背光和局部照明。便利店静态批次只在实验模式保存法线、固有色及外立面权重，室内保留原预着色。店主自行编写的 Shader 和旧店铺接口均可继续使用。
 
+## 店铺如何适配
+
+依照 [店铺 API](SHOP_API.md) 读取可选的 `ctx.weather`。日光、雨量和湿度是三个实时只读值。示例把它们传给着色器而不共享可变的宿主 uniform。
+
+```js
+const weather = ctx.weather
+const uniforms = {
+  daylight: {get value(){ return weather?.daylight ?? 0 }},
+  rain: {get value(){ return weather?.rain ?? 1 }},
+  wetness: {get value(){ return weather?.wetness ?? 1 }}
+}
+```
+
+雨庭与 Sonder 已使用该接口。可以在「雨庭餐桌」「Sonder 吧台」比较两种室内的窗边补光，或从店外观察玻璃雨滴。未接入的店铺保持自有材质与照明。不要把天气值当成可写入的共享状态，或用于驱动结算和任务时间。
+
 ## 参考图采集
 
 | 位置 | 推荐画面 | 观察部位 |

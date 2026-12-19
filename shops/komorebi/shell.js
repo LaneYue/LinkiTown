@@ -52,6 +52,7 @@ varying vec3 p,n,eye;
 varying vec2 st;
 uniform sampler2D materialSample;
 uniform float seconds;
+uniform float daylight,precipitation,moisture;
 float spot(vec2 v){return exp(-dot(v,v));}
 float sq(float a){return a*a;}
 float grain(vec2 q){return texture2D(materialSample,q).r;}
@@ -72,7 +73,7 @@ void main(){
   float wet=p.y>3.4?1.:.23+.24*exp(-p.y*3.);
   float lane=floor(q.x*22.);
   vec4 salt=texture2D(materialSample,(vec2(lane,100.)+.5)/256.);
-  float y=fract(seconds*(.034+.096*salt.r)+salt.a);
+  float y=fract(seconds*precipitation*(.034+.096*salt.r)+salt.a);
   float dropY=p.y>3.4?5.4-1.43*smoothstep(.04,.93,y):2.47-2.3*smoothstep(.04,.93,y);
   float off=(fract(q.x*22.)-.17-.65*salt.b)/22.+.001*sin(p.y*16.+lane);
   float bead=spot(vec2(off*196.,(p.y-dropY)*88.));
@@ -81,6 +82,7 @@ void main(){
   float closeUp=1.-smoothstep(5.,17.,length(eye));
   float detail=(bead+trail+drizzle)*closeUp*wet;
   if(a.y>.7)detail=smoothstep(.67,.93,pat.g+.13*pat.a)*.49;
+  detail*=max(precipitation,moisture*.38);
   float sky=.39+.61*smoothstep(-.14,.28,R.y);
   float strip=pow(abs(sin(R.x*7.2+R.y*.84)),27.)*.15+.06*pat.b;
   vec2 border=min(st,1.-st);
@@ -101,7 +103,7 @@ void main(){
     // rain tracks near the two opal pendants behind this clerestory.
     float dist=min(abs(p.x+4.),abs(p.x+1.7));
     float halo=spot(vec2(dist*1.87,(p.y-4.94)*2.05))*smoothstep(.05,.68,V.z);
-    float lines=pow(pat.g,3.)*.071+.025*pat.a;
+    float lines=(pow(pat.g,3.)*.071+.025*pat.a)*max(precipitation,moisture);
     c+=vec3(1.42,.59,.144)*halo+vec3(.27,.19,.10)*lines;
     alpha+=.084*halo+lines;
   }
@@ -274,6 +276,8 @@ void main(){
   float sky=0.13+.74*smoothstep(-.12,.24,R.y);
   vec3 gloss=vec3(.41,.58,.76)*spec*(sharp*.48+fres*sky);
   if(!ext)gloss+=spec*vec3(.52,.26,.079)*hot*(.22+fres);
+  float exposure=ext?1.:.29*smoothstep(-3.6,1.,p.z);
+  shade+=daylight*exposure*vec3(1.17,1.21,1.33)*(.72+.28*N.y);
   c=c*shade*ao+gloss;
   if(k==4)c=coat.rgb*1.6;
   if(k==16)c=vec3(1.,.76,.087)*(1.40-.45*fres+.06*N.y);
@@ -348,7 +352,10 @@ function studio(ctx) {
     cyl((x+X)*.5,(y+Y)*.5,(z+Z)*.5,r,r,l,c,k,seg,turn)
   }
   function seal(){
-    const uniforms={materialSample:{value:sampleMap},seconds}
+    const uniforms={materialSample:{value:sampleMap},seconds,
+      daylight:{get value(){return ctx.weather?.daylight??0}},
+      precipitation:{get value(){return ctx.weather?.rain??1}},
+      moisture:{get value(){return ctx.weather?.wetness??1}}}
     const mats=[0,1].map(i=>{
       const m=new T.ShaderMaterial({defines:i?{PANE:1}:{},uniforms,vertexShader,fragmentShader,
         side:i?T.DoubleSide:T.FrontSide,transparent:!!i,depthWrite:!i})

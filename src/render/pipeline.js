@@ -7,7 +7,7 @@ import {createSunMap} from './sun.js'
 export function createPipeline({renderer,scene,home,street,hdr=false}){
   const {reflection,riverReflection,mirrorY,mirror,city,environment}=home
   const output=film(renderer,{hdr,environment})
-  const sun=environment&&output.hdr?createSunMap(renderer,scene,environment.uniforms):null
+  const sun=environment?.shadows&&output.hdr?createSunMap(renderer,scene,environment.uniforms):null
   const lastView=new T.Matrix4(),look=new T.Vector3()
   const clipPlane=new T.Plane(new T.Vector3(0,1,0),0)
   const clipPlanes=[clipPlane]

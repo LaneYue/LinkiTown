@@ -8,6 +8,7 @@ import {SLOTS} from '../src/city/town-plan.js'
 import {createLayout, SIDE} from '../src/city/layout.js'
 import {createFlight, DISTRICTS} from '../src/city/overview.js'
 import {createStreet} from '../src/city/street.js'
+import {createEnvironment} from '../src/render/environment.js'
 import {SIGNPOST_HUBS} from '../src/city/signposts.js'
 import {createScope} from '../src/core/runtime.js'
 import {initPhysics} from '../src/runtime/physics/index.js'
@@ -242,6 +243,38 @@ test('Phase 4.2 三处街景案内站牌拾取、镜像反射隔离与真实 Rap
       Math.hypot(walk.pose.x - hub.spawn.x, walk.pose.z - hub.spawn.z) < .15,
       `player stays steady at ${hubId} spawn`
     )
+  }
+})
+
+test('27 个铺位同享只读天气，切换环境不重建店铺，旧主机可不提供', () => {
+  for(const environment of [null,createEnvironment('day')]){
+    const scene=new T.Scene(),received=[],released=[]
+    const entries=buildFull27Entries(id=>ctx=>{
+      received.push(ctx.weather)
+      ctx.box(2,1.5,-2,2,3,2,0x445577)
+      ctx.onDispose(()=>released.push(id))
+    })
+    const layout=createLayout(entries,{terraced:true})
+    const street=createStreet(scene,makeHome({environment}),entries,null,null,layout)
+    try{
+      assert.equal(received.length,SLOTS.length-1)
+      if(environment){
+        const snapshot=received[0]
+        assert.deepEqual(Object.keys(snapshot).sort(),['daylight','rain','wetness'])
+        assert.throws(()=>{snapshot.rain=.8},TypeError)
+        assert.equal(snapshot.daylight,1)
+        for(const id of ['rain','after','night','day']){
+          environment.select(id)
+          street.frame(3,dt,null,environment.weather.rain)
+          assert.ok(received.every(w=>w===snapshot&&w.wetness===environment.profile.wet&&w.rain===environment.profile.rain))
+          assert.equal(received.length,entries.length)
+        }
+      }else assert.ok(received.every(w=>w===undefined))
+    }finally{
+      street.dispose()
+    }
+    assert.equal(new Set(released).size,entries.length)
+    assert.equal(scene.children.length,0)
   }
 })
 

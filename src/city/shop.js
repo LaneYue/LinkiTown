@@ -51,7 +51,7 @@ export function disposeTree(root){
 
 // A shop always builds in metres around its own origin. Only the street
 // knows its world offset. No camera, renderer or mutable city state is passed in.
-export function mountShop(info,createShop,announce,state={},checkout,{assets,openMenu:showMenu,storage=createStorage(),onCarrier,maxHeight:limitHeight}={}){
+export function mountShop(info,createShop,announce,state={},checkout,{assets,openMenu:showMenu,storage=createStorage(),onCarrier,maxHeight:limitHeight,weather}={}){
   const meta=Object.freeze({...info,indoor:Object.freeze([...info.indoor]),
     ...(info.position && {position:Object.freeze({...info.position})}),
     ...(info.span && {span:Object.freeze([...info.span])})})
@@ -427,6 +427,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     check(typeof createShop==='function','缺少 createShop(ctx) 导出')
     const say=s=>{if(live && !building)announce(String(s).slice(0,100))}
     hooks=createShop(Object.freeze({meta,root,box,block,cuboid,rest,sign,interact,say,state,gate,openMenu,
+      ...(weather&&{weather}),
       get resting(){return !!resting},
       sell:checkout?sell:undefined,priceTag:checkout?.watch?priceTag:undefined,
       confirmPickup:checkout?.acceptPickup?confirmPickup:undefined,

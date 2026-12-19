@@ -46,6 +46,7 @@ export function createSunMap(renderer,scene,uniforms){
 // Fixed light-space projection prevents camera-dependent swimming on the steps.
 // Four hardware-filtered comparisons soften the boundary without blurring albedo.
 export const sunShadow=`
+  #ifdef TOWN_SHADOWS
   uniform highp sampler2DShadow uSunDepth;
   uniform mat4 uSunMatrix;
   uniform float uShadowTexel,uCast;
@@ -62,4 +63,7 @@ export const sunShadow=`
       +texture(uSunDepth,coord-vec3(d.y,-d.x,0.));
     return mix(visibility*.25,1.,smoothstep(.46,.499,bound));
   }
+  #else
+  float sunVisibility(vec3 positionWS,vec3 n,float nl){return 1.;}
+  #endif
 `

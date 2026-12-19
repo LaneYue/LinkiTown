@@ -7,7 +7,7 @@ export const depthEffects=`
   uniform float uContact,uFocusMetres;
 
   vec3 toEye(vec2 uv){
-    float d=texture2D(sceneDepth,uv).r;
+    float d=textureLod(sceneDepth,uv,0.).r;
     vec4 p=invProjection*vec4(uv*2.-1.,d*2.-1.,1.);
     return p.xyz/p.w;
   }

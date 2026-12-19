@@ -76,6 +76,8 @@ export interface ShopMenu {
 export interface ShopContext {
   readonly meta: ShopMeta
   readonly root: Group
+  /** 实验渲染提供的实时只读值，均为 0–1。与交易时钟独立，旧主机可缺省。 */
+  readonly weather?: Readonly<{daylight:number, rain:number, wetness:number}>
   /** 当前会话中只有本店使用。只存可序列化的数据。 */
   readonly state: Record<string, unknown>
   readonly storage: {

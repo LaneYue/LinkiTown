@@ -24,12 +24,13 @@ import * as townShops from 'town:shops'
 const {catalog,startAt,packs}=townShops
 const devShop=townShops.devShop??null
 const renderQuery=new URLSearchParams(location.search)
-const environment=createEnvironment(renderQuery.get('render')??(__RENDER_STUDY__?'day':'classic'))
 const quality=renderQuery.get('quality')
 
 const {sin,cos}=Math
 const FOG_COLOR=0x111a36
 const renderer=new T.WebGLRenderer({alpha:true,antialias:true})
+const shadows=quality!=='low'&&renderer.extensions.has('EXT_color_buffer_float')
+const environment=createEnvironment(renderQuery.get('render')??(__RENDER_STUDY__?'day':'classic'),{shadows})
 renderer.setClearColor(FOG_COLOR,1)
 const canvas=renderer.domElement
 canvas.setAttribute('aria-label','月见坂雨夜商店街。方向键或 WASD 飞行，空格升高，Shift 降低，Ctrl 加速。左键拖动转向，右键平移，滚轮缩放。方括号定位店铺，V 或双击切换步行，P 打开手机。步行时按 E 互动，Alt 切换光标，Q 放回，F 吃喝，B 看购物篮，H 加热便当，C 字幕，M 静音。Esc 关闭手机或回到空中。')
@@ -176,7 +177,7 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
     })
   }
 },...packs])
-const pipeline=createPipeline({renderer,scene,home,street,hdr:quality==='hdr'||(!!environment&&quality!=='low')})
+const pipeline=createPipeline({renderer,scene,home,street,hdr:quality==='hdr'||environment?.shadows})
 function pick(view,x=0,y=0){
   // The original store keeps its own inventory, checkout and inspection modes.
   return store.pick(view,x,y)??street.pick(view,x,y)

@@ -94,9 +94,12 @@ function grain(){
   return map
 }
 
-export function lighting(){
+export function lighting(weather){
   const map=new T.DataTexture(new Float32Array(N*N*6*sources.length).fill(8),N*6,N*sources.length,T.RedFormat,T.FloatType)
   const uniforms={
+    daylight:{get value(){return weather?.daylight??0}},
+    drizzle:{get value(){return weather?.rain??1}},
+    wetness:{get value(){return weather?.wetness??1}},
     fibers:{value:grain()},depths:{value:map},toShop:{value:new T.Matrix4()},
     desk:{value:1},tv:{value:1},time:{value:0},power:{value:new Float32Array([2,1.45,1.6,1.28,1.23,1.16,1.86,1.36,1,1.15,.8,.45])},
     lamps:{value:sources.map(p=>new T.Vector3(...p))}
@@ -120,6 +123,7 @@ export function lighting(){
         uniform mat4 toShop;
         uniform vec3 lamps[12];
         uniform float time,tv,desk,power[12];
+        uniform float daylight,drizzle,wetness;
         flat varying vec4 tint;
         varying vec3 world,norm;
         varying vec2 grainUV;
@@ -182,6 +186,10 @@ export function lighting(){
           ao*=.63+.37*smoothstep(.0,.36,abs(outSide));
           vec3 base=mix(vec3(.21,.153,.128),vec3(.23,.321,.55),ext);
           vec3 color=tint.rgb*base*(.76+.37*n.y)*mix(ao,1.,ext);
+          // Keep the warm point lights independent from cool window fill.
+          float windowFill=max(smoothstep(-3.4,1.1,p.z),1.-smoothstep(-5.3,-2.4,p.z));
+          color+=daylight*tint.rgb*vec3(.83,.95,1.15)*mix(.12+.47*windowFill,1.32,ext)
+            *(.66+.34*n.y)*mix(ao,1.,ext);
           if(level<.5){
             color+=bulb(0,p,n,v,gloss,shine)+bulb(1,p,n,v,gloss,shine)+bulb(2,p,n,v,gloss,shine)+bulb(3,p,n,v,gloss,shine);
             if(p.z>-2.)color+=bulb(8,p,n,v,gloss,shine)+bulb(9,p,n,v,gloss,shine);
@@ -258,12 +266,13 @@ export function lighting(){
           if(t==8&&abs(n.z)>.94&&(abs(p.z-1.096)<.014||abs(p.z+5.26)<.015)){
             vec2 lane=vec2(p.x*39.,p.y*2.85);
             float jitter=fract(sin(floor(lane.x)*56.711)*534.21);
-            float dy=fract(lane.y+time*(.061+.52*jitter)+jitter*9.);
+            float dy=fract(lane.y+time*drizzle*(.061+.52*jitter)+jitter*9.);
             float dx=fract(lane.x)-.5+.14*sin(p.y*16.+jitter*11.);
             float drop=1.-smoothstep(.09,.21,length(vec2(dx,dy*12.-.22)));
             float trail=(1.-smoothstep(.01,.087,abs(dx)))*(1.-smoothstep(.01,.78,dy));
-            a+=.48*drop+.19*trail;
-            color+=vec3(.47,.78,.91)*(1.4*drop+.42*trail);
+            float strength=max(drizzle,.32*wetness);
+            a+=strength*(.48*drop+.19*trail);
+            color+=vec3(.47,.78,.91)*(1.4*drop+.42*trail)*strength;
           }
           if(t==9)color+=tint.rgb*.16;
           color=color*(1.+.18*color)/(1.+.82*color);

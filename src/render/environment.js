@@ -17,7 +17,7 @@ export const presets={
     sky:[.16,.28,.53],bounce:[.071,.099,.178],key:[.11,.20,.41]}
 }
 
-export function createEnvironment(id){
+export function createEnvironment(id,{shadows=false}={}){
   if(!Object.hasOwn(presets,id))return null
   // Uniform objects are shared by surfaces, water and sky. Changing a preset
   // doesn't rebuild meshes, restart the simulation, or recompile programs.
@@ -50,5 +50,10 @@ export function createEnvironment(id){
   function turnSun(degrees){
     uniforms.uSun.value.set(-.62,.86,.35).normalize().applyAxisAngle(new Vector3(0,1,0),degrees*Math.PI/180)
   }
-  return {uniforms,select,turnSun,get id(){return current},get profile(){return presets[current]}}
+  const weather=Object.freeze({
+    get daylight(){return uniforms.uDay.value},
+    get wetness(){return uniforms.uWet.value},
+    get rain(){return uniforms.uPrecipitation.value}
+  })
+  return {uniforms,weather,shadows,select,turnSun,get id(){return current},get profile(){return presets[current]}}
 }

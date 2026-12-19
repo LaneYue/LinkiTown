@@ -9,7 +9,7 @@ export function studio(ctx){
   let seed=39443
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
   const pick=a=>a[Math.floor(rand()*a.length)]
-  const root=ctx.root, {uniforms,material,bake}=lighting()
+  const root=ctx.root, {uniforms,material,bake}=lighting(ctx.weather)
   const groups=new Map(),ticks=[],hits=[],cache=new Map()
   const group=(parent=root,x=0,y=0,z=0)=>{
     const g=new T.Group()
