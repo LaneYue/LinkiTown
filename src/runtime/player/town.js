@@ -97,6 +97,16 @@ export function createWalk(ctx,street,home){
       load(lot,walls,shop,plot??address({lot}))
     }
   }
+  const {pose,prev}=player
+  const viewPose={x:pose.x,y:pose.y,z:pose.z,yaw:pose.yaw,pitch:pose.pitch,rest:null}
+  function syncViewPose(alpha){
+    viewPose.x=prev.x+(pose.x-prev.x)*alpha
+    viewPose.y=prev.y+(pose.y-prev.y)*alpha
+    viewPose.z=prev.z+(pose.z-prev.z)*alpha
+    viewPose.yaw=prev.yaw+(pose.yaw-prev.yaw)*alpha
+    viewPose.pitch=pose.pitch
+    viewPose.rest=pose.rest
+  }
   function update(frame,motion){
     const {x,z}=player.pose
     if(Math.abs(x)<=SIDE*1.5 && Math.abs(z)<=SIDE*1.5)visit(0,undefined,undefined,origin)
@@ -110,7 +120,7 @@ export function createWalk(ctx,street,home){
     const shop=tiles.get(street.lot)?.shop
     if(shop?.restView&&(motion.x||motion.z||motion.turn))shop.stand()
     player.pose.rest=shop?.restView
-    let distance=0
+    const lastX=viewPose.x,lastZ=viewPose.z
     physics.update(frame,dt=>{
       const p=player.pose
       const near=Math.abs(p.x-doorX)<1.55 && Math.abs(p.z-doorZ)<1.7
@@ -118,8 +128,10 @@ export function createWalk(ctx,street,home){
       tiles.get(0)?.doors.forEach((door,i)=>{
         door.setNextKinematicTranslation({x:doorX+(i?1:-1)*(.546+opening),y:1.47,z:doorZ})
       })
-      distance+=player.step(dt,motion,insideHome(p)?1.83:2.4)
+      player.step(dt,motion,insideHome(p)?1.83:2.4)
     })
+    syncViewPose(physics.alpha)
+    const distance=Math.hypot(viewPose.x-lastX,viewPose.z-lastZ)
     return {distance,opening,inside:insideHome(player.pose)}
   }
   ctx.onDispose(()=>{
@@ -136,7 +148,7 @@ export function createWalk(ctx,street,home){
     rest.pitch=Math.max(-1.48,Math.min(1.48,rest.pitch+pitch))
   }
   const body={position:player.pose}
-  return {visit,update,look,pose:player.pose,body}
+  return {visit,update,look,pose:player.pose,viewPose,body}
 }
 
 // Keep lot selection and shop triggers on the physical player. The view

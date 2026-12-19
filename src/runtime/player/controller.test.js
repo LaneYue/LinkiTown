@@ -57,3 +57,14 @@ test('移动时穿过感应区并推动动态箱子',t=>{
   assert.deepEqual(zone,[true,false])
   assert.ok(p.z< -2 && crate.body.translation().z<p.z,JSON.stringify([p,crate.body.translation()]))
 })
+
+test('保留上一物理步位姿供插值，鼠标转向即时生效且键盘转向可插值',t=>{
+  const {sim,player,p}=fixture(t)
+  sim.update({dt:1/60},dt=>player.step(dt,{z:-1,turn:1}))
+  assert.equal(player.prev.z,0)
+  assert.ok(p.z<player.prev.z && p.yaw>player.prev.yaw)
+  const gap=p.yaw-player.prev.yaw
+  player.look(.25,-.1)
+  assert.ok(Math.abs((p.yaw-player.prev.yaw)-gap)<1e-9)
+  assert.equal(p.pitch,-.1)
+})

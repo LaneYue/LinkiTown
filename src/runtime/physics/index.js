@@ -131,5 +131,6 @@ export function createPhysics(ctx, {gravity = {x: 0, y: -9.81, z: 0}, dt: step =
     world.free()
   }
   ctx.onDispose(dispose)
-  return {world, body, joint, ray, cast, update, dispose}
+  return {world, body, joint, ray, cast, update, dispose,
+    get alpha() { return closed ? 0 : Math.max(0, Math.min(1, remainder / step)) }}
 }
