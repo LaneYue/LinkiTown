@@ -1,6 +1,14 @@
 import {frameTimes,poseAt,routes,shots} from './locations.js'
 import {presets} from '../environment.js'
 import css from './study.css'
+import {referenceOverlay} from './reference.js'
+
+export function walkStart(params){
+  const id=params.get('view')
+  const key=Object.hasOwn(shots,id)||Object.hasOwn(routes,id)?id:'alley'
+  const [[x,y,z],[tx,ty,tz]]=poseAt(key,Number(params.get('time'))||0)
+  return {x,z,yaw:Math.atan2(x-tx,z-tz),pitch:Math.atan2(ty-y,Math.hypot(tx-x,tz-z))}
+}
 
 export function startStudy({renderer,scene,mirror,environment,hdr,render}){
   const canvas=renderer.domElement
@@ -57,6 +65,7 @@ export function startStudy({renderer,scene,mirror,environment,hdr,render}){
       </details>
       <div class="study-row">
         <select data-id="view" aria-label="机位或路径"></select>
+        <a data-id="walk" target="_blank" rel="noopener">在此步行 ↗</a>
         <button data-id="save">保存 PNG</button>
       </div>
       <div class="study-row" data-id="playback" hidden>
@@ -65,17 +74,23 @@ export function startStudy({renderer,scene,mirror,environment,hdr,render}){
         <output data-id="elapsed"></output>
       </div>
       <div class="study-row">
-        <button data-id="add">载入本地参考图</button>
+        <button data-id="add">载入参考图或录像</button>
         <button data-id="remove" hidden>移除</button>
-        <input type="file" data-id="file" accept="image/png,image/jpeg,image/webp" hidden>
-        <input data-id="split" aria-label="参考图分界" type="range" value="50" hidden>
+        <input type="file" data-id="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime,.mov" hidden>
+        <input data-id="split" aria-label="参考画面分界" type="range" value="50" hidden>
       </div>
+      <div class="study-row" data-id="video" hidden>
+        <button data-id="videoPlay">播放录像</button>
+        <input type="range" data-id="scrub" aria-label="录像时间" min="0" step="0.01">
+        <output data-id="stamp"></output>
+      </div>
+      <output data-id="message" role="status"></output>
       <output data-id="stats"></output>
     </div>`
   document.body.classList.add('studying')
   document.body.append(panel)
   const get=id=>panel.querySelector('[data-id="'+id+'"]')
-  const view=get('view'),seek=get('time'),play=get('play'),split=get('split')
+  const view=get('view'),seek=get('time'),play=get('play')
   get('adjust').hidden=!environment
   function syncSliders(){
     const u=environment.uniforms
@@ -143,38 +158,7 @@ export function startStudy({renderer,scene,mirror,environment,hdr,render}){
   }
   const initial=params.get('view')
   if(Object.hasOwn(shots,initial)||Object.hasOwn(routes,initial))view.value=initial
-  const reference=new Image()
-  reference.alt='本地参考图'
-  reference.id='study-reference'
-  reference.hidden=true
-  document.body.append(reference)
-  function removeReference(){
-    if(reference.src)URL.revokeObjectURL(reference.src)
-    reference.removeAttribute('src')
-    reference.hidden=split.hidden=get('remove').hidden=true
-  }
-  get('add').onclick=()=>get('file').click()
-  get('remove').onclick=removeReference
-  split.oninput=()=>{reference.style.clipPath='inset(0 '+(100-Number(split.value))+'% 0 0)'}
-  get('file').onchange=async event=>{
-    const file=event.target.files[0]
-    if(!file)return
-    event.target.value=''
-    removeReference()
-    const url=URL.createObjectURL(file)
-    reference.src=url
-    try{
-      await reference.decode()
-      if(reference.src!==url)return
-      reference.hidden=split.hidden=get('remove').hidden=false
-      split.value='50'
-      split.oninput()
-    }catch{
-      if(reference.src!==url)return
-      removeReference()
-      get('stats').textContent='参考图无法解码，请换一张 PNG、JPEG 或 WebP。'
-    }
-  }
+  referenceOverlay(get)
 
   let animation=0,elapsed=0,last=0,intervals=[]
   function refresh(cut=true){
@@ -184,6 +168,12 @@ export function startStudy({renderer,scene,mirror,environment,hdr,render}){
       (samples?'　帧间隔 P50 / P95　'+p50+' / '+p95+' ms':'')
     get('elapsed').textContent=elapsed.toFixed(1)+' s'
     seek.value=String(elapsed)
+    const link=new URL(location.href)
+    link.searchParams.set('play','1')
+    link.searchParams.set('view',view.value)
+    link.searchParams.set('time',elapsed.toFixed(2))
+    link.searchParams.set('render',environment?.id??'classic')
+    get('walk').href=link.href
   }
   function stop(){
     cancelAnimationFrame(animation)
@@ -239,6 +229,6 @@ export function startStudy({renderer,scene,mirror,environment,hdr,render}){
   })
   window.addEventListener('resize',()=>refresh())
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
-  window.addEventListener('pagehide',e=>{if(!e.persisted){stop();removeReference()}})
+  window.addEventListener('pagehide',stop)
   change()
 }

@@ -1,6 +1,10 @@
 body.studying>:not(canvas,#study,#study-reference){display:none!important}
 body.studying>canvas{pointer-events:none}
-#study-reference{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#10171b;pointer-events:none}
+#study-reference{position:fixed;inset:0;background:#10171b;pointer-events:none}
+#study-reference>*{width:100%;height:100%;object-fit:contain}
+#study [data-id=walk]{color:#bbf5e2;font-size:13px;text-decoration:none;white-space:nowrap}
+#study [data-id=message]{color:#ffd195}
+#study [data-id=stamp]{min-width:4.5em;text-align:right}
 #study{position:fixed;z-index:1;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));box-sizing:border-box;max-width:calc(100vw - 28px);max-height:calc(100dvh - 28px);overflow:auto;border:1px solid #d5f4ff42;border-radius:14px;padding:10px 14px;background:#0b1626eb;box-shadow:0 8px 40px #04112355;color:#f4f5fc;font:500 14px/1.6 system-ui,"Microsoft Yahei",sans-serif;color-scheme:dark}
 #study [hidden]{display:none!important}
 #study-tools{width:min(354px,calc(100vw - 58px))}

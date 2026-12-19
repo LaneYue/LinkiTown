@@ -130,7 +130,7 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
       explainDrag:store.explainDrag,mute:store.mute,subtitles:store.subtitles
     })
     return {update(frame){
-      const movement=updateStreet(street,walk,frame,input,__RENDER_STUDY__ ? studyEye : eye)
+      const movement=updateStreet(street,walk,frame,input,__RENDER_STUDY__&&studyEye?studyEye:eye)
       if(!movement)return
       slide=movement.opening
       inside=movement.inside
@@ -477,8 +477,17 @@ function animate(ms){
 if(__RENDER_STUDY__){
   // Only the study build supplies camera poses. Apply before shop updates
   // so frame.view, world rain, reflections and the main view stay in sync.
-  import('./render/study/index.js').then(({startStudy})=>{
+  import('./render/study/index.js').then(({startStudy,walkStart})=>{
     input.toggleView(false)
+    if(renderQuery.get('play')==='1'){
+      const {x,z,yaw,pitch}=walkStart(renderQuery)
+      walk.teleport(x,z,yaw)
+      walk.look(0,pitch-walk.pose.pitch)
+      eye=createEye(walker,audio,reduceMotion)
+      eye(walk.pose)
+      renderer.setAnimationLoop(animate)
+      return
+    }
     startStudy({renderer,scene,mirror,environment,hdr:pipeline.hdr,render(ms,[from,to],cut){
       walk.teleport(from[0],from[2],Math.atan2(from[0]-to[0],from[2]-to[2]))
       studyEye=()=>{
