@@ -4,7 +4,7 @@ const ROOM = {level:.43, cutoff:3550}, PHONES = {level:.83, cutoff:18500};
 export function createTransport(records, {
   makeMedia = () => typeof Audio === 'function' ? new Audio() : null,
   makeContext = () => { const C=globalThis.AudioContext||globalThis.webkitAudioContext; return C ? new C() : null; },
-  random = Math.random, say = () => {}
+  random = Math.random, say = () => {}, press
 } = {}) {
   if (!records.length) throw new TypeError('A listening room needs a score');
   const state={inside:false, muted:false, headphones:false, available:false,
@@ -14,7 +14,7 @@ export function createTransport(records, {
     privatePosition:0,privatePlaying:false,privateBlocked:false};
   function lane(desk, voice) {
     const key = k => desk ? 'private'+k[0].toUpperCase()+k.slice(1) : k;
-    return {desk,voice,key,media:null,graph:null,failed:false,active:false,revision:0,pending:false,loaded:-1,notified:false};
+    return {desk,voice,key,media:null,graph:null,failed:false,active:false,revision:0,pending:false,url:null,loaded:-1,notified:false};
   }
   const room=lane(false,ROOM), deck=lane(true,PHONES), lanes=[room,deck];
   let ctx=null, disposed=false, lastEntry=-1;
@@ -103,11 +103,27 @@ export function createTransport(records, {
     for(const k of ['title','style','duration']) state[l.key(k)]=valid(i)?records[i][k]:(k==='duration'?0:'');
     state[l.key('track')]=i;state[l.key('position')]=0;state[l.key('blocked')]=false;
   }
-  function prime(l,i,reset) {
-    const m=ensure(l); if(!m) return null;
-    if (l.loaded!==i || m.error) {m.src=records[i].src;l.loaded=i;}
-    else if(reset) {try{m.currentTime=0;}catch{}}
-    return m;
+  function release(l) {
+    if(!l.url)return;
+    l.media.removeAttribute('src');
+    l.media.load();
+    URL.revokeObjectURL(l.url);
+    l.url=null;
+    l.loaded=-1;
+  }
+  // A lane owns at most one recording. Keep it while paused, drop it on exit.
+  async function play(l,m,i,reset,cancelled) {
+    if(l.loaded!==i || m.error) {
+      release(l);
+      if(press) {
+        const audio=await press(records[i],cancelled);
+        if(cancelled())return;
+        l.url=URL.createObjectURL(audio);
+      }
+      m.src=l.url??records[i].src;
+      l.loaded=i;
+    }else if(reset)m.currentTime=0;
+    await m.play();
   }
   function start(l,reset=false) {
     const i=state[l.key('track')];
@@ -119,9 +135,9 @@ export function createTransport(records, {
       l.pending=false;state[l.key('playing')]=false;state[l.key('blocked')]=true;msgBlocked(l);
     };
     try{
-      const m=prime(l,i,reset); if(!m){fail();return false;}
+      const m=ensure(l); if(!m){fail();return false;}
       unlock(); route(l);
-      Promise.resolve(m.play()).then(()=>{
+      play(l,m,i,reset,()=>rev!==l.revision||!wanted(l)).then(()=>{
         if(rev!==l.revision||!wanted(l)) return;
         l.pending=false;state[l.key('playing')]=!m.paused;state[l.key('blocked')]=false;l.notified=false;
       },fail);
@@ -168,7 +184,12 @@ export function createTransport(records, {
     if(i!==state.privateTrack||force) {
       stop(deck,true);assign(deck,i);
       if(state.headphones) start(deck,true);
-      else {try {prime(deck,i,true);}catch{} route(deck);}
+      else {
+        // Mounting a record is silent. Synthesis begins only on wear.
+        if(deck.loaded!==i)release(deck);
+        if(ensure(deck) && !press){deck.media.src=records[i].src;deck.loaded=i;}
+        route(deck);
+      }
     }
     return true;
   }
@@ -198,7 +219,7 @@ export function createTransport(records, {
   }
   function leave() {
     state.inside=false;state.headphones=false;routes();
-    for(const l of lanes) stop(l,true);
+    for(const l of lanes){stop(l,true);release(l);}
     state.repeatOne=state.paused=false;
     if (room.media) room.media.loop=false;
     assign(deck,-1);

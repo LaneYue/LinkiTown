@@ -3,13 +3,14 @@ import {doorRainIsolation} from './entrance-audio.js'
 import {houseConsole} from './house-console.js'
 import {island} from './island.js'
 import {signalWall} from './signal-wall.js'
+import {press} from './pressing.js'
 import {tracks} from './record-music.js'
 import {createTransport} from './transport.js'
 import {createListeningSession} from './session.js'
 
 export function createShop(ctx) {
   const say = text => ctx.say?.(text)
-  const transport = createTransport(tracks, {say})
+  const transport = createTransport(tracks, {say,press})
   ctx.onDispose?.(transport.dispose)
   const listening = createListeningSession(transport, tracks, say)
   const envelope = structure(ctx)
