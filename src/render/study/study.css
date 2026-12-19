@@ -18,7 +18,7 @@ body.studying>canvas{pointer-events:none}
 #study [aria-pressed=true]{background:#ffe0a8;color:#182532;font-weight:650}
 #study details{margin-top:8px;font-size:13px;color:#d5e1ee}
 #study summary{cursor:pointer}
-#study details>label{display:grid;grid-template-columns:62px 1fr 42px;align-items:center;gap:7px;margin-top:6px}
+#study details>label{display:grid;grid-template-columns:62px 1fr 54px;align-items:center;gap:7px;margin-top:6px}
 #study details output{text-align:right}
 #study details .study-row{justify-content:space-between}
 #study details button{padding:3px 9px;min-height:28px}

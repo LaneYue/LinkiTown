@@ -30,25 +30,48 @@ export function film(renderer,{hdr=false,environment}={}){
   const mask=new T.Group()
   mask.renderOrder=100
   const mat=new T.ShaderMaterial({
-    defines:highRange?{TOWN_HDR:1}:{},
+    defines:{TOWN_HDR:highRange,TOWN_STYLE:!!environment},
     uniforms:{picture:{value:target.texture},focus:{value:0},flash:{value:0},outline:{value:0},
       ...environment?.uniforms,sceneDepth:{value:target.depthTexture},invProjection:{value:null},eyeWorld:{value:null}},
     vertexShader:'varying vec2 v; void main(){v=uv; gl_Position=vec4(position.xy,0.,1.);}',
     fragmentShader:`
       uniform sampler2D picture;
       uniform float focus,flash,outline;
+      #ifdef TOWN_STYLE
+        uniform float uWet,uDay,uEV,uGrade,uBloom;
+        vec3 grade(vec3 color){
+          float l=dot(color,vec3(.2126,.7152,.0722));
+          float highlights=smoothstep(.18,.85,l);
+          vec3 dark=mix(vec3(.92,.987,1.10),vec3(.965,1.,1.055),uDay);
+          vec3 sunlit=mix(vec3(1.035,1.,.957),vec3(1.04,1.005,.955),uDay);
+          vec3 shaped=color*mix(dark,sunlit,highlights);
+          shaped+=vec3(.002,.004,.009)*(1.-highlights)*(.38+.62*uWet);
+          // Preserve white labels and the separation of emissive colors.
+          return mix(color,shaped,uGrade*(1.-smoothstep(.75,1.1,l)));
+        }
+      #endif
       varying vec2 v;
       ${depth?depthEffects:''}
       void main(){
         vec4 a=textureLod(picture,v,focus*2.75);
+        ${depth?'if(uFocusMetres>0.&&focus==0.)a.rgb=focusAt(v,a.rgb);':''}
         vec4 b=textureLod(picture,v,3.);
         vec4 c=textureLod(picture,v,5.);
         vec3 glow=max(b.rgb-.49,0.)*.14+max(c.rgb-.25,0.)*.18;
+        #ifdef TOWN_STYLE
+          float exposure=exp2(uEV);
+          a.rgb*=exposure;
+          glow=(smoothstep(.33,.64,b.rgb)*max(b.rgb*exposure-.33,0.)*.119+
+                smoothstep(.18,.40,c.rgb)*max(c.rgb*exposure-.18,0.)*.153)*uBloom;
+        #endif
         vec2 p=v-.5;
         vec3 color=a.rgb*(1.-.43*dot(p,p));
         ${depth?'if(focus==0.)color=applyDepth(color,v);':''}
-        #ifdef TOWN_HDR
+        #if defined(TOWN_HDR) || defined(TOWN_STYLE)
           color+=glow*vec3(1.,.85,.71)*(1.-min(a.rgb,vec3(1.))*.6)+flash*vec3(.23,.39,.56)*(.24+a.rgb);
+          #ifdef TOWN_STYLE
+            color=grade(color);
+          #endif
           // Roll off highlights once, in linear light, before the UI outline.
           float peak=max(max(color.r,color.g),color.b);
           if(peak>.74)color*=(.74+.26*(1.-exp(-3.84615*(peak-.74))))/peak;

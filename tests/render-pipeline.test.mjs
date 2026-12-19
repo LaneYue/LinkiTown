@@ -141,3 +141,24 @@ test('主场景异常时移除交互遮罩并恢复透明度',()=>{
   assert.equal(scene.children.length,0)
   output.dispose()
 })
+
+test('实验景深默认关闭，合成读取独立场景深度与当前机位矩阵，检查物品仍走原遮罩',()=>{
+  const environment=createEnvironment('day')
+  const {renderer,scene,frame}=fixture()
+  renderer.extensions={has:()=>true}
+  renderer.getContext=()=>({getInternalformatParameter:()=>[4]})
+  let uniforms
+  renderer.render=node=>{if(node.isMesh)uniforms=node.material.uniforms}
+  const output=film(renderer,{environment,hdr:true})
+  output(scene,frame.view,false,0,null)
+  assert.equal(uniforms.uFocusMetres.value,0)
+  assert.equal(uniforms.eyeWorld.value,frame.view.matrixWorld)
+  assert.equal(uniforms.invProjection.value,frame.view.projectionMatrixInverse)
+  assert.ok(uniforms.sceneDepth.value.isDepthTexture)
+  assert.notEqual(uniforms.picture.value,uniforms.sceneDepth.value)
+  environment.uniforms.uFocusMetres.value=2.6
+  output(scene,frame.view,true,0,null)
+  assert.equal(uniforms.focus.value,1)
+  assert.equal(uniforms.uFocusMetres.value,2.6)
+  output.dispose()
+})

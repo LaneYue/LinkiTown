@@ -4,7 +4,7 @@ export const depthEffects=`
   uniform sampler2D sceneDepth;
   uniform mat4 invProjection,eyeWorld;
   uniform vec3 uHorizon;
-  uniform float uWet,uDay,uContact;
+  uniform float uContact,uFocusMetres;
 
   vec3 toEye(vec2 uv){
     float d=texture2D(sceneDepth,uv).r;
@@ -16,6 +16,28 @@ export const depthEffects=`
     float d=max(.001,length(delta));
     // Reject self-occlusion and depth discontinuities outside the local 32 cm.
     return max(0.,dot(delta,n)/d-.08)*(1.-smoothstep(.05,.32,d));
+  }
+  // Study-only focus. Keep the sharp side of foreground silhouettes from
+  // contaminating samples behind them. Gameplay leaves uFocusMetres at zero.
+  vec3 focusAt(vec2 uv,vec3 sharp){
+    float z=max(.01,-toEye(uv).z);
+    float coc=smoothstep(.10,.92,abs(1.-uFocusMetres/z));
+    if(coc<=.001)return sharp;
+    vec2 pixels=vec2(textureSize(picture,0));
+    float radius=coc*clamp(pixels.y/100.,3.,12.);
+    float lod=max(0.,log2(max(1.,radius*.32)));
+    vec3 sum=sharp;
+    float weight=1.;
+    for(int i=0;i<12;i++){
+      float angle=2.399963*float(i);
+      vec2 st=uv+radius*sqrt((float(i)+.5)/12.)*vec2(cos(angle),sin(angle))/pixels;
+      float sampleZ=-toEye(st).z;
+      float w=z>uFocusMetres?smoothstep(.93,1.18,sampleZ/uFocusMetres):
+        1.-smoothstep(.86,1.08,sampleZ/uFocusMetres);
+      sum+=textureLod(picture,st,lod).rgb*w;
+      weight+=w;
+    }
+    return mix(sharp,sum/weight,coc);
   }
   vec3 applyDepth(vec3 color,vec2 uv){
     vec3 p=toEye(uv);

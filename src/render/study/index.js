@@ -58,9 +58,13 @@ export function startStudy({renderer,scene,mirror,environment,hdr,setVendingGlow
         <label>降雨量 <input type="range" data-id="rain" min="0" max="100"><output></output></label>
         <label>水波强度 <input type="range" data-id="waves" min="0" max="175"><output></output></label>
         <label>售货机 <input type="range" data-id="halo" min="30" max="100" step="5" value="60"><output></output></label>
+        <label>曝光 <input type="range" data-id="ev" min="-2" max="2" step=".1" value="0"><output></output></label>
+        <label>全局泛光 <input type="range" data-id="bloom" min="0" max="175" value="100"><output></output></label>
+        <label>对焦距离 <input type="range" data-id="focus" min="0" max="15" step=".1" value="0"><output></output></label>
         <div class="study-row">
           <label><input type="checkbox" data-id="shadow" checked> 主光投影</label>
           <label><input type="checkbox" data-id="contact" checked> 接触阴影</label>
+          <label><input type="checkbox" data-id="grade" checked> 调色</label>
           <button data-id="reset">复位</button>
         </div>
       </details>
@@ -98,10 +102,13 @@ export function startStudy({renderer,scene,mirror,environment,hdr,setVendingGlow
     get('wet').value=String(Math.round(u.uWet.value*100))
     get('rain').value=String(Math.round(u.uPrecipitation.value*100))
     get('waves').value=String(Math.round(u.uWaves.value*100))
-    for(const id of ['wet','rain','sun','waves','halo'])get(id).nextElementSibling.textContent=get(id).value+(id==='sun'?'°':'%')
+    for(const id of ['wet','rain','sun','waves','halo','bloom'])get(id).nextElementSibling.textContent=get(id).value+(id==='sun'?'°':'%')
+    get('ev').nextElementSibling.textContent=get('ev').value+' EV'
+    get('focus').nextElementSibling.textContent=Number(get('focus').value)?get('focus').value+' m':'关闭'
   }
   if(environment){
     const u=environment.uniforms
+    get('focus').disabled=!hdr
     for(const id of ['shadow','contact']){
       get(id).disabled=!hdr
       get(id).checked=hdr
@@ -115,6 +122,10 @@ export function startStudy({renderer,scene,mirror,environment,hdr,setVendingGlow
       setVendingGlow(get('halo').value/100)
       u.uContact.value=Number(get('contact').checked)
       u.uCast.value=Number(get('shadow').checked)
+      u.uGrade.value=Number(get('grade').checked)
+      u.uEV.value=Number(get('ev').value)
+      u.uBloom.value=get('bloom').value/100
+      u.uFocusMetres.value=Number(get('focus').value)
       syncSliders()
       refresh()
     }
@@ -122,6 +133,9 @@ export function startStudy({renderer,scene,mirror,environment,hdr,setVendingGlow
       environment.select(environment.id)
       get('sun').value='0'
       get('halo').value='60'
+      get('bloom').value='100'
+      get('ev').value=get('focus').value='0'
+      get('grade').checked=true
       u.uWaves.value=1
       get('shadow').checked=get('contact').checked=hdr
       syncSliders()
