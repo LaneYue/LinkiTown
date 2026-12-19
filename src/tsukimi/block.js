@@ -428,7 +428,16 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
     glow(x,3.399,1.421,5.45,4.4,0xff8b31,.303)
     glow(x,1.48,.861,4.21,3.71,0xff8836,.277)
   }
-  glow(-5.844,1.92,1.78,3.47,4.68,0xff153b,.385)
+  const vendingHalos=[]
+  function vendingGlow(x,y,z,w,h,color,opacity){
+    const sprite=glow(x,y,z,w,h,color,opacity)
+    vendingHalos.push({sprite,w,h})
+    return sprite
+  }
+  function setVendingGlow(scale){
+    for(const {sprite,w,h} of vendingHalos)sprite.scale.set(w*scale,h*scale,1)
+  }
+  vendingGlow(-5.844,1.92,1.78,3.47,4.68,0xff153b,.385)
   glow(2.421,3.88,1.35,3.47,2.6,0x32ffec,.28)
   glow(-5.98,3.88,1.35,3.47,2.6,0x32ffec,.28)
   glow(-1.61,4,1.29,10,2.96,0xffcf80,.28)
@@ -515,7 +524,8 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
   for(let z of [-4.6,-1.3])ac(-7,.159,z,-H)
   for(let i=0;i<2;i++)panel(ads[i+1],-6.627,1.96,-2.96+.733*i,.661,.942,-H)
   // Vending machine and recycling stations
-  vending({T,town,local,box,cyl,rod,shape,shade,glow,panel,texture,rect,disc,text,label,logo,store,white,ivory,dark,moon,steel,metal})
+  vending({T,town,local,box,cyl,rod,shape,shade,glow:vendingGlow,panel,texture,rect,disc,text,label,logo,store,white,ivory,dark,moon,steel,metal})
+  if(environment)setVendingGlow(.6)
   box(-5.73,2.972,.545,1.456,.708,.096,coffee,true)
   for(let i=0;i<4;i++)panel(ads[i],-6.24+i*.341,2.97,.603,.308,.554)
   // Freestanding sign
@@ -823,5 +833,5 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
     })
   }
 
-  return {ground,town,obstacles,radius,store,clock,reflection,riverReflection,mirrorY,mirror,city,moveRain,setLegacyRain,doors,signs,rand,wetShader,glowMap,storage:profile.storage,environment}
+  return {ground,town,obstacles,radius,store,clock,reflection,riverReflection,mirrorY,mirror,city,moveRain,setLegacyRain,doors,signs,rand,wetShader,glowMap,storage:profile.storage,environment,setVendingGlow}
 }

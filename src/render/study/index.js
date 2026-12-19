@@ -10,7 +10,7 @@ export function walkStart(params){
   return {x,z,yaw:Math.atan2(x-tx,z-tz),pitch:Math.atan2(ty-y,Math.hypot(tx-x,tz-z))}
 }
 
-export function startStudy({renderer,scene,mirror,environment,hdr,render}){
+export function startStudy({renderer,scene,mirror,environment,hdr,setVendingGlow,render}){
   const canvas=renderer.domElement
   renderer.info.autoReset=false
   const before=scene.onAfterRender
@@ -57,6 +57,7 @@ export function startStudy({renderer,scene,mirror,environment,hdr,render}){
         <label>地面湿度 <input type="range" data-id="wet" min="0" max="100"><output></output></label>
         <label>降雨量 <input type="range" data-id="rain" min="0" max="100"><output></output></label>
         <label>水波强度 <input type="range" data-id="waves" min="0" max="175"><output></output></label>
+        <label>售货机 <input type="range" data-id="halo" min="30" max="100" step="5" value="60"><output></output></label>
         <div class="study-row">
           <label><input type="checkbox" data-id="shadow" checked> 主光投影</label>
           <label><input type="checkbox" data-id="contact" checked> 接触阴影</label>
@@ -97,7 +98,7 @@ export function startStudy({renderer,scene,mirror,environment,hdr,render}){
     get('wet').value=String(Math.round(u.uWet.value*100))
     get('rain').value=String(Math.round(u.uPrecipitation.value*100))
     get('waves').value=String(Math.round(u.uWaves.value*100))
-    for(const id of ['wet','rain','sun','waves'])get(id).nextElementSibling.textContent=get(id).value+(id==='sun'?'°':'%')
+    for(const id of ['wet','rain','sun','waves','halo'])get(id).nextElementSibling.textContent=get(id).value+(id==='sun'?'°':'%')
   }
   if(environment){
     const u=environment.uniforms
@@ -111,6 +112,7 @@ export function startStudy({renderer,scene,mirror,environment,hdr,render}){
       u.uWet.value=get('wet').value/100
       u.uPrecipitation.value=get('rain').value/100
       u.uWaves.value=get('waves').value/100
+      setVendingGlow(get('halo').value/100)
       u.uContact.value=Number(get('contact').checked)
       u.uCast.value=Number(get('shadow').checked)
       syncSliders()
@@ -119,6 +121,7 @@ export function startStudy({renderer,scene,mirror,environment,hdr,render}){
     get('reset').onclick=()=>{
       environment.select(environment.id)
       get('sun').value='0'
+      get('halo').value='60'
       u.uWaves.value=1
       get('shadow').checked=get('contact').checked=hdr
       syncSliders()
