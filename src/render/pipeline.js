@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {film} from './film.js'
 import {createSunMap} from './sun.js'
+import {compactMirror} from './mirror-lod.js'
 
 // A view may need several draws. Simulation and shop updates belong to the
 // caller and happen only once, before the first reflection.
@@ -8,6 +9,7 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
   const {reflection,riverReflection,mirrorY,mirror,city,environment}=home
   const output=film(renderer,{hdr,environment})
   const sun=environment?.shadows&&output.hdr?createSunMap(renderer,scene,environment.uniforms):null
+  const lowMirror=environment&&!output.hdr?compactMirror(renderer,scene,mirror):null
   const lastView=new T.Matrix4(),look=new T.Vector3()
   const clipPlane=new T.Plane(new T.Vector3(0,1,0),0)
   const clipPlanes=[clipPlane]
@@ -15,9 +17,9 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
 
   function invalidate(){lastReflection=-Infinity}
   function resize(w,h,pixelRatio){
-    renderer.setPixelRatio(Math.min(2,pixelRatio,2070/Math.max(w,h)))
+    renderer.setPixelRatio(Math.min(lowMirror?1.4:2,pixelRatio,(lowMirror?1280:2070)/Math.max(w,h)))
     renderer.setSize(w,h)
-    const s=Math.min(1,960/w,720/h)
+    const s=lowMirror?Math.min(1,576/w,384/h):Math.min(1,960/w,720/h)
     reflection.setSize(Math.max(1,Math.round(w*s)),Math.max(1,Math.round(h*s)))
     riverReflection.setSize(Math.max(1,Math.round(w*s*.6)),Math.max(1,Math.round(h*s*.6)))
     invalidate()
@@ -30,7 +32,8 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
     mirror.lookAt(look)
     clipPlane.constant=-planeY+.02
     renderer.setRenderTarget(target)
-    renderer.render(scene,mirror)
+    if(lowMirror)lowMirror(target.height)
+    else renderer.render(scene,mirror)
   }
   function reflections(view,ms,dt,walking,groundY){
     if(ms-lastReflection<=84&&lastView.equals(view.matrixWorld))return

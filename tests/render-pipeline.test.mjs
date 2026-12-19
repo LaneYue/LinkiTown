@@ -4,6 +4,7 @@ import * as T from 'three'
 import {createPipeline} from '../src/render/pipeline.js'
 import {film,filmTarget} from '../src/render/film.js'
 import {createEnvironment} from '../src/render/environment.js'
+import {compactMirror} from '../src/render/mirror-lod.js'
 
 function fixture(environment){
   const scene=new T.Scene()
@@ -161,4 +162,35 @@ test('实验景深默认关闭，合成读取独立场景深度与当前机位�
   assert.equal(uniforms.focus.value,1)
   assert.equal(uniforms.uFocusMetres.value,2.6)
   output.dispose()
+})
+
+test('低画质镜面只剔除远处细小零件，异常后恢复可见性与场景回调',()=>{
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera(66,16/9,.035,150)
+  const make=(w,z)=>{
+    const mesh=new T.Mesh(new T.BoxGeometry(w,w,w))
+    mesh.position.z=z
+    scene.add(mesh)
+    return mesh
+  }
+  const far=make(.08,-24),near=make(.08,-3),sign=make(2,-24),invisible=make(.05,-20)
+  invisible.visible=false
+  let before=0
+  const callback=scene.onBeforeRender=()=>before++
+  const render=compactMirror({render(s,c){
+    s.updateMatrixWorld()
+    c.updateMatrixWorld()
+    s.onBeforeRender(this,s,c)
+    assert.equal(far.visible,false)
+    assert.equal(near.visible,true)
+    assert.equal(sign.visible,true)
+    throw Error('镜面失败')
+  }},scene,camera)
+  assert.throws(()=>render(324),/镜面失败/)
+  assert.ok(far.visible&&near.visible&&sign.visible)
+  assert.equal(invisible.visible,false)
+  assert.equal(scene.onBeforeRender,callback)
+  assert.equal(before,1)
+  const {pipeline,home}=fixture(createEnvironment('rain'))
+  pipeline.resize(1920,1080,2)
+  assert.deepEqual([home.reflection.width,home.reflection.height],[576,324])
 })

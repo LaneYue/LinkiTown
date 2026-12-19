@@ -93,12 +93,27 @@ export function startStudy({renderer,scene,mirror,environment,hdr,setVendingGlow
         <output data-id="stamp"></output>
       </div>
       <output data-id="message" role="status"></output>
-      <output data-id="stats"></output>
+      <div class="study-row study-metrics">
+        <output data-id="stats"></output>
+        <button data-id="quality"></button>
+      </div>
     </div>`
   document.body.classList.add('studying')
   document.body.append(panel)
   const get=id=>panel.querySelector('[data-id="'+id+'"]')
   const view=get('view'),seek=get('time'),play=get('play')
+  const quality=get('quality')
+  quality.hidden=!environment
+  const low=params.get('quality')==='low'
+  quality.textContent=low?'切回自动':hdr?'低画质':'已回退'
+  quality.disabled=!low&&!hdr
+  quality.onclick=()=>{
+    if(low)params.delete('quality')
+    else params.set('quality','low')
+    params.set('view',view.value)
+    params.set('render',environment.id)
+    location.search=params
+  }
   get('adjust').hidden=!environment
   function syncSliders(){
     const u=environment.uniforms
