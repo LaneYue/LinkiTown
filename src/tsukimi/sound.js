@@ -116,7 +116,7 @@ export function makeSound(){
     s.start(at,random()*8)
     s.stop(at+length)
   }
-  function play(cue){
+  function play(cue,gain=1){
     if(!ctx || muted || quiet)return
     const t=ctx.currentTime
     switch(cue){
@@ -146,6 +146,13 @@ export function makeSound(){
         break
       case 'heat': tone(110,t,1.9,.047);tone(880,t+1.55,.37,.057);break
       case 'thunder': wash(173,t,4.3,.79,.24,glass);wash(105,t+.51,5.2,1.02,.64,glass);break
+      case 'crossing': {
+        const vol=Math.max(0,Math.min(1,gain))*.045
+        if(vol<=.0005)break
+        tone(680,t,.26,vol,street)
+        tone(740,t,.24,vol*.85,street)
+        break
+      }
     }
   }
   function update(t,inside,proximity,rain){

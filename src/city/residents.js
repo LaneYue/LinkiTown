@@ -16,7 +16,7 @@ export function createStreetResidents(scene, layout, getPose, onTalk, reducedMot
   // substitute for standing next to a resident on the public pavement.
   function isNearby(shopId, offset) {
     const pose = getPose(), plot = plots.get(shopId)
-    if (!pose || !plot || pose.rest || Math.abs(pose.y - SIDEWALK) > .32) return false
+    if (!pose || !plot || pose.rest || Math.abs(pose.y - ((plot.y ?? 0) + SIDEWALK)) > .32) return false
     const local = toLocal(plot, pose.x, pose.z)
     return local.z >= 2.5 && Math.hypot(local.x - offset, local.z - pavement) <= reach
   }
@@ -44,7 +44,7 @@ export function createStreetResidents(scene, layout, getPose, onTalk, reducedMot
         }
         const actor = actors.get(id)
         const {x, z} = toWorld(plot, offset, pavement)
-        actor.model.root.position.set(x, SIDEWALK, z)
+        actor.model.root.position.set(x, (plot.y ?? 0) + SIDEWALK, z)
         actor.shopId = place.id
         actor.yaw = plot.yaw
       }

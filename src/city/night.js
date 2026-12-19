@@ -60,8 +60,8 @@ export function nightSky(texture,rect,disc,light,rand,pick){
     c.filter='blur(2.6px)';c.drawImage(buffer,0,0);c.filter='none'
   })
   const horizon=new T.Mesh(new T.CylinderGeometry(18,18,41,96,1,true),
-    new T.MeshBasicMaterial({map:sky,side:T.BackSide,transparent:true,depthWrite:false}))
-  horizon.scale.setScalar(5)
+    new T.MeshBasicMaterial({map:sky,side:T.BackSide,transparent:true,depthWrite:false,fog:false}))
+  horizon.scale.setScalar(11)
   horizon.renderOrder=-3
   return horizon
 }

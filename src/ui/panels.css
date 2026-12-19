@@ -220,6 +220,44 @@
 .handset .errand .inline small { flex-shrink: 0; color: var(--blue) }
 .handset .errand p { font-size: 14px }
 
+/* Upgraded Places 3-tier mini-map & district directory */
+.handset .town-minimap { display: grid; gap: 8px; padding: 12px; border-radius: 18px; background: #0f1c37; color: #e8f0ff; box-shadow: inset 0 1px 0 #ffffff18 }
+.handset .minimap-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px }
+.handset .minimap-head strong { font-size: 14px; color: #ffe0a8 }
+.handset .minimap-legend { display: flex; align-items: center; gap: 8px; font-size: 11px; color: #a7bfe8 }
+.handset .minimap-legend span { display: inline-flex; align-items: center; gap: 3px }
+.handset .minimap-legend .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50% }
+.handset .minimap-legend .dot-shop { background: #ffcf72 }
+.handset .minimap-legend .dot-hub { background: #5ce1ff }
+.handset .minimap-legend .dot-pos { background: #fff; box-shadow: 0 0 0 2px #36d5ff80 }
+.handset .minimap-grid { position: relative; display: grid; gap: 2px; padding: 4px; border-radius: 12px; background: #091224; border: 1px solid #8eb1f22e }
+.handset .mm-cell { position: relative; aspect-ratio: 1.25 / 1; min-height: 22px; display: grid; place-items: center; border-radius: 4px }
+.handset .mm-cell.band-hill { background: #313163 }
+.handset .mm-cell.band-slope { background: #203d49 }
+.handset .mm-cell.band-main { background: #1e3b6b }
+.handset .mm-cell.band-canal { background: #13689b }
+.handset .mm-cell.band-river { background: #1a545d }
+.handset .mm-cell.band-rail { background: #1a2439; box-shadow: inset 2px 0 0 #8fa9cf55 }
+.handset .mm-slot-open { width: 70%; height: 70%; border-radius: 4px; border: 1px dashed #c8dcff3d }
+.handset .mm-landmark { font-size: 10px; line-height: 1; color: #a9ccf299; pointer-events: none }
+.handset .mm-pin { min-height: 0; padding: 0; width: 84%; height: 84%; border-radius: 5px; font-size: 11px; font-weight: 700; line-height: 1; display: grid; place-items: center }
+.handset .mm-shop { background: #ffcf72; color: #1a2034; box-shadow: 0 1px 4px #00000055 }
+.handset .mm-hub { background: #163b5c; color: #7ae9ff; border: 1px solid #6fe3ff99; font-size: 12px }
+.handset .mm-beacon { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: #fff; border: 2px solid #29d3ff; box-shadow: 0 0 10px #29d3ff; transform: translate(-50%, -50%); pointer-events: none; z-index: 2 }
+.handset .minimap-hint { color: #9eb7e0; font-size: 12px; line-height: 1.4 }
+.handset .places-quick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px }
+.handset .places-quick .quick-pill { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 8px 6px; min-height: 46px; font-size: 13px; background: #fff; border-radius: 13px }
+.handset .places-quick .quick-pill small { font: 700 11px/1.2 Consolas, monospace; color: var(--muted) }
+.handset .places-quick .hub-pill { background: #e8f4ff; color: #0058c4 }
+.handset .places-tier { display: grid; gap: 7px }
+.handset .places-tier-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 5px; font-size: 13px; color: #3a3d4c }
+.handset .places-tier-head .tier-count { font: 600 12px Consolas, monospace; color: var(--muted) }
+.handset .places-empty { padding: 10px 12px; border-radius: 12px; background: #e7e8ef; color: var(--muted); font-size: 12px; text-align: center }
+.handset .place-row { text-align: left }
+.handset .place-row .line { width: 100% }
+.handset .place-label { display: flex; flex-direction: column; color: #161619; font-weight: 600 }
+.handset .place-label small { font: 600 11px/1.3 Consolas, monospace; color: var(--muted) }
+
 @media (hover: hover) {
   .handset button:hover:not(:disabled) { filter: brightness(.94) }
   .handset .app-link:hover .symbol { transform: translateY(-2px) }

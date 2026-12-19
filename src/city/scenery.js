@@ -1,262 +1,442 @@
 import * as T from 'three'
-import {ALLEY_EDGE,CURB as curb,SIDE} from './layout.js'
+import {ALLEY_EDGE, CURB as curb, SIDE} from './layout.js'
+import {resolveMaxHeight} from './town-plan.js'
+import {createWetMaterial} from './wet-shader.js'
+import {GROUND_PALETTE} from './ground-textures.js'
 
-const {PI,sin,cos}=Math
-const walkY=.159, roadY=.005
-const ink=0x182541, blue=0x46567a, steel=0x8298af, gold=0xffc462
+const {PI, sin, cos, max} = Math
+const walkY = .159, roadY = .005
+const ink = 0x182541, blue = 0x3b4557, steel = 0x76859b
 
-function paint(w,h,draw){
-  if(typeof document==='undefined')return new T.Texture()
-  const canvas=document.createElement('canvas')
-  canvas.width=w;canvas.height=h
+function normalizeHex(color, fallback = '#ff9554') {
+  if (typeof color !== 'string') return fallback
+  const trimmed = color.trim()
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed
+  if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
+    return '#' + trimmed[1] + trimmed[1] + trimmed[2] + trimmed[2] + trimmed[3] + trimmed[3]
+  }
+  return fallback
+}
+
+function paint(w, h, draw) {
+  if (typeof document === 'undefined') return new T.Texture()
+  const canvas = document.createElement('canvas')
+  canvas.width = w; canvas.height = h
   draw(canvas.getContext('2d'))
-  const map=new T.CanvasTexture(canvas)
-  map.colorSpace=T.SRGBColorSpace
-  map.anisotropy=4
+  const map = new T.CanvasTexture(canvas)
+  map.colorSpace = T.SRGBColorSpace
+  map.anisotropy = 4
   return map
 }
 
 // Separate the two layers so the mirror samples the trees and lamps but never itself.
-function shapes(parent){
-  const parts=new Map(), transform=new T.Object3D()
-  const add=geometry=>(x,y,z,w,h,d,rgb,rx=0,ry=0,rz=0)=>{
-    transform.position.set(x,y,z)
-    transform.scale.set(w,h,d)
-    transform.rotation.set(rx,ry,rz)
+function shapes(parent) {
+  const parts = new Map(), transform = new T.Object3D()
+  const add = geometry => (x, y, z, w, h, d, rgb, rx = 0, ry = 0, rz = 0) => {
+    transform.position.set(x, y, z)
+    transform.scale.set(w, h, d)
+    transform.rotation.set(rx, ry, rz)
     transform.updateMatrix()
-    if(!parts.has(geometry))parts.set(geometry,[])
-    parts.get(geometry).push([transform.matrix.clone(),new T.Color(rgb)])
+    if (!parts.has(geometry)) parts.set(geometry, [])
+    parts.get(geometry).push([transform.matrix.clone(), new T.Color(rgb)])
   }
-  function finish(){
-    const material=new T.MeshBasicMaterial({vertexColors:true})
-    for(const [geometry,list] of parts){
-      const n=geometry.attributes.normal, colors=[]
-      for(let j=0;j<n.count;j++){
-        const v=n.getY(j)>.55?1.22:n.getY(j)<-.55?.4:n.getZ(j)>.4?.93:.65
-        colors.push(v,v,v)
+  function finish() {
+    const material = new T.MeshBasicMaterial({vertexColors: true})
+    for (const [geometry, list] of parts) {
+      const n = geometry.attributes.normal, colors = []
+      for (let j = 0; j < n.count; j++) {
+        const v = n.getY(j) > .55 ? 1.22 : n.getY(j) < -.55 ? .4 : n.getZ(j) > .4 ? .93 : .65
+        colors.push(v, v, v)
       }
-      geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-      const group=new T.InstancedMesh(geometry,material,list.length)
-      list.forEach(([m,c],i)=>{group.setMatrixAt(i,m);group.setColorAt(i,c)})
+      geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+      const group = new T.InstancedMesh(geometry, material, list.length)
+      list.forEach(([m, c], i) => { group.setMatrixAt(i, m); group.setColorAt(i, c) })
       parent.add(group)
     }
   }
-  return {box:add(new T.BoxGeometry()),cyl:add(new T.CylinderGeometry(1,1,1,12)),leaf:add(new T.IcosahedronGeometry(1)),finish}
+  return {box: add(new T.BoxGeometry()), cyl: add(new T.CylinderGeometry(1, 1, 1, 12)), leaf: add(new T.IcosahedronGeometry(1)), finish}
 }
 
-function wetMaterial(home,map,isWalk){
-  const material=new T.ShaderMaterial({...home.wetShader,uniforms:{
-    paint:{value:map},mirror:{value:home.reflection.texture},t:home.clock,walk:{value:isWalk?1:0}
-  }})
-  material.addEventListener('dispose',()=>map.dispose())
-  return material
-}
-function wetSurface(ground,material,plane,x,z,isWalk){
-  const mesh=new T.Mesh(plane,material)
-  mesh.position.set(x,isWalk?walkY:roadY,z)
-  mesh.rotation.x=-PI/2
+function wetSurface(ground, material, plane, x, z, isWalk) {
+  const mesh = new T.Mesh(plane, material)
+  mesh.position.set(x, isWalk ? walkY : roadY, z)
+  mesh.rotation.x = -PI / 2
   ground.add(mesh)
 }
 
 // One repeating surface per vacant strip, without spawning idle shops or rain emitters.
-export function makeVacantLand(ground,home,gaps){
-  const {box,finish}=shapes(ground)
-  const map=paint(512,512,c=>{
-    c.fillStyle='#202541'
-    c.fillRect(0,0,512,512)
-    c.fillStyle='#344462'
-    c.fillRect(44,44,320,320)
-    for(let x=0;x<16;x++)for(let y=0;y<16;y++){
-      c.fillStyle=(x*7+y*13+x*y)%11<5?'#16264d42':'#8295bd19'
-      c.fillRect(44+x*20,44+y*20,19,19)
+export function makeVacantLand(ground, home, gaps) {
+  const {box, finish} = shapes(ground)
+  const map = paint(512, 512, c => {
+    c.fillStyle = GROUND_PALETTE.asphalt
+    c.fillRect(0, 0, 512, 512)
+    c.fillStyle = '#2d3647'
+    c.fillRect(44, 44, 320, 320)
+    for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y++) {
+      c.fillStyle = (x * 7 + y * 13 + x * y) % 11 < 5 ? '#1c233344' : '#58678018'
+      c.fillRect(44 + x * 20, 44 + y * 20, 19, 19)
     }
-    c.strokeStyle='#8a9cbc'
-    c.lineWidth=2
-    c.strokeRect(44,44,320,320)
-    c.strokeRect(53,53,302,302)
-    c.fillStyle='#aabbd7'
-    for(let i=0;i<6;i++){
-      c.fillRect(163,386+i*21,82,11)
-      c.fillRect(386+i*21,163,11,82)
+    c.strokeStyle = '#6f7e96'
+    c.lineWidth = 2
+    c.strokeRect(44, 44, 320, 320)
+    c.strokeRect(53, 53, 302, 302)
+    c.fillStyle = '#bcc8d8'
+    for (let i = 0; i < 6; i++) {
+      c.fillRect(163, 386 + i * 21, 82, 11)
+      c.fillRect(386 + i * 21, 163, 11, 82)
     }
-    c.strokeStyle='#efbc62'
-    c.lineWidth=4
-    c.setLineDash([37,28])
+    c.strokeStyle = '#efbc62'
+    c.lineWidth = 4
+    c.setLineDash([37, 28])
     c.beginPath()
-    for(const start of [0,254]){
-      c.moveTo(start,456);c.lineTo(start+150,456)
-      c.moveTo(456,start);c.lineTo(456,start+150)
+    for (const start of [0, 254]) {
+      c.moveTo(start, 456); c.lineTo(start + 150, 456)
+      c.moveTo(456, start); c.lineTo(456, start + 150)
     }
     c.stroke()
   })
-  map.wrapS=map.wrapT=T.RepeatWrapping
-  const material=wetMaterial(home,map,false)
-  for(const {x,z,w,d} of gaps){
-    box(x,-.37,z,w*SIDE,.74,d*SIDE,0x1e294a)
-    const plane=new T.PlaneGeometry(w*SIDE,d*SIDE)
-    const uv=plane.attributes.uv
-    for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*w,uv.getY(i)*d)
-    wetSurface(ground,material,plane,x,z,false)
+  map.wrapS = map.wrapT = T.RepeatWrapping
+  const material = createWetMaterial(home, map, false)
+  for (const {x, z, w, d} of gaps) {
+    box(x, -.37, z, w * SIDE, .74, d * SIDE, 0x171e2d)
+    const plane = new T.PlaneGeometry(w * SIDE, d * SIDE)
+    const uv = plane.attributes.uv
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w, uv.getY(i) * d)
+    wetSurface(ground, material, plane, x, z, false)
   }
   finish()
 }
 
-function paving(ground,home,indoor,random,alleys){
-  const edge=alleys?ALLEY_EDGE:8
-  const {box,cyl,finish}=shapes(ground)
-  box(0,-.36,0,16,.65,16,0x1e294a)
-  box(0,-.695,0,15.84,.12,15.84,0x10162d)
-  box(0,-.54,0,16,.036,16,blue)
-  box(0,-.045,0,16,.09,16,0x3b4663)
-  box(0,.075,(curb-edge)/2,2*edge,.15,edge+curb,blue)
-  function surface(z0,z1,isWalk){
-    const d=z1-z0,h=isWalk?768:288
-    const width=isWalk?edge*2:16
-    const map=paint(1024,h,c=>{
-      c.scale(1024/width,h/d);c.translate(width/2,-z0)
-      const rect=(color,...args)=>{c.fillStyle=color;c.fillRect(...args)}
-      function light(x,z,w,h,color){
-        c.save();c.translate(x,z);c.scale(w,h)
-        const gradient=c.createRadialGradient(0,0,0,0,0,1)
-        gradient.addColorStop(0,color);gradient.addColorStop(1,color.slice(0,7)+'00')
-        rect(gradient,-1,-1,2,2)
+function paving(ground, home, meta, plot, random, alleys) {
+  const edge = alleys ? ALLEY_EDGE : 8
+  const spanX = plot?.span?.[0] ?? 1
+  const totalW = spanX * SIDE
+  const centerX = (spanX - 1) * SIDE / 2
+  const localMinX = -SIDE / 2
+  const localMaxX = localMinX + totalW
+  const leftSame = plot?.edges?.left === 'same-side'
+  const rightSame = plot?.edges?.right === 'same-side'
+  const walkMinX = !alleys || leftSame ? localMinX : localMinX + (SIDE / 2 - edge)
+  const walkMaxX = !alleys || rightSame ? localMaxX : localMaxX - (SIDE / 2 - edge)
+  const walkW = walkMaxX - walkMinX
+  const walkCX = (walkMinX + walkMaxX) / 2
+  const walkMinZ = -edge
+  const glowHex = normalizeHex(meta.ambientGlow, '#ff9554')
+  const lampX = Math.min(walkMaxX - .55, 7.25)
+  const frontage = plot?.frontage ?? 'asphalt'
+  const isStone = frontage === 'stone'
+  const isWaterfront = frontage === 'waterfront'
+
+  const {box, cyl, finish} = shapes(ground)
+  const skirtDepth = isStone ? 3.55 : isWaterfront ? .78 : .65
+  const skirtCenterY = -skirtDepth / 2 - .035
+  box(centerX, skirtCenterY, 0, totalW, skirtDepth, 16, isStone ? 0x222a3b : 0x171e2d)
+  if (!isStone && !isWaterfront) {
+    box(centerX, -.695, 0, totalW - .16, .12, 15.84, 0x101522)
+    box(centerX, -.54, 0, totalW, .036, 16, 0x364258)
+  }
+  box(centerX, -.045, 0, totalW, .09, 16, isStone ? 0x30394b : 0x2f384a)
+  box(walkCX, .075, (curb + walkMinZ) / 2, walkW, .15, curb - walkMinZ, isStone ? 0x3d4759 : 0x374052)
+
+  function surface(x0, x1, z0, z1, isWalk) {
+    const width = x1 - x0, d = z1 - z0
+    const pxW = Math.min(2048, Math.round(width * (isWalk ? 64 : 64)))
+    const pxH = isWalk ? 768 : 288
+    const map = paint(pxW, pxH, c => {
+      c.scale(pxW / width, pxH / d)
+      c.translate(-x0, -z0)
+      const rect = (color, ...args) => { c.fillStyle = color; c.fillRect(...args) }
+      function light(x, z, w, h, color) {
+        c.save(); c.translate(x, z); c.scale(w, h)
+        const gradient = c.createRadialGradient(0, 0, 0, 0, 0, 1)
+        gradient.addColorStop(0, color); gradient.addColorStop(1, color.slice(0, 7) + '00')
+        rect(gradient, -1, -1, 2, 2)
         c.restore()
       }
-      rect(isWalk?'#435476':'#202541',-8,z0,16,d)
-      if(isWalk){
-        for(let z=-8;z<curb;z+=.8)for(let i=0;i<20;i++){
-          const x=-8+i*.8
-          rect(random()>.48?'#16264d58':'#8295bd1a',x,z,.782,.782)
-          rect('#c3d7ee35',x,z,.78,.017)
+      const baseColor = isWalk
+        ? (isStone ? GROUND_PALETTE.hillStone : isWaterfront ? GROUND_PALETTE.waterfrontStone : GROUND_PALETTE.sidewalk)
+        : (isStone ? GROUND_PALETTE.hillLane : isWaterfront ? '#2a3344' : GROUND_PALETTE.asphalt)
+      rect(baseColor, x0, z0, width, d)
+      if (isWalk) {
+        if (isStone) {
+          // Kamakura rain-soaked charcoal-slate ashlar flagstones with deep dark mortar seams
+          const widths = [1.32, .98, 1.44, 1.06, 1.18]
+          for (let row = 0, z = -8; z < curb; row++, z += .94) {
+            let x = localMinX - (row % 2) * .56
+            let idx = row * 3
+            while (x < localMaxX) {
+              const sw = widths[idx++ % widths.length]
+              const shade = random() > .56 ? '#222b3c4c' : random() > .45 ? '#48556c2a' : '#1d32332c'
+              rect('#121723', x, z, sw, .94)
+              rect(baseColor, x + .022, z + .022, sw - .044, .896)
+              rect(shade, x + .022, z + .022, sw - .044, .896)
+              rect('rgba(168,188,218,0.11)', x + .022, z + .022, sw - .044, .016)
+              x += sw
+            }
+          }
+        } else if (isWaterfront) {
+          // Wide wet cut-stone waterfront ashlar promenade flagstones
+          const widths = [1.46, 1.12, 1.54, 1.18, 1.28]
+          for (let row = 0, z = -8; z < curb; row++, z += 1.04) {
+            let x = localMinX - (row % 2) * .62
+            let idx = row * 2
+            while (x < localMaxX) {
+              const sw = widths[idx++ % widths.length]
+              rect('#121723', x, z, sw, 1.04)
+              rect(baseColor, x + .024, z + .024, sw - .048, .992)
+              rect(random() > .5 ? '#242d3e48' : '#4a577026', x + .024, z + .024, sw - .048, .992)
+              rect('rgba(168,188,218,0.11)', x + .024, z + .024, sw - .048, .016)
+              x += sw
+            }
+          }
+        } else {
+          // Clean large-format 1.0m Japanese urban concrete sidewalk slabs
+          for (let z = -8; z < curb; z += 1.0) {
+            for (let x = localMinX; x < localMaxX; x += 1.0) {
+              rect('#1b223255', x, z, 1.0, .02)
+              rect('#1b223255', x, z, .02, 1.0)
+              rect(random() > .48 ? '#2b334438' : '#47526628', x + .02, z + .02, .98, .98)
+              rect('rgba(176,194,220,0.11)', x + .02, z + .02, .98, .015)
+            }
+          }
         }
-        const [left,back,right,front]=indoor
-        if(left<right && back<front){
-          light((left+right)/2,front+.36,(right-left)*.87,3.6,'#ff9554d0')
-          for(let x=left;x<=right;x+=.44)light(x,front,.8,.62,'#25102999')
-          for(let z=back;z<front;z+=.42)for(const x of [left,right])light(x,z,.86,.78,'#1416367f')
+        // Permeable dark-stone Japanese narrow alley (路地) paving along shared same-side seams
+        const drawRojiBand = (rx0, rx1, seamX) => {
+          rect(GROUND_PALETTE.rojiStone, rx0, walkMinZ, rx1 - rx0, 1.25 - walkMinZ)
+          for (let z = walkMinZ; z < 1.2; z += .55) {
+            const odd = Math.round((z - walkMinZ) / .55) % 2
+            for (let x = rx0; x < rx1; x += .5) {
+              const shade = (Math.floor(x * 7 + z * 11) + odd) % 3 === 0 ? '#161d2c66' : '#45526b22'
+              rect(shade, x + .02, z + .02, .46, .51)
+            }
+          }
+          // Subtle warm alley lantern spill near rear mouth & soft cool edge along seam
+          light(seamX, -5.8, 2.2, 2.6, '#ffa44b66')
+          rect('#121826aa', seamX - .06, walkMinZ, .12, 1.25 - walkMinZ)
         }
-        light(-7,-.38,2.2,3.1,'#101637eb')
-        light(7,1.42,1.1,.83,'#0d173bee')
-      }else{
-        if(alleys){
-          for(const x of [-edge-.16,edge+.1])rect('#8298af',x,-edge,.06,edge+curb)
-          rect('#8298af',-edge,-edge-.16,edge*2,.06)
+        if (leftSame) drawRojiBand(localMinX, localMinX + 2.0, localMinX)
+        if (rightSame) drawRojiBand(localMaxX - 2.0, localMaxX, localMaxX)
+
+        const [left, back, right, front] = meta.indoor
+        if (left < right && back < front) {
+          light((left + right) / 2, front + .36, (right - left) * .87, 3.6, glowHex + 'd0')
+          for (let x = left; x <= right; x += .44) light(x, front, .8, .62, '#25102999')
+          for (let z = back; z < front; z += .42) for (const x of [left, right]) light(x, z, .86, .78, '#1416367f')
         }
-        rect('#aabbd7',-8,4,16,.087)
-        for(let i=0;i<7;i++)rect('#efbc62',-7.67+2.285*i,6.24,1.34,.12)
-        for(let i=0;i<2800;i++)rect('#12142e55',random()*16-8,z0+random()*d,random()*.09,.023)
+        if (!leftSame) light(-7, -.38, 2.2, 3.1, '#101637eb')
+        light(lampX, 1.42, 1.1, .83, '#0d173bee')
+      } else {
+        if (isStone) {
+          // Kamakura dark wet stone-paved lane with larger staggered ashlar blocks
+          const widths = [1.24, .96, 1.36, 1.08]
+          for (let row = 0, z = z0; z < z1; row++, z += .88) {
+            let x = x0 - (row % 2) * .54
+            let idx = row * 3
+            while (x < x1) {
+              const sw = widths[idx++ % widths.length]
+              const shade = random() > .5 ? '#1a223358' : random() > .5 ? '#3d496024' : '#1b30322a'
+              rect('#101520', x, z, sw, .88)
+              rect(baseColor, x + .022, z + .022, sw - .044, .836)
+              rect(shade, x + .022, z + .022, sw - .044, .836)
+              x += sw
+            }
+          }
+          rect('#1c2e3058', x0, 3.74, width, .14)
+        } else if (isWaterfront) {
+          // Wide wet cut-stone waterfront promenade seamlessly matching the canal bank
+          const widths = [1.4, 1.08, 1.5, 1.2]
+          for (let row = 0, z = z0; z < z1; row++, z += 1.0) {
+            let x = x0 - (row % 2) * .58
+            let idx = row * 2
+            while (x < x1) {
+              const sw = widths[idx++ % widths.length]
+              rect('#121723', x, z, sw, 1.0)
+              rect(baseColor, x + .024, z + .024, sw - .048, .952)
+              rect(random() > .48 ? '#20283948' : '#45526a22', x + .024, z + .024, sw - .048, .952)
+              rect('rgba(168,188,218,0.10)', x + .024, z + .024, sw - .048, .016)
+              x += sw
+            }
+          }
+          rect('#121826aa', x0, 7.82, width, .16)
+        } else {
+          // Road asphalt: only paint alley shoulder lines on non-same-side edges;
+          // shared yellow center lines & intersections are painted cleanly by street-fabric.js.
+          if (alleys) {
+            if (!leftSame) rect('#7b8a9f', localMinX + (SIDE / 2 - edge) - .16, -edge, .06, edge + curb)
+            if (!rightSame) rect('#7b8a9f', localMaxX - (SIDE / 2 - edge) + .1, -edge, .06, edge + curb)
+            rect('#7b8a9f', walkMinX, -edge - .16, walkW, .06)
+          }
+          rect('#bcc8d8', x0, 4, width, .087)
+        }
+        const [left, back, right, front] = meta.indoor
+        if (left < right && back < front) {
+          light((left + right) / 2, 4.6, (right - left) * .72, 2.4, glowHex + '48')
+        }
+        const grainCount = (isStone || isWaterfront ? 700 : 1600) * spanX
+        for (let i = 0; i < grainCount; i++) {
+          rect('#0e132044', x0 + random() * width, z0 + random() * d, random() * .07, .02)
+        }
       }
-      light(6.9,3.05,3.7,4,'#46a6ff89')
+      light(lampX + .3, 3.05, 3.7, 4, isStone ? '#ffb96a64' : '#46a6ff89')
     })
-    wetSurface(ground,wetMaterial(home,map,isWalk),new T.PlaneGeometry(width,d),0,(z0+z1)/2,isWalk)
+    wetSurface(ground, createWetMaterial(home, map, isWalk), new T.PlaneGeometry(width, d), (x0 + x1) / 2, (z0 + z1) / 2, isWalk)
   }
-  surface(-edge,curb,true)
-  surface(alleys?-8:curb,8,false)
-  for(let i=0;i<20;i++)box((i-9.5)*edge/10,.125,3.55,edge*.098,.207,.18,steel)
-  for(const x of [-5.76,3.6]){
-    box(x,.017,3.82,.84,.02,.247,ink)
-    for(let i=-6;i<=6;i++)box(x+i*.063,.035,3.82,.024,.016,.215,blue)
+
+  surface(walkMinX, walkMaxX, walkMinZ, curb, true)
+  surface(localMinX, localMaxX, alleys ? -8 : curb, 8, false)
+
+  // Continuous front curb stones across walkMinX..walkMaxX (zero breaks across same-side seams)
+  const curbBlocks = Math.round(walkW / .74)
+  const step = walkW / curbBlocks
+  const curbColor = isStone ? 0x556278 : isWaterfront ? 0x505e75 : 0x728199
+  for (let i = 0; i < curbBlocks; i++) {
+    box(walkMinX + (i + .5) * step, .125, 3.55, step * .96, .207, .18, curbColor)
   }
-  cyl(-2.46,.014,5.22,.44,.017,.44,blue)
-  cyl(-2.46,.026,5.22,.408,.016,.408,ink)
-  for(let i=0;i<18;i++){
-    const a=i*PI/9
-    box(-2.46+sin(a)*.28,.037,5.22+cos(a)*.28,.048,.007,.171,blue,0,a)
+  if (isStone) {
+    // Warm cedar low curb trim along Kamakura hill lane
+    box(walkCX, .17, 3.43, walkW, .06, .06, GROUND_PALETTE.cedarDarkHex)
+  } else if (isWaterfront) {
+    // Low dark-iron waterside edging along promenade curb
+    box(walkCX, .04, 7.9, totalW, .06, .1, ink)
+  }
+
+  if (!isStone && !isWaterfront) {
+    for (let cell = 0; cell < spanX; cell++) {
+      const ox = cell * SIDE
+      for (const x of [-5.76 + ox, 3.6 + ox]) {
+        box(x, .017, 3.82, .84, .02, .247, ink)
+        for (let i = -6; i <= 6; i++) box(x + i * .063, .035, 3.82, .024, .016, .215, blue)
+      }
+      cyl(-2.46 + ox, .014, 5.22, .44, .017, .44, blue)
+      cyl(-2.46 + ox, .026, 5.22, .408, .016, .408, ink)
+      for (let i = 0; i < 18; i++) {
+        const a = i * PI / 9
+        box(-2.46 + ox + sin(a) * .28, .037, 5.22 + cos(a) * .28, .048, .007, .171, blue, 0, a)
+      }
+    }
   }
   finish()
 }
 
-function furniture(objects,home,meta,block,random,alleys){
-  const {box,cyl,leaf,finish}=shapes(objects)
-  // All furniture is in the side/rear verges. Leave the whole front path open.
-  const leaves=[0x1d4956,0x27595c,0x267064,0x417c69,0x2c625c]
-  function tree(x,z,h){
-    const size=alleys?.69:1.26
-    block(x,z,size,size)
-    box(x,.34,z,size,.37,size,blue)
-    box(x,.545,z,size+.08,.07,size+.08,steel)
-    box(x,.59,z,size-.11,.03,size-.11,ink)
-    cyl(x,h/2+.24,z,.117,h,.117,0x56384c)
-    for(let i=0;i<3;i++){
-      const a=i*2*PI/3
-      cyl(x+.2*sin(a),h-.55,z+.2*cos(a),.054,1.42,.054,0x684755,.32*cos(a),0,-.32*sin(a))
+function furniture(objects, home, meta, plot, block, random, alleys) {
+  const {box, cyl, leaf, finish} = shapes(objects)
+  const spanX = plot?.span?.[0] ?? 1
+  const localMaxX = -SIDE / 2 + spanX * SIDE
+  const leftEdge = plot?.edges?.left
+  const rightEdge = plot?.edges?.right
+  const leftSame = leftEdge === 'same-side'
+  const rightSame = rightEdge === 'same-side'
+  const leftOpen = leftEdge !== 'same-side' && leftEdge !== 'cross-street'
+  const rightOpen = rightEdge !== 'same-side' && rightEdge !== 'cross-street'
+  const walkMaxX = !alleys || rightSame ? localMaxX : localMaxX - (SIDE / 2 - ALLEY_EDGE)
+
+  // All furniture stays in side/rear verges; keep front sidewalk & 4m same-side roji open.
+  const leaves = [0x1d4956, 0x27595c, 0x267064, 0x417c69, 0x2c625c]
+  function tree(x, z, h) {
+    const size = alleys ? .69 : 1.26
+    block(x, z, size, size)
+    box(x, .34, z, size, .37, size, blue)
+    box(x, .545, z, size + .08, .07, size + .08, steel)
+    box(x, .59, z, size - .11, .03, size - .11, ink)
+    cyl(x, h / 2 + .24, z, .117, h, .117, 0x56384c)
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2 * PI / 3
+      cyl(x + .2 * sin(a), h - .55, z + .2 * cos(a), .054, 1.42, .054, 0x684755, .32 * cos(a), 0, -.32 * sin(a))
     }
-    for(let i=0;i<62;i++){
-      const a=i*2.4,r=random()**.5*.53,y=h+.88*random()-.68*r
-      const size=.24+.22*random()
-      leaf(x+sin(a)*r,y,z+cos(a)*r,size,size*1.1,size,leaves[i%5],random(),a)
+    for (let i = 0; i < 62; i++) {
+      const a = i * 2.4, r = random() ** .5 * .53, y = h + .88 * random() - .68 * r
+      const s = .24 + .22 * random()
+      leaf(x + sin(a) * r, y, z + cos(a) * r, s, s * 1.1, s, leaves[i % 5], random(), a)
     }
-    for(let i=0;i<14;i++)leaf(x+.42*sin(i*2.4),.65,z+.42*cos(i*2.4),.23,.22,.23,leaves[i%5])
+    for (let i = 0; i < 14; i++) leaf(x + .42 * sin(i * 2.4), .65, z + .42 * cos(i * 2.4), .23, .22, .23, leaves[i % 5])
   }
-  const verge=alleys?ALLEY_EDGE-.4:7
-  tree(-verge,-.38,3.46)
-  tree(-4.76,-verge,4.56)
-  tree(1.72,-verge,4.1)
-  tree(verge,-4.72,3.94)
-  if(!alleys){
-    box(0,.74,-7.884,16,1.16,.213,blue)
-    box(0,1.34,-7.884,16,.079,.23,steel)
-    block(0,-7.88,16,.21)
+
+  const verge = alleys ? ALLEY_EDGE - .4 : 7
+  // Topology-aware organic tree placement: rear verge trees with subtle variation,
+  // and side trees only along outer/vacant verges (never blocking 4m narrow alleys or intersections).
+  if (leftOpen) tree(-verge, -.38 - (random() - .5) * .9, 3.35 + random() * .5)
+  for (let cell = 0; cell < spanX; cell++) {
+    const ox = cell * SIDE
+    tree(-4.76 + ox + (random() - .5) * .6, -verge, 4.2 + random() * .75)
+    tree(1.72 + ox + (random() - .5) * .6, -verge, 3.85 + random() * .65)
   }
+  if (rightOpen) tree(localMaxX - (SIDE / 2 - verge), -4.72 + (random() - .5) * .9, 3.7 + random() * .55)
+
+  if (!alleys) {
+    const totalW = spanX * SIDE
+    const centerX = (spanX - 1) * SIDE / 2
+    box(centerX, .74, -7.884, totalW, 1.16, .213, blue)
+    box(centerX, 1.34, -7.884, totalW, .079, .23, steel)
+    block(centerX, -7.88, totalW, .21)
+  }
+
   // The shopkeeper's name belongs on the real street plate, not on the HUD.
-  const x=verge,z=1.42
-  block(x,z,.44,.44)
-  cyl(x,2.94,z,.086,5.56,.086,blue)
-  cyl(x,.77,z,.168,1.22,.168,ink)
-  for(const y of [.23,1.28,4.96,5.55])cyl(x,y,z,.182,.073,.182,steel)
-  box(x,5.69,z+.704,.124,.128,1.52,blue)
-  box(x,5.64,z+1.503,.412,.207,.89,ink)
-  box(x,5.509,z+1.503,.319,.071,.75,0xeafcff)
-  const glow=new T.Sprite(new T.SpriteMaterial({map:home.glowMap.clone(),color:0x8bdcff,
-    transparent:true,depthWrite:false,opacity:.71,blending:T.AdditiveBlending}))
-  glow.scale.set(3.5,3.5,1);glow.position.set(x,5.48,z+1.503)
+  const x = Math.min(walkMaxX - .55, 7.25), z = 1.42
+  block(x, z, .44, .44)
+  cyl(x, 2.94, z, .086, 5.56, .086, blue)
+  cyl(x, .77, z, .168, 1.22, .168, ink)
+  for (const y of [.23, 1.28, 4.96, 5.55]) cyl(x, y, z, .182, .073, .182, steel)
+  box(x, 5.69, z + .704, .124, .128, 1.52, blue)
+  box(x, 5.64, z + 1.503, .412, .207, .89, ink)
+  box(x, 5.509, z + 1.503, .319, .071, .75, 0xeafcff)
+  const glow = new T.Sprite(new T.SpriteMaterial({
+    map: home.glowMap.clone(), color: 0x8bdcff,
+    transparent: true, depthWrite: false, opacity: .71, blending: T.AdditiveBlending
+  }))
+  glow.scale.set(3.5, 3.5, 1); glow.position.set(x, 5.48, z + 1.503)
   objects.add(glow)
-  box(x,2.65,z+.13,1.87,.85,.11,ink)
-  box(x,3.121,z+.13,1.98,.095,.28,blue)
-  box(x,3.058,z+.19,1.7,.029,.17,0xfff3b7)
-  const map=paint(640,272,c=>{
-    c.fillStyle='#f6efcb';c.fillRect(0,0,640,272)
-    c.fillStyle='#163e60';c.fillRect(7,7,626,258)
-    c.textAlign='center';c.textBaseline='middle'
-    c.font='bold 40px sans-serif';c.fillStyle='#fdc877'
-    c.fillText('月見坂  ·  '+String(meta.lot).padStart(2,'0'),320,49,600)
-    c.font='bold 75px sans-serif';c.fillStyle='#fff7d9'
-    c.fillText(meta.name,320,137,590)
-    c.font='38px sans-serif';c.fillStyle='#bde7ec'
-    c.fillText(meta.author,320,220,590)
+  box(x, 2.65, z + .13, 1.87, .85, .11, ink)
+  box(x, 3.121, z + .13, 1.98, .095, .28, blue)
+  box(x, 3.058, z + .19, 1.7, .029, .17, 0xfff3b7)
+  const map = paint(640, 272, c => {
+    c.fillStyle = '#f6efcb'; c.fillRect(0, 0, 640, 272)
+    c.fillStyle = '#163e60'; c.fillRect(7, 7, 626, 258)
+    c.textAlign = 'center'; c.textBaseline = 'middle'
+    c.font = 'bold 40px sans-serif'; c.fillStyle = '#fdc877'
+    c.fillText('月見坂  ·  ' + String(meta.lot).padStart(2, '0'), 320, 49, 600)
+    c.font = 'bold 75px sans-serif'; c.fillStyle = '#fff7d9'
+    c.fillText(meta.name, 320, 137, 590)
+    c.font = '38px sans-serif'; c.fillStyle = '#bde7ec'
+    c.fillText(meta.author, 320, 220, 590)
   })
-  const plaque=new T.Mesh(new T.PlaneGeometry(1.8,.78),new T.MeshBasicMaterial({map}))
-  plaque.position.set(x,2.65,z+.192)
+  const plaque = new T.Mesh(new T.PlaneGeometry(1.8, .78), new T.MeshBasicMaterial({map}))
+  plaque.position.set(x, 2.65, z + .192)
   objects.add(plaque)
   finish()
 }
 
-function weather(ground,indoor,random){
-  const [left,back,right,front]=indoor
-  const count=980
-  const drops=new T.BufferGeometry()
-  const pos=new T.BufferAttribute(new Float32Array(6*count),3).setUsage(T.DynamicDrawUsage)
-  drops.setAttribute('position',pos)
-  const streaks=new T.LineSegments(drops,new T.LineBasicMaterial({color:0x9bccff,transparent:true,depthWrite:false}))
-  streaks.frustumCulled=false
+function weather(ground, meta, plot, random) {
+  const [left, back, right, front] = meta.indoor
+  const spanX = plot?.span?.[0] ?? 1
+  const maxHeight = plot?.maxHeight ?? resolveMaxHeight(meta)
+  const ceiling = max(8.6, maxHeight + 1.6)
+  const count = 980
+  const drops = new T.BufferGeometry()
+  const pos = new T.BufferAttribute(new Float32Array(6 * count), 3).setUsage(T.DynamicDrawUsage)
+  drops.setAttribute('position', pos)
+  const streaks = new T.LineSegments(drops, new T.LineBasicMaterial({color: 0x9bccff, transparent: true, depthWrite: false}))
+  streaks.frustumCulled = false
   ground.add(streaks)
-  const seeds=Array.from({length:count},()=>{
-    const x=-8+15.69*random(),z=-8+16*random()
+  const spanWidth = spanX * SIDE - .31
+  const seeds = Array.from({length: count}, () => {
+    const x = -8 + spanWidth * random(), z = -8 + 16 * random()
     // Cover tilted rain, eaves, and front awnings all the way to the height limit.
-    const roof=left<right && back<front && x>left-.67 && x<right+.38 && z>back-.4 && z<front+1.35
-    const y=roof?7.18:z<curb?walkY:roadY
-    return {x,z,y,h:8.6-y,speed:8.5+random()*3,length:.11+random()*.29,offset:random()}
+    const roof = left < right && back < front && x > left - .67 && x < right + .38 && z > back - .4 && z < front + 1.35
+    const y = roof ? maxHeight + .18 : z < curb ? walkY : roadY
+    return {x, z, y, h: ceiling - y, speed: 8.5 + random() * 3, length: .11 + random() * .29, offset: random()}
   })
   // A single instanced draw handles all splash rings. Their opacity fades as they grow.
-  const rings=new T.InstancedBufferGeometry().copy(new T.RingGeometry(.9,1,24).rotateX(-PI/2))
-  const n=66, splashes=new Float32Array(4*n)
-  for(let i=0;i<n;i++)splashes.set([random()*15.54-7.77,3.96+random()*3.79,random(),.74+random()*1.03],i*4)
-  rings.setAttribute('splash',new T.InstancedBufferAttribute(splashes,4))
-  rings.instanceCount=n
-  const uniforms={time:{value:0},intensity:{value:1}}
-  const ripple=new T.Mesh(rings,new T.ShaderMaterial({
-    transparent:true,depthWrite:false,uniforms,
-    vertexShader:`
+  const rings = new T.InstancedBufferGeometry().copy(new T.RingGeometry(.9, 1, 24).rotateX(-PI / 2))
+  const n = 66, splashes = new Float32Array(4 * n)
+  for (let i = 0; i < n; i++) {
+    splashes.set([random() * (spanX * SIDE - .46) - 7.77, 3.96 + random() * 3.79, random(), .74 + random() * 1.03], i * 4)
+  }
+  rings.setAttribute('splash', new T.InstancedBufferAttribute(splashes, 4))
+  rings.instanceCount = n
+  const uniforms = {time: {value: 0}, intensity: {value: 1}}
+  const ripple = new T.Mesh(rings, new T.ShaderMaterial({
+    transparent: true, depthWrite: false, uniforms,
+    vertexShader: `
       attribute vec4 splash;
       uniform float time,intensity;
       varying float opacity;
@@ -266,37 +446,37 @@ function weather(ground,indoor,random){
         vec3 center=vec3(splash.x,.042,splash.y);
         gl_Position=projectionMatrix*modelViewMatrix*vec4(center+position*(.015+f*.18),1.);
       }`,
-    fragmentShader:`
+    fragmentShader: `
       varying float opacity;
       void main(){
         gl_FragColor=vec4(.35,.62,1.,opacity);
         #include <colorspace_fragment>
       }`
   }))
-  ripple.frustumCulled=false
+  ripple.frustumCulled = false
   ground.add(ripple)
-  return (time,rainLevel=1)=>{
-    const amount=T.MathUtils.clamp(rainLevel,0,1)
-    uniforms.time.value=time
-    uniforms.intensity.value=amount
-    const active=Math.ceil(count*amount)
-    drops.setDrawRange(0,2*active)
-    streaks.material.opacity=.18+.08*amount
-    for(let i=0;i<active;i++){
-      const {x,z,y,h,speed,length,offset}=seeds[i]
-      const f=(offset+time*speed/h)%1, head=y+(1-f)*h
-      const trail=Math.min(f*h,length)
-      pos.setXYZ(i*2,x+.3*f,head,z)
-      pos.setXYZ(i*2+1,x+.3*(f-trail/h),head+trail,z)
+  return (time, rainLevel = 1) => {
+    const amount = T.MathUtils.clamp(rainLevel, 0, 1)
+    uniforms.time.value = time
+    uniforms.intensity.value = amount
+    const active = Math.ceil(count * amount)
+    drops.setDrawRange(0, 2 * active)
+    streaks.material.opacity = .18 + .08 * amount
+    for (let i = 0; i < active; i++) {
+      const {x, z, y, h, speed, length, offset} = seeds[i]
+      const f = (offset + time * speed / h) % 1, head = y + (1 - f) * h
+      const trail = Math.min(f * h, length)
+      pos.setXYZ(i * 2, x + .3 * f, head, z)
+      pos.setXYZ(i * 2 + 1, x + .3 * (f - trail / h), head + trail, z)
     }
-    pos.needsUpdate=true
+    pos.needsUpdate = true
   }
 }
 
-export function makeScenery({ground,objects,home,meta,block,alleys=false}){
-  let seed=883+(meta.lot%1000000)*1249
-  const random=()=>((seed=seed*16807%2147483647)/2147483647)
-  paving(ground,home,meta.indoor,random,alleys)
-  furniture(objects,home,meta,block,random,alleys)
-  return weather(ground,meta.indoor,random)
+export function makeScenery({ground, objects, home, meta, plot, block, alleys = false, worldRain = false}) {
+  let seed = 883 + (meta.lot % 1000000) * 1249
+  const random = () => ((seed = seed * 16807 % 2147483647) / 2147483647)
+  paving(ground, home, meta, plot, random, alleys)
+  furniture(objects, home, meta, plot, block, random, alleys)
+  return worldRain ? () => {} : weather(ground, meta, plot, random)
 }

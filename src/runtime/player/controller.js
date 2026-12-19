@@ -49,5 +49,16 @@ export function createPlayer(ctx,physics,{spawn,radius=.21,canWalk=()=>true}){
     actor.body.setNextKinematicTranslation({x:pose.x,y:pose.y+halfHeight+gap,z:pose.z})
     return Math.hypot(delta.x,delta.z)
   }
-  return {pose,prev,step,look}
+  function teleport(x,y,z,yaw=pose.yaw){
+    vertical=0
+    pose.x=prev.x=x
+    pose.y=prev.y=y
+    pose.z=prev.z=z
+    pose.yaw=prev.yaw=yaw
+    pose.pitch=.025
+    const pos={x,y:y+halfHeight+gap,z}
+    actor.body.setTranslation(pos,true)
+    actor.body.setNextKinematicTranslation(pos)
+  }
+  return {pose,prev,step,look,teleport}
 }

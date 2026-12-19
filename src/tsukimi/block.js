@@ -1,5 +1,7 @@
 import {openStore} from './store.js'
 import {nightSky} from '../city/night.js'
+import {wetShader, createWetMaterial} from '../city/wet-shader.js'
+import {GROUND_PALETTE} from '../city/ground-textures.js'
 import {cityBike} from './bike.js'
 import {vending} from './vending.js'
 import {plantPots} from './plants.js'
@@ -220,43 +222,16 @@ export function createHomeBlock(scene){
   // The street and the raised pavement share one reflected view.
   const mirror=new T.PerspectiveCamera()
   const reflection=new T.WebGLRenderTarget(1024,768,{type:T.UnsignedByteType,samples:0})
+  const riverReflection=new T.WebGLRenderTarget(512,384,{type:T.UnsignedByteType,samples:0})
   const clock={value:0}
-  const wetShader={
-    vertexShader:'varying vec2 v; varying vec4 clip;void main(){v=uv;clip=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=clip;}',
-    fragmentShader: `
-    varying vec2 v;
-    varying vec4 clip;
-    uniform sampler2D paint,mirror;
-    uniform float t,walk;
-    float hash(vec2 p){return fract(52.982 * fract(dot(p,vec2(.06711056,.00583715))));}
-    float noise(vec2 p){
-      vec2 f=fract(p),i=floor(p); f=f*f*(3.-2.*f);
-      return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
-    }
-    void main(){
-      vec2 p=v*16.;
-      vec3 base=texture2D(paint,v).rgb;
-      float pool=smoothstep(.4,.59,noise(p*1.7)*.63+noise(p*4.)*.23+noise(p*16.)*.14);
-      float grain=hash(floor(p*153.));
-      float wav=noise(p*vec2(10.,65.)+t*.35)-.5;
-      vec2 uv=clip.xy/clip.w*.5+.5;
-      uv.y=1.-uv.y;
-      vec2 ripple=vec2(wav*.011,(noise(p*vec2(5.,47.)-t*.18)-.5)*.069+wav*.047);
-      uv+=ripple*(1.15-.76*pool);
-      vec3 lamp=vec3(0.);
-      for(int i=-3;i<4;i++)lamp+=texture2D(mirror,uv+vec2(0.,float(i)*(.012-.007*pool))).rgb/7.;
-      float gloss=mix(.29,.83,pool)*mix(1.,.49,walk);
-      vec3 rgb=base*(.76+.21*grain-.27*pool)+gloss*lamp+vec3(.01,.023,.046)*pool;
-      gl_FragColor=vec4(rgb,1.);
-      #include <colorspace_fragment>
-    }`
-  }
+  const mirrorY={value:0}
+  const wetHome={wetShader,reflection,clock,mirrorY}
   function surface(x,y,z,w,d,walk,draw){
     const paint=texture(2048,2048,(c,W,D)=>{
       c.scale(W/w,D/d);c.translate(w/2-x,d/2-z)
       draw(c)
     })
-    mesh(new T.PlaneGeometry(w,d),new T.ShaderMaterial({...wetShader,uniforms:{paint:{value:paint},mirror:{value:reflection.texture},t:clock,walk:{value:walk}}}),x,y,z,-H)
+    mesh(new T.PlaneGeometry(w,d),createWetMaterial(wetHome,paint,walk),x,y,z,-H)
   }
   function light(c,x,z,w,h,rgb){
     c.save();c.translate(x,z);c.scale(w,h)
@@ -264,34 +239,34 @@ export function createHomeBlock(scene){
     g.addColorStop(0,rgb);g.addColorStop(1,rgb.slice(0,7)+'00')
     rect(c,g,-1,-1,2,2);c.restore()
   }
-  box(0,-.36,0,16,.65,16,0x1e294a,true)
-  box(0,-.695,0,15.84,.12,15.84,0x10162d,true)
-  box(0,-.54,0,16.015,.036,16.015,0x455984)
-  box(0,-.045,0,16,.09,16,0x3b4663,true)
+  box(0,-.36,0,16,.65,16,0x171e2d)
+  box(0,-.695,0,15.84,.12,15.84,0x101522)
+  box(0,-.54,0,16,.036,16,0x364258)
+  box(0,-.045,0,16,.09,16,0x2f384a)
   shade(0,-.85,0,30,28,.97)
   surface(0,.005,0,16,16,0,c=>{
-    rect(c,'#202541',-8,-8,16,16)
+    rect(c,GROUND_PALETTE.asphalt,-8,-8,16,16)
     light(c,0,3,7,5,'#ff7b4396')
     light(c,-5.8,3.8,1.9,4,'#ff185eae')
     light(c,6,-2,3,7,'#266dbc88')
     light(c,6.8,-6,1.2,3,'#19dbda88')
-    const white='#b2bfd0'
+    const white='#ccd6e4'
     for(let j=0;j<6;j++)rect(c,white,1.82,4+j*.69,2.65,.39)
     rect(c,white,1.16,4.08,.16,3.92)
     rect(c,white,-8,4,8.4,.095)
     rect(c,white,5.08,-8,.09,10.5)
-    for(let j=0;j<4;j++)rect(c,'#e6b562',-8+j*2.36,6.24,1.35,.12)
-    for(let j=0;j<5;j++)rect(c,'#f2b766',7.36,-8+j*2.26,.11,1.2)
     c.save();c.translate(6.23,.15);c.rotate(-H)
     text(c,'止 ま れ',0,0,.76,white);c.restore()
-    for(let i=0;i<8600;i++)rect(c,'#1b264533',rand()*16-8,rand()*16-8,rand()*.07,.014)
+    for(let i=0;i<5200;i++)rect(c,'#10152438',rand()*16-8,rand()*16-8,rand()*.06,.014)
   })
-  box(-1.65,.075,-2.18,12.7,.15,11.64,0x48516a,true)
+  box(-1.65,.075,-2.18,12.7,.15,11.64,0x374052,true)
   surface(-1.65,.159,-2.18,12.7,11.64,1,c=>{
-    rect(c,'#435476',-8,-8,13,12)
+    rect(c,GROUND_PALETTE.sidewalk,-8,-8,13,12)
     for(let j=-10;j<6;j++)for(let i=-10;i<7;i++){
-      rect(c,pick(['#19284944','#7d7dac33','#1f254333']),i*.8,j*.8,.79,.79)
-      rect(c,'#b8defc22',i*.8,j*.8,.79,.014)
+      rect(c,'#1b223255',i*.8,j*.8,.8,.018)
+      rect(c,'#1b223255',i*.8,j*.8,.018,.8)
+      rect(c,pick(['#2b33443c','#4752662a','#2f384a34']),i*.8+.018,j*.8+.018,.782,.782)
+      rect(c,'rgba(176,194,220,0.11)',i*.8+.018,j*.8+.018,.782,.014)
     }
     light(c,-1,.6,7.5,4.35,'#ff9a50ef')
     light(c,3,-1,2,4,'#ff995cbb')
@@ -658,7 +633,7 @@ export function createHomeBlock(scene){
   })
   box(6.286,4.063,-6.849,1.906,.388,.077,metal,true)
   for(const x of [5.674,6.941])cyl(x,4.309,-6.837,.04,.266,metal)
-  panel(label('月見坂  Tsukimizaka','#edfaff','#143455',6),6.286,4.063,-6.805,1.85,.35)
+  panel(label('月見坂  Tsukimizaka','#edfaff','#143455',6,.52),6.286,4.063,-6.805,1.85,.35)
   function pole(x,z,h){
     local(x,0,z,0,()=>{
       cyl(0,h/2,0,.155,h,0x59617e)
@@ -758,20 +733,22 @@ export function createHomeBlock(scene){
       for(let k=0;k<7;k++)box(x,1.961+k*.09,.136,.835,.048,.091,metal)
     }
   })
-  const drops=[],rings=[]
+  const drops=[],rings=[],legacyRainNodes=[]
+  let legacyRainEnabled=true
   const city=nightSky(texture,rect,disc,light,rand,pick)
   scene.add(city)
   flush()
   // Keep the rain out of the shop. Each drop cycles between its own ceiling and surface.
-  function rain(count,create,color,opacity){
+  function rain(count,create,color,opacity,bulk=false){
     const a=new Float32Array(count*6)
     const g=new T.BufferGeometry(),attr=new T.BufferAttribute(a,3).setUsage(T.DynamicDrawUsage)
     g.setAttribute('position',attr)
     const rain=new T.LineSegments(g,new T.LineBasicMaterial({color,transparent:true,opacity,depthWrite:false}))
     rain.frustumCulled=false
     ground.add(rain)
+    if(bulk)legacyRainNodes.push(rain)
     const seeds=Array.from({length:count},create)
-    drops.push((t,intensity)=>{
+    drops.push({bulk,update:(t,intensity)=>{
       const total=Math.min(count,Math.ceil(count*intensity))
       g.setDrawRange(0,total*2)
       rain.material.opacity=opacity*(.62+.38*intensity)
@@ -783,13 +760,13 @@ export function createHomeBlock(scene){
         attr.setXYZ(i*2+1,x+drift*(f-trail/range),y+trail,z)
       }
       attr.needsUpdate=true
-    })
+    }})
   }
   for(let k=0;k<2;k++)rain(k?442:853,()=>{
     const x=rand()*15.67-7.946,z=rand()*15.92-7.96
     const y=x>-7.06&&x<3.22&&z>-6.52&&z<1.245?4.693:x<4.68&&z<3.62?.175:.02
     return [x,z,y,8.116+rand()*1.04-y,8+rand()*4,.089+rand()*.316,.306,rand()]
-  },0x9acdff,k?.358:.153)
+  },0x9acdff,k?.358:.153,true)
   rain(67,()=>{
     const f=rand()<.66
     return [f?-6.76+9.84*rand():3.171,f?1.249:1.13-7.326*rand(),.16,3.239,3.5+rand()*2,.045+rand()*.128,.005,rand()]
@@ -805,14 +782,23 @@ export function createHomeBlock(scene){
     const front=rand()<.62
     const x=front?rand()*15.5-7.75:4.956+rand()*2.79,z=front?3.958+rand()*3.828:rand()*11.36-7.732
     const m=mesh(ring,new T.MeshBasicMaterial({color:0x9fcfff,transparent:true,depthWrite:false}),x,.064,z,-H)
+    legacyRainNodes.push(m)
     rings.push([m,rand(),.637+rand()*1.447,.082+rand()*.192])
   }
+  function setLegacyRain(enabled){
+    legacyRainEnabled=Boolean(enabled)
+    for(const node of legacyRainNodes)node.visible=legacyRainEnabled
+  }
   function moveRain(t,intensity){
-    for(const update of drops)update(t,intensity)
-    for(const [m,start,speed,r] of rings){
-      const v=(start+t*speed)%1
-      m.scale.setScalar(.019+v*r)
-      m.material.opacity=(1-v)*.76
+    for(const {bulk,update} of drops){
+      if(!bulk || legacyRainEnabled)update(t,intensity)
+    }
+    if(legacyRainEnabled){
+      for(const [m,start,speed,r] of rings){
+        const v=(start+t*speed)%1
+        m.scale.setScalar(.019+v*r)
+        m.material.opacity=(1-v)*.76
+      }
     }
     const phase=t%22
     signals.forEach(([m,s],i)=>{
@@ -822,5 +808,5 @@ export function createHomeBlock(scene){
     })
   }
 
-  return {ground,town,obstacles,radius,store,clock,reflection,mirror,city,moveRain,doors,signs,rand,wetShader,glowMap,storage:profile.storage}
+  return {ground,town,obstacles,radius,store,clock,reflection,riverReflection,mirrorY,mirror,city,moveRain,setLegacyRain,doors,signs,rand,wetShader,glowMap,storage:profile.storage}
 }

@@ -1,10 +1,11 @@
 import {build} from 'esbuild'
 import {readFile,mkdir,writeFile} from 'node:fs/promises'
-import {resolve,join,relative,sep,isAbsolute} from 'node:path'
+import {dirname,resolve,join,relative,sep,isAbsolute} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {discoverShops,readOffers,readBusiness} from './catalog.mjs'
 import {discoverPacks} from './packs.mjs'
 import {readClerkModel} from './clerk-model.mjs'
+import {address} from '../src/city/layout.js'
 
 export const root=fileURLToPath(new URL('../',import.meta.url))
 const shops=join(root,'shops')
@@ -47,7 +48,7 @@ async function compileEntry(path,requiredExport){
 export const compileShop=meta=>compileEntry('shops/'+meta.id+'/index.js','createShop')
 export const compilePack=meta=>compileEntry('packs/'+meta.id+'/index.js','setup')
 
-export async function compileTown({shop=null,localModel=null}={}){
+export async function compileTown({shop=null,localModel=null,split=false}={}){
   const [entries,extensions]=await Promise.all([discoverShops(shops),discoverPacks(packs)])
   if(shop!==null && shop!=='tsukimi' && !entries.some(e=>e.id===shop))throw Error('找不到店铺 '+shop)
   // Check each export without executing a shop on the build machine.
@@ -57,6 +58,58 @@ export async function compileTown({shop=null,localModel=null}={}){
     const [offers,business]=await Promise.all([readOffers(folder),readBusiness(folder)])
     return {meta,offers,business}
   }))
+  const shell=await readFile(join(root,'src/shell.html'),'utf8')
+  const panelStyles=await readFile(join(root,'src/ui/panels.css'),'utf8')
+  const license=await readFile(join(root,'node_modules/three/LICENSE'),'utf8')
+  const rapier=await readFile(join(root,'node_modules/@dimforge/rapier3d-compat/LICENSE'),'utf8')
+  let asset=''
+  if(localModel){
+    const glb=await readClerkModel(localModel)
+    asset='<!-- 鸣潮 / 1010浣 · 千咲 1.03 · 仅供本地非商业使用，禁止再配布 --><script type="application/octet-stream" id="night-clerk">'+glb.toString('base64')+'</script>'
+  }
+
+  if(split){
+    const shopImports=stores.map((store,i)=>`import {createShop as shop_${i}} from "./shops/${store.meta.id}/index.js"`).join('\n')
+    const packImports=extensions.map((meta,i)=>`import {setup as pack_${i}} from "./packs/${meta.id}/index.js"`).join('\n')
+    const registry=stores.map((store,i)=>'{...'+JSON.stringify(store)+',factory:()=>shop_'+i+'}').join(',\n')
+    const modules=extensions.map((meta,i)=>'{...'+JSON.stringify(meta)+',optional:true,setup:ctx=>pack_'+i+'(ctx)}').join(',\n')
+    const virtual={
+      name:'town-registry-esm',
+      setup(b){
+        b.onResolve({filter:/^town:shops$/},()=>({path:'shops',namespace:'registry'}))
+        b.onLoad({filter:/.*/,namespace:'registry'},()=>({
+          resolveDir:root,
+          contents:shopImports+'\n'+packImports+'\n'+
+            'export const catalog=['+registry+'];\nexport const packs=['+modules+'];\n'+
+            'export const startAt=new URLSearchParams(location.search).get("shop")||'+JSON.stringify(shop)+';\n'+
+            'export const devShop='+JSON.stringify(shop)+';\n'
+        }))
+      }
+    }
+    const {outputFiles}=await build({
+      ...base,
+      entryPoints:['src/start.js'],
+      plugins:[boundary,virtual],
+      minify:true,
+      format:'esm',
+      splitting:true,
+      outdir:join(root,'assets'),
+      entryNames:'app',
+      chunkNames:'chunks/[name]-[hash]'
+    })
+    const files=outputFiles.map(file=>({
+      path:relative(root,file.path).split(sep).join('/'),
+      contents:file.text
+    }))
+    files.push({path:'assets/panels.css',contents:panelStyles})
+    const html=shell.replace('<!--PANEL_STYLES-->',()=>'<link rel="stylesheet" href="./assets/panels.css">')
+      .replace('<!--THREE_LICENSE-->',()=>'<!-- Three.js\n'+license+'\nRapier 3D\n'+rapier+' -->')
+      .replace('<!--LOCAL_ASSET-->',()=>asset)
+      .replace('<script>/*TOWN_SCRIPT*/</script>',()=>'<script type="module" src="./assets/app.js"></script>')
+    if(!localModel && html.includes('id="night-clerk"'))throw Error('共享版不得嵌入私有模型')
+    return {html,files,entries,extensions}
+  }
+
   const registry=stores.map(store=>
     '{...'+JSON.stringify(store)+',factory:()=>require("./shops/'+store.meta.id+'/index.js").createShop}'
   ).join(',\n')
@@ -70,20 +123,12 @@ export async function compileTown({shop=null,localModel=null}={}){
       b.onLoad({filter:/.*/,namespace:'registry'},()=>({
         resolveDir:root,
         contents:'export const catalog=['+registry+'];export const packs=['+modules+'];'+
-          'export const startAt=new URLSearchParams(location.search).get("shop")||'+JSON.stringify(shop)
+          'export const startAt=new URLSearchParams(location.search).get("shop")||'+JSON.stringify(shop)+';'+
+          'export const devShop='+JSON.stringify(shop)
       }))
     }
   }
   const {outputFiles:[js]}=await build({...base,entryPoints:['src/start.js'],plugins:[boundary,virtual],minify:true,format:'iife'})
-  const shell=await readFile(join(root,'src/shell.html'),'utf8')
-  const panelStyles=await readFile(join(root,'src/ui/panels.css'),'utf8')
-  const license=await readFile(join(root,'node_modules/three/LICENSE'),'utf8')
-  const rapier=await readFile(join(root,'node_modules/@dimforge/rapier3d-compat/LICENSE'),'utf8')
-  let asset=''
-  if(localModel){
-    const glb=await readClerkModel(localModel)
-    asset='<!-- 鸣潮 / 1010浣 · 千咲 1.03 · 仅供本地非商业使用，禁止再配布 --><script type="application/octet-stream" id="night-clerk">'+glb.toString('base64')+'</script>'
-  }
   const html=shell.replace('<!--PANEL_STYLES-->',()=>'<style>'+panelStyles+'</style>')
     .replace('<!--THREE_LICENSE-->',()=>'<!-- Three.js\n'+license+'\nRapier 3D\n'+rapier+' -->')
     .replace('<!--LOCAL_ASSET-->',()=>asset)
@@ -93,13 +138,28 @@ export async function compileTown({shop=null,localModel=null}={}){
 }
 
 if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url){
-  const local=process.argv[2]==='--local'
-  const localModel=local?resolve(root,process.argv[3]??'local/chisa.glb'):null
-  const {html,entries}=await compileTown({localModel})
+  const args=process.argv.slice(2)
+  const local=args.includes('--local')
+  const split=args.includes('--split')
+  const modelArg=args.find(a=>!a.startsWith('--'))
+  const localModel=local?resolve(root,modelArg??'local/chisa.glb'):null
+  const {html,files,entries}=await compileTown({localModel,split})
   const out=join(root,local?'local':'dist')
   await mkdir(out,{recursive:true})
   await writeFile(join(out,'index.html'),html)
-  console.log(local?'仅本地使用 · local/index.html':'共享版 · dist/index.html')
-  console.table(entries.map(({lot,id,name,author,position={x:lot,z:0},facing='south'})=>
-    ({lot,id,name,author,...position,facing})))
+  if(split && files){
+    for(const file of files){
+      const target=join(out,file.path)
+      await mkdir(dirname(target),{recursive:true})
+      await writeFile(target,file.contents)
+    }
+  }
+  const modeLabel=split?'（静态分包）':''
+  console.log((local?'仅本地使用 · local/index.html':'共享版 · dist/index.html')+modeLabel)
+  if(split && files)console.log(`已输出 ${files.length} 个外部资源文件至 ${local?'local':'dist'}/assets/`)
+  console.table(entries.map(meta=>{
+    const {lot,id,name,author}=meta
+    const {col:x,row:z,facing,slot}=address(meta)
+    return {lot,id,name,author,slot:slot??'-',x,z,facing}
+  }))
 }
