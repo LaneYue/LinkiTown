@@ -97,7 +97,7 @@ function grain(){
 export function lighting(){
   const map=new T.DataTexture(new Float32Array(N*N*6*sources.length).fill(8),N*6,N*sources.length,T.RedFormat,T.FloatType)
   const uniforms={
-    fibers:{value:grain()},depths:{value:map},origin:{value:new T.Vector3()},
+    fibers:{value:grain()},depths:{value:map},toShop:{value:new T.Matrix4()},
     desk:{value:1},tv:{value:1},time:{value:0},power:{value:new Float32Array([2,1.45,1.6,1.28,1.23,1.16,1.86,1.36,1,1.15,.8,.45])},
     lamps:{value:sources.map(p=>new T.Vector3(...p))}
   }
@@ -117,7 +117,8 @@ export function lighting(){
         }`,
       fragmentShader:`
         uniform sampler2D fibers,depths;
-        uniform vec3 origin,lamps[12];
+        uniform mat4 toShop;
+        uniform vec3 lamps[12];
         uniform float time,tv,desk,power[12];
         flat varying vec4 tint;
         varying vec3 world,norm;
@@ -155,9 +156,10 @@ export function lighting(){
           return (tint.rgb*diff+shine*vis*spec)*dist*tone;
         }
         void main(){
-          vec3 p=world-origin;
-          vec3 n=normalize(norm)*(gl_FrontFacing?1.:-1.);
-          vec3 v=normalize(cameraPosition-world);
+          // The lights and the depth atlas are in shop space, even for rotated lots.
+          vec3 p=(toShop*vec4(world,1.)).xyz;
+          vec3 n=normalize(mat3(toShop)*norm)*(gl_FrontFacing?1.:-1.);
+          vec3 v=normalize(mat3(toShop)*(cameraPosition-world));
           int t=int(tint.a+.0001);
           float a=1.-fract(tint.a);
           vec3 grain=texture2D(fibers,grainUV).rgb;
