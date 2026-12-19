@@ -3,11 +3,12 @@ import {tabletOrigin} from './tablet-motion.js'
 import {createScene} from '../runtime/world/index.js'
 import {createStorage} from '../runtime/storage/index.js'
 import {shopStorage} from '../runtime/storage/profile.js'
+import {SIDE, parseSpan} from './layout.js'
+import {resolveMaxHeight} from './town-plan.js'
 
 export {SIDE} from './layout.js'
 export const SIDEWALK = .159
 export const RADIUS = .21
-const within = (x,z) => x>=-6.001 && x<=6.001 && z>=-6.001 && z<=2.501
 const finite = (...args) => args.every(Number.isFinite)
 const positive = (...args) => args.every(v=>Number.isFinite(v) && v>0)
 const contains = ([a,b,c,d],x,z,r=0) => x>a-r && x<c+r && z>b-r && z<d+r
@@ -50,9 +51,14 @@ export function disposeTree(root){
 
 // A shop always builds in metres around its own origin. Only the street
 // knows its world offset. No camera, renderer or mutable city state is passed in.
-export function mountShop(info,createShop,announce,state={},checkout,{assets,openMenu:showMenu,storage=createStorage(),onCarrier}={}){
+export function mountShop(info,createShop,announce,state={},checkout,{assets,openMenu:showMenu,storage=createStorage(),onCarrier,maxHeight:limitHeight}={}){
   const meta=Object.freeze({...info,indoor:Object.freeze([...info.indoor]),
-    ...(info.position && {position:Object.freeze({...info.position})})})
+    ...(info.position && {position:Object.freeze({...info.position})}),
+    ...(info.span && {span:Object.freeze([...info.span])})})
+  const [spanX]=parseSpan(info.span,meta.id)
+  const maxX=6.001+(spanX-1)*SIDE
+  const maxHeight=Number.isFinite(limitHeight) && limitHeight>0 ? limitHeight : resolveMaxHeight(info)
+  const within=(x,z)=>x>=-6.001 && x<=maxX && z>=-6.001 && z<=2.501
   const scene=createScene(meta.id,null,assets)
   const {root,signal,onDispose,loadModel}=scene
   const walls=[],cuboids=[],targets=new Map(),raycaster=new T.Raycaster()
@@ -73,7 +79,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     const center=new T.Vector3(x,y,z)
     const bounds=new T.Box3(center.clone().sub(half),center.clone().add(half))
     const {min,max}=bounds
-    check(within(min.x,min.z)&&within(max.x,max.z)&&min.y>=-.001&&max.y<=7.001,'三维碰撞体超出铺位')
+    check(within(min.x,min.z)&&within(max.x,max.z)&&min.y>=-.001&&max.y<=maxHeight+.001,'三维碰撞体超出铺位')
     if(inEntrance(bounds)){
       const step=max.y<=.22
       check(step || min.y>=1.7,'三维碰撞体阻挡门口中央通道')
@@ -93,7 +99,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
   function rest(eye,lookAt){
     if(!using||!live)return false
     if(resting){stand();return false}
-    const valid=p=>Array.isArray(p)&&p.length===3&&finite(...p)&&within(p[0],p[2])&&p[1]>=0&&p[1]<=7
+    const valid=p=>Array.isArray(p)&&p.length===3&&finite(...p)&&within(p[0],p[2])&&p[1]>=0&&p[1]<=maxHeight
     if(!valid(eye)||!valid(lookAt))return false
     const at=new T.Vector3(...eye),dir=new T.Vector3(...lookAt).sub(at)
     if(dir.lengthSq()<1e-6||at.distanceTo(origin)>3||!visible(origin,at))return false
@@ -416,7 +422,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     check(root.position.lengthSq()===0 && root.quaternion.w===1 && root.scale.equals(new T.Vector3(1,1,1)),'不要变换根节点')
     for(const mesh of targets.keys())check(belongs(mesh),'交互物品必须加入本店 root 并可见')
     const {min,max}=new T.Box3().setFromObject(root)
-    check(within(min.x,min.z) && within(max.x,max.z) && min.y>=-.02 && max.y<=7.001,'模型为空或超出用地')
+    check(within(min.x,min.z) && within(max.x,max.z) && min.y>=-.02 && max.y<=maxHeight+.001,'模型为空或超出用地')
     for(let z=2.8;z>=-.001;z-=.05)check(accessible(0,z),'门口中央通道被阻挡')
     root.position.y=SIDEWALK
     return {root,meta,pick,update,accessible,dispose,blocks:walls,cuboids,stand,

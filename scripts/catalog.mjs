@@ -1,8 +1,11 @@
 import {lstat, readFile, readdir, realpath} from 'node:fs/promises'
 import {extname, isAbsolute, join, relative, sep} from 'node:path'
-import {createLayout} from '../src/city/layout.js'
+import {createLayout, parseSpan, SIDE} from '../src/city/layout.js'
+import {validatePlanSlot} from '../src/city/town-plan.js'
 
 const fields = ['apiVersion', 'id', 'name', 'author', 'lot', 'indoor']
+const optionalFields = new Set(['position', 'facing', 'slot', 'span', 'ambientGlow'])
+const hexColor = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/
 const extensions = new Set(['.js', '.mjs', '.json', '.png', '.webp', '.jpg', '.jpeg', '.glb'])
 const limit = 4 * 1024 * 1024
 
@@ -22,7 +25,7 @@ function parseManifest(text, id) {
   }
   if (!item || typeof item !== 'object' || Array.isArray(item))
     throw new Error('shop.json 顶层应为一个对象。')
-  const extra = Object.keys(item).filter(key => !fields.includes(key) && key !== 'position' && key !== 'facing')
+  const extra = Object.keys(item).filter(key => !fields.includes(key) && !optionalFields.has(key))
   const missing = fields.filter(key => !Object.hasOwn(item, key))
   if (extra.length) throw new Error('shop.json 存在未知字段 ' + extra.join('、'))
   if (missing.length) throw new Error('shop.json 缺少字段 ' + missing.join('、'))
@@ -36,12 +39,17 @@ function parseManifest(text, id) {
   }
   if (!Number.isSafeInteger(item.lot) || item.lot < 1)
     throw new Error('lot 应为正的安全整数，0 号地块留给月见便利店。')
+  if (item.slot !== undefined) validatePlanSlot(item)
+  const [spanX] = parseSpan(item.span, id)
+  if (item.ambientGlow !== undefined && (typeof item.ambientGlow !== 'string' || !hexColor.test(item.ambientGlow)))
+    throw new Error('ambientGlow 须为有效的 CSS 十六进制色值（如 #ffb566）。')
   const area = item.indoor
   if (!Array.isArray(area) || area.length !== 4 || !area.every(Number.isFinite))
     throw new Error('indoor 应按 [minX, minZ, maxX, maxZ] 填写四个有限数字。')
   const [x1, z1, x2, z2] = area
-  if (x1 < -6 || x2 > 6 || z1 < -6 || z2 > 2.5 || x1 >= x2 || z1 >= z2)
-    throw new Error('indoor 须满足 -6 ≤ minX < maxX ≤ 6 且 -6 ≤ minZ < maxZ ≤ 2.5。')
+  const maxIndoorX = 6 + (spanX - 1) * SIDE
+  if (x1 < -6 || x2 > maxIndoorX || z1 < -6 || z2 > 2.5 || x1 >= x2 || z1 >= z2)
+    throw new Error('indoor 须满足 -6 ≤ minX < maxX ≤ ' + maxIndoorX + ' 且 -6 ≤ minZ < maxZ ≤ 2.5。')
   return item
 }
 
@@ -159,6 +167,6 @@ export async function discoverShops(shopsRoot) {
     }
   }
   const shops = [...byLot.values()].sort((a, b) => a.lot - b.lot)
-  createLayout(shops.map(meta => ({meta})))
+  createLayout(shops.map(meta => ({meta})), {terraced: true})
   return shops
 }

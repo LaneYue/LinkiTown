@@ -5,11 +5,13 @@
   "scripts": {
     "new:shop": "node scripts/new-shop.mjs",
     "new:pack": "node scripts/new-pack.mjs",
+    "town:map": "node scripts/town-map.mjs",
     "dev": "node scripts/dev.mjs",
     "dev:shop": "node scripts/dev.mjs --shop",
     "test": "node --test",
     "build": "npm run build:town",
     "build:town": "node scripts/build.mjs",
+    "build:split": "node scripts/build.mjs --split",
     "import:chisa": "python -X utf8 scripts/import_chisa.py",
     "build:local": "node scripts/build.mjs --local"
   },

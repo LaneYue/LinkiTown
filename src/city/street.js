@@ -1,14 +1,22 @@
 import * as T from 'three'
 import {mountShop, disposeTree, RADIUS, SIDE} from './shop.js'
 import {makeScenery,makeVacantLand} from './scenery.js'
-import {createLayout,toLocal} from './layout.js'
+import {makeStreetFabric} from './street-fabric.js'
+import {createTerrain} from './terrain.js'
+import {createCanal} from './canal.js'
+import {createTrain} from './train.js'
+import {createInfill} from './infill.js'
+import {createHorizon} from './horizon.js'
+import {createWorldRain} from './rain.js'
+import {createSignposts} from './signposts.js'
+import {cellAt,createLayout,toLocal} from './layout.js'
 import {createWorld} from '../runtime/world/index.js'
 
 // Legacy single-row API. Use layout.atWorld(x,z) to resolve an actual address.
 export {cellAt as lotAt} from './layout.js'
 
 // Shops and their surroundings share one transform. Only the ground is hidden for reflections.
-export function createStreet(scene,home,catalog,startAt,checkout,layout=createLayout(catalog),residents){
+export function createStreet(scene,home,catalog,startAt,checkout,layout=createLayout(catalog),residents,reducedMotion){
   const world=createWorld(scene)
   const tenants=new Map(catalog.map(shop=>[shop.meta.lot,shop]))
   const {minX,maxX,minZ,maxZ}=layout
@@ -25,7 +33,9 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     if(holding&&index<0)carriers.push(tile)
     if(!holding&&index>=0)carriers.splice(index,1)
   }
-  let vacant
+  let vacant,fabricGround,terrain,terrainGround,canal,canalGround,canalWater
+  let train,trainGround,infill,infillGround,horizon,horizonGround,worldRain,worldRainRoot,signposts
+  let lastRainTime=-1,throttledCount=0
   function removeTenant(tile){
     trackCarrier(tile,false)
     try{tile.shop?.dispose()}catch(e){console.error(tile.meta.id,e)}
@@ -40,25 +50,27 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     const entry=tenants.get(lot)
     const {meta}=entry
     const objects=new T.Group(),ground=new T.Group(),walls=[]
-    scope.root.position.set(plot.x,0,plot.z)
+    scope.root.position.set(plot.x,plot.y??0,plot.z)
     scope.root.rotation.y=plot.yaw
     scope.root.add(ground,objects)
-    const tile={meta,ground,objects,walls,shop:null}
+    const tile={meta,plot,ground,objects,walls,shop:null,measuredTopY:plot.maxHeight,pendingDt:0,skipCount:0}
     scope.onDispose(()=>{
       loaded.delete(lot)
       removeTenant(tile)
       disposeTree(scope.root)
     })
     const block=(x,z,w,d)=>walls.push({x,z,w:w/2+RADIUS,d:d/2+RADIUS})
-    tile.rain=makeScenery({ground,objects,home,meta,block,alleys:layout.alleys})
+    tile.rain=makeScenery({ground,objects,home,meta,plot,block,alleys:layout.alleys,worldRain:layout.terraced})
     try{
       const announce=text=>{if(lot===current.lot)home.store.announce(text)}
       tile.shop=mountShop(meta,entry.factory(),announce,{},checkout,{
-        assets:world.assets,storage:home.storage,
+        assets:world.assets,storage:home.storage,maxHeight:plot.maxHeight,
         onCarrier:()=>trackCarrier(tile,!!tile.shop?.heldItem),
         openMenu:home.openMenu && ((config,signal)=>lot===current.lot && home.openMenu(config,signal))
       })
       objects.add(tile.shop.root)
+      const bounds=new T.Box3().setFromObject(tile.shop.root)
+      if(Number.isFinite(bounds.max.y))tile.measuredTopY=bounds.max.y
     }catch(error){failed(tile,error)}
     loaded.set(lot,tile)
   }
@@ -73,6 +85,62 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
       scope.onDispose(()=>disposeTree(vacant))
       makeVacantLand(vacant,home,layout.gaps)
     })
+    world.load('fabric',scope=>{
+      fabricGround=new T.Group()
+      const fabricObjects=new T.Group()
+      scope.root.add(fabricGround,fabricObjects)
+      scope.onDispose(()=>{fabricGround=null;disposeTree(scope.root)})
+      makeStreetFabric({ground:fabricGround,objects:fabricObjects,home,layout})
+    })
+    if(layout.terraced){
+      world.load('terrain',scope=>{
+        terrainGround=new T.Group()
+        const terrainObjects=new T.Group()
+        scope.root.add(terrainGround,terrainObjects)
+        scope.onDispose(()=>{terrain=terrainGround=null;disposeTree(scope.root)})
+        terrain=createTerrain({ground:terrainGround,objects:terrainObjects,home,layout})
+      })
+      world.load('canal',scope=>{
+        canalGround=new T.Group()
+        canalWater=new T.Group()
+        const canalObjects=new T.Group()
+        scope.root.add(canalGround,canalWater,canalObjects)
+        scope.onDispose(()=>{canal=canalGround=canalWater=null;disposeTree(scope.root)})
+        canal=createCanal({ground:canalGround,water:canalWater,objects:canalObjects,home,layout})
+      })
+      world.load('train',scope=>{
+        trainGround=new T.Group()
+        const trainObjects=new T.Group()
+        scope.root.add(trainGround,trainObjects)
+        scope.onDispose(()=>{train=trainGround=null;disposeTree(scope.root)})
+        train=createTrain({ground:trainGround,objects:trainObjects,home})
+      })
+      world.load('infill',scope=>{
+        infillGround=new T.Group()
+        const infillObjects=new T.Group()
+        scope.root.add(infillGround,infillObjects)
+        scope.onDispose(()=>{infill=infillGround=null;disposeTree(scope.root)})
+        infill=createInfill({ground:infillGround,objects:infillObjects,home,layout})
+      })
+      world.load('horizon',scope=>{
+        horizonGround=new T.Group()
+        const horizonObjects=new T.Group()
+        scope.root.add(horizonGround,horizonObjects)
+        scope.onDispose(()=>{horizon=horizonGround=null;disposeTree(scope.root)})
+        horizon=createHorizon({ground:horizonGround,objects:horizonObjects,home,layout})
+      })
+      world.load('rain',scope=>{
+        worldRainRoot=scope.root
+        scope.onDispose(()=>{worldRain=worldRainRoot=null;disposeTree(scope.root)})
+        worldRain=createWorldRain({root:worldRainRoot,layout,loaded,groundHeightAt})
+      })
+      world.load('signposts',scope=>{
+        const signpostObjects=new T.Group()
+        scope.root.add(signpostObjects)
+        scope.onDispose(()=>{signposts=null;disposeTree(scope.root)})
+        signposts=createSignposts({objects:signpostObjects,home,layout})
+      })
+    }
   }catch(error){
     world.dispose()
     throw error
@@ -86,31 +154,81 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     if(x<minX-margin || x>maxX+margin || z<minZ-margin || z>maxZ+margin)return false
     const plot=layout.atWorld(x,z)
     if(!plot || world.closed || residents?.blocks(x,z))return false
+    if(train && !train.canWalk(x,z))return false
+    if(infill && !infill.canWalk(x,z))return false
+    if(terrain && !terrain.canWalk(x,z))return false
+    if(canal && !canal.canWalk(x,z))return false
     if(plot.lot===0 || plot.empty)return true
     const tile=loaded.get(plot.lot)
     const local=toLocal(plot,x,z)
     return !tile.walls.some(b=>Math.abs(local.x-b.x)<b.w && Math.abs(local.z-b.z)<b.d) &&
       (!tile.shop || tile.shop.accessible(local.x,local.z))
   }
+  function updateWorldRain(center,time,rainLevel){
+    if(!worldRain || !center)return
+    worldRain.update(center,time,rainLevel)
+    lastRainTime=time
+  }
+  function preloadNeighborhood(px,pz,visitLot){
+    if(!visitLot)return
+    const cx=cellAt(px),cz=cellAt(pz)
+    const visited=new Set()
+    for(let z=cz-1;z<=cz+1;z++)for(let x=cx-1;x<=cx+1;x++){
+      const plot=layout.at(x,z)
+      if(!plot || plot.lot===0 || visited.has(plot.lot))continue
+      visited.add(plot.lot)
+      const tile=loaded.get(plot.lot)
+      visitLot(plot.lot,tile?.walls??emptyWalls,tile?.shop,plot)
+    }
+  }
   function frame(time,dt,walker,rainLevel,visitLot){
     if(walker)current=layout.atWorld(walker.position.x,walker.position.z)??current
+    const rm=Boolean(reducedMotion?.matches)
     residents?.update(time)
+    canal?.update(time,rainLevel)
+    train?.update(time,{reducedMotion:rm,walkerPos:walker?.position??null})
+    horizon?.update(time,{reducedMotion:rm})
+    if(worldRain && walker?.position && lastRainTime!==time){
+      worldRain.update(walker.position,time,rainLevel)
+      lastRainTime=time
+    }
+    let farThrottled=0
     for(const tile of loaded.values()){
       tile.rain(time,rainLevel)
       try{
-        tile.shop?.update(time,dt,walker?.position,home.store?.audio?.muted)
-        trackCarrier(tile,!!tile.shop?.heldItem)
+        let runUpdate=true
+        let stepDt=dt
+        if(layout.terraced && walker?.position && tile.meta.lot!==current.lot && !tile.shop?.heldItem){
+          const dist=Math.hypot(walker.position.x-tile.plot.x,walker.position.z-tile.plot.z)
+          if(dist>45){
+            farThrottled++
+            tile.pendingDt+=dt
+            tile.skipCount=(tile.skipCount+1)%4
+            if(tile.skipCount!==0){
+              runUpdate=false
+            }else{
+              stepDt=tile.pendingDt
+              tile.pendingDt=0
+            }
+          }else if(tile.pendingDt>0){
+            stepDt+=tile.pendingDt
+            tile.pendingDt=0
+            tile.skipCount=0
+          }
+        }else if(tile.pendingDt>0){
+          stepDt+=tile.pendingDt
+          tile.pendingDt=0
+          tile.skipCount=0
+        }
+        if(runUpdate){
+          tile.shop?.update(time,stepDt,walker?.position,home.store?.audio?.muted)
+          trackCarrier(tile,!!tile.shop?.heldItem)
+        }
       }catch(error){failed(tile,error)}
     }
+    throttledCount=farThrottled
     home.store?.audio?.setQuiet?.(!!walker&&!!loaded.get(current.lot)?.shop?.quiet)
-    if(walker && visitLot){
-      for(let z=current.row-1;z<=current.row+1;z++)for(let x=current.col-1;x<=current.col+1;x++){
-        const plot=layout.at(x,z)
-        if(!plot || plot.lot===0)continue
-        const tile=loaded.get(plot.lot)
-        visitLot(plot.lot,tile?.walls??emptyWalls,tile?.shop,plot)
-      }
-    }
+    if(walker && visitLot)preloadNeighborhood(walker.position.x,walker.position.z,visitLot)
   }
   function pick(camera,x=0,y=0){
     const resident=residents?.pick(camera,x,y)
@@ -120,6 +238,10 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
       const item=tile?.shop?.pick(camera,x,y)
       if(item){targetOwners.set(item,tile);return item}
     }catch(error){failed(tile,error);return null}
+    const signpost=signposts?.pick(camera,x,y)
+    if(signpost)return signpost
+    const sign=infill?.pick(camera,x,y)
+    if(sign)return sign
     // Center aim assists conversation only when neither model nor shop was hit.
     return x===0 && y===0 ? residents?.facing(camera)??null : null
   }
@@ -151,9 +273,48 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   function mirrorPass(mirroring){
     home.ground.visible=!mirroring && home.town.visible
     if(vacant)vacant.visible=!mirroring
+    if(fabricGround)fabricGround.visible=!mirroring
+    if(terrainGround)terrainGround.visible=!mirroring
+    if(canalGround)canalGround.visible=!mirroring
+    if(canalWater)canalWater.visible=!mirroring
+    if(trainGround)trainGround.visible=!mirroring
+    if(infillGround)infillGround.visible=!mirroring
+    if(horizonGround)horizonGround.visible=!mirroring
+    if(worldRainRoot)worldRainRoot.visible=!mirroring
     for(const tile of loaded.values())tile.ground.visible=!mirroring && tile.objects.visible
   }
-  return {frame,pick,action,useHeld,canWalk,setLot,mirrorPass,dispose:world.dispose,
+  function groundHeightAt(x,z){
+    const plot=layout.atWorld(x,z)
+    if(layout.terraced && layout.inSpine?.(cellAt(x),cellAt(z))){
+      const ry=train?.groundHeightAt(x,z)
+      if(ry!=null)return ry
+      const cy=canal?.groundHeightAt(x,z)
+      if(cy!=null)return cy
+      const ty=terrain?.groundHeightAt(x,z)
+      if(ty!=null)return ty
+    }
+    return (plot?.y??0)+.005
+  }
+  function loadTerrainColliders(physics,scope,col,row){
+    if(col===-1){
+      train?.loadCellColliders(physics,scope,col,row)
+      return
+    }
+    if(row===2)canal?.loadCellColliders(physics,scope,col,row)
+    else terrain?.loadCellColliders(physics,scope,col,row)
+    infill?.loadCellColliders(physics,scope,col,row)
+  }
+  function setReflectionMode(mode){
+    canal?.setReflectionMode(mode)
+  }
+  return {frame,pick,action,useHeld,canWalk,setLot,mirrorPass,groundHeightAt,loadTerrainColliders,setReflectionMode,updateWorldRain,preloadNeighborhood,dispose:world.dispose,
+    get layout(){return layout},
+    get train(){return train},
+    get infill(){return infill},
+    get horizon(){return horizon},
+    get worldRain(){return worldRain},
+    get signposts(){return signposts},
+    get throttledCount(){return throttledCount},
     get pending(){return world.assets.pending},
     // A carried object stays with the walker when crossing a lot boundary.
     get heldItem(){

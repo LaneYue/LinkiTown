@@ -77,7 +77,7 @@ npm test
 npm run build:town
 ```
 
-共享构建生成可独立打开的 `dist/index.html`，使用原创店员あかり。GitHub 检查工作流只测试和构建，不会部署。更多信息见[项目架构](docs/ARCHITECTURE.md)、[基础框架](docs/FOUNDATION.md)、[第二轮功能与验收](docs/ROUND_2.md)、[第三轮街坊与委托](docs/ROUND_3.md)和[发布设计](docs/DEPLOYMENT.md)。
+共享构建生成可独立打开的 `dist/index.html`，使用原创店员あかり。GitHub 检查工作流只测试和构建，不会部署。更多信息见[项目架构](docs/ARCHITECTURE.md)、[基础框架](docs/FOUNDATION.md)、[城镇拓展设计](docs/TOWN_EXPANSION.md)、[第二轮功能与验收](docs/ROUND_2.md)、[第三轮街坊与委托](docs/ROUND_3.md)和[发布设计](docs/DEPLOYMENT.md)。
 
 ## 许可、素材与本机预览
 

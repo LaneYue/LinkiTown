@@ -9,6 +9,14 @@ export interface ShopMeta {
   /** 世界网格坐标。向东 +X，向南 +Z。省略时为 (lot, 0)。 */
   readonly position?: Readonly<{x: number, z: number}>
   readonly facing?: 'north' | 'east' | 'south' | 'west'
+  /** 具名城镇蓝图槽位 ID（如 hill-n2、main-n3、river-0），自动解析坐标、朝向、高程与限高。 */
+  readonly slot?: string
+  /** 铺位跨度，默认 [1, 1]；[2, 1] 沿店铺本地 +X 合并右侧相邻同层同向槽位，可用宽 X ∈ [-6, 22]。 */
+  readonly span?: readonly [1 | 2, 1]
+  /** 门前湿润人行道与路面的漫射溢色（CSS 十六进制色值，如 #ffb566）。 */
+  readonly ambientGlow?: string
+  /** 城镇蓝图分配的分区建筑限高（米）。 */
+  readonly maxHeight?: number
   readonly name: string
   readonly author: string
   readonly indoor: readonly [minX: number, minZ: number, maxX: number, maxZ: number]
