@@ -4,11 +4,14 @@ import {mkdir,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {compileTown,root} from './build.mjs'
 import {shots} from '../src/render/study/locations.js'
+import {presets} from '../src/render/environment.js'
 
 const require=createRequire(import.meta.url)
 const {chromium}=require(process.env.PLAYWRIGHT_PATH||'playwright')
+const preset=process.argv[2]??'classic'
+if(preset!=='classic'&&!Object.hasOwn(presets,preset))throw Error('请选择 classic、day、night、after 或 rain')
 const {html}=await compileTown({study:true})
-const out=join(root,'output','render-study','classic')
+const out=join(root,'output','render-study',preset)
 const viewport={width:1280,height:720}
 const wallTime='2026-12-19T12:00:00.000Z'
 const browser=await chromium.launch({channel:'chrome',headless:true})
@@ -18,7 +21,7 @@ try{
   page.on('pageerror',e=>errors.push(e.message))
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
   await page.clock.setFixedTime(new Date(wallTime))
-  const url='http://127.0.0.1:4321/?capture=1'
+  const url='http://127.0.0.1:4321/?capture=1&render='+preset
   await page.route('**/*',r=>r.request().url()===url?
     r.fulfill({contentType:'text/html;charset=utf-8',body:html}):r.abort())
   await page.goto(url)

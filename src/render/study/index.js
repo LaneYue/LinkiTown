@@ -1,7 +1,8 @@
 import {frameTimes,poseAt,routes,shots} from './locations.js'
+import {presets} from '../environment.js'
 import css from './study.css'
 
-export function startStudy({renderer,scene,mirror,render}){
+export function startStudy({renderer,scene,mirror,environment,hdr,render}){
   const canvas=renderer.domElement
   renderer.info.autoReset=false
   const before=scene.onAfterRender
@@ -17,7 +18,7 @@ export function startStudy({renderer,scene,mirror,render}){
     const pose=poseAt(id,time)
     render(3000+time*1000,pose,cut)
     const {calls,triangles}=renderer.info.render
-    return {pose,calls,mirrored,triangles}
+    return {pose,calls,mirrored,triangles,preset:environment?.id??'classic',hdr}
   }
 
   const params=new URLSearchParams(location.search)
@@ -40,6 +41,7 @@ export function startStudy({renderer,scene,mirror,render}){
       <button data-id="collapse" aria-expanded="true" aria-controls="study-tools">收起</button>
     </div>
     <div id="study-tools">
+      <div class="study-row" data-id="presets"></div>
       <div class="study-row">
         <select data-id="view" aria-label="机位或路径"></select>
         <button data-id="save">保存 PNG</button>
@@ -61,6 +63,30 @@ export function startStudy({renderer,scene,mirror,render}){
   document.body.append(panel)
   const get=id=>panel.querySelector('[data-id="'+id+'"]')
   const view=get('view'),seek=get('time'),play=get('play'),split=get('split')
+  const profileNames={classic:'原版',...Object.fromEntries(Object.entries(presets).map(([k,p])=>[k,p.label]))}
+  function markPreset(){
+    for(const el of get('presets').children)el.setAttribute('aria-pressed',String(el.dataset.render===(environment?.id??'classic')))
+  }
+  for(const [id,label] of Object.entries(profileNames)){
+    const button=document.createElement('button')
+    button.textContent=label
+    button.dataset.render=id
+    button.onclick=()=>{
+      if(id===(environment?.id??'classic'))return
+      if(!environment||id==='classic'){
+        params.set('view',view.value)
+        params.set('render',id)
+        location.search=params
+        return
+      }
+      environment.select(id)
+      markPreset()
+      intervals=[]
+      refresh()
+    }
+    get('presets').append(button)
+  }
+  markPreset()
   for(const [label,items] of [['固定机位',shots],['移动路径',routes]]){
     const group=document.createElement('optgroup')
     group.label=label
@@ -106,7 +132,7 @@ export function startStudy({renderer,scene,mirror,render}){
   function refresh(cut=true){
     const {calls,mirrored}=draw(view.value,elapsed,cut)
     const {samples,p50,p95}=frameTimes(intervals)
-    get('stats').textContent='绘制 '+calls+'　镜面 '+mirrored+
+    get('stats').textContent=(hdr?'HDR':'SDR')+'　绘制 '+calls+'　镜面 '+mirrored+
       (samples?'　帧间隔 P50 / P95　'+p50+' / '+p95+' ms':'')
     get('elapsed').textContent=elapsed.toFixed(1)+' s'
     seek.value=String(elapsed)
@@ -148,7 +174,7 @@ export function startStudy({renderer,scene,mirror,render}){
     refresh()
     const link=document.createElement('a')
     link.href=canvas.toDataURL()
-    link.download='town-'+view.value+'-'+Math.round(elapsed*1000)+'.png'
+    link.download='town-'+(environment?.id??'classic')+'-'+view.value+'-'+Math.round(elapsed*1000)+'.png'
     link.click()
   }
   const collapse=get('collapse')

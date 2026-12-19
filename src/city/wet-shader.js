@@ -28,6 +28,10 @@ export const wetShader = {
     uniform float t, walk, mirrorY;
     uniform float sloped;
     #include <fog_pars_fragment>
+    #ifdef TOWN_LIGHTING
+      uniform vec3 uSkyLight, uSunColor;
+      uniform float uDay, uWet;
+    #endif
     float hash(vec2 p){return fract(52.982 * fract(dot(p, vec2(.06711056, .00583715))));}
     float noise(vec2 p){
       vec2 f = fract(p), i = floor(p); f = f * f * (3. - 2. * f);
@@ -37,6 +41,18 @@ export const wetShader = {
       vec2 p = vWorldPos.xz;
       vec4 texel = texture2D(paint, v);
       vec3 base = texel.rgb;
+      vec3 rgb;
+      #ifdef TOWN_LIGHTING
+        // Existing pavement is painted for a dark street. Keep the markings
+        // readable while lifting the stone pigment in daylight.
+        float luma=dot(base,vec3(.2126,.7152,.0722));
+        vec3 stone=mix(base,vec3(luma)*vec3(1.13,1.01,.96),uDay*.69);
+        vec3 light=(uSkyLight+uSunColor*.65)*mix(1.52,1.94,walk);
+        vec3 dry=stone*mix(light,vec3(1.),smoothstep(.12,.77,luma));
+        dry+=vec3(.044,.046,.054)*uDay;
+        rgb=dry;
+        if(uWet>0.){
+      #endif
       float macro = noise(p * .22) * .56 + noise(p * .62) * .28 + noise(p * 1.75) * .16;
       float pool = mix(smoothstep(.38, .62, macro), .14, sloped);
       float grain = hash(floor(p * 153.));
@@ -51,7 +67,14 @@ export const wetShader = {
       vec3 fallbackGloss = base * .16 + vec3(.024, .042, .078) * (.45 + .55 * pool);
       vec3 refl = mix(fallbackGloss, lamp, tierFade);
       float gloss = mix(.22, .88, pool) * mix(1., .52, walk);
-      vec3 rgb = base * (.86 + .065 * grain - .36 * pool) + gloss * refl + vec3(.006, .016, .032) * pool;
+      #ifdef TOWN_LIGHTING
+        vec3 damp=dry*(.78+.085*grain-.19*pool);
+        float sheen=.30+.70*pool;
+        rgb=mix(dry,damp+gloss*refl*sheen+vec3(.004,.013,.043)*pool,uWet);
+        }
+      #else
+        rgb = base * (.86 + .065 * grain - .36 * pool) + gloss * refl + vec3(.006, .016, .032) * pool;
+      #endif
       gl_FragColor = vec4(rgb, texel.a);
       #include <fog_fragment>
       #include <colorspace_fragment>
@@ -64,8 +87,10 @@ export function createWetMaterial(home, map, isWalk, options = {}) {
   const fogUniforms = base.fog ? T.UniformsUtils.clone(T.UniformsLib.fog) : {}
   const material = new T.ShaderMaterial({
     ...base,
+    defines:home.environment?{TOWN_LIGHTING:1}:{},
     uniforms: {
       ...fogUniforms,
+      ...home.environment?.uniforms,
       paint: {value: map},
       mirror: {value: home.reflection.texture},
       t: home.clock,

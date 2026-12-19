@@ -12,6 +12,7 @@ import {
   makeSlopeORingTexture
 } from './ground-textures.js'
 import {R} from '../runtime/physics/index.js'
+import {terraceMaterial,finishes} from '../render/terrace.js'
 
 const {PI, abs, atan2, cos, hypot, max, min, sin} = Math
 
@@ -58,26 +59,39 @@ function paint(w, h, draw) {
   return map
 }
 
-function shapes(parent) {
+const pigments=new Map([
+  [cedar,finishes.wood],[cedarDark,finishes.wood],[0x4f3641,finishes.wood],
+  [ink,finishes.iron],[steel,finishes.iron],[poleGrey,finishes.iron],
+  [warmLed,finishes.strip],[warmBulb,finishes.bulb],[0xffd584,finishes.bulb],
+  [vermilion,finishes.lacquer],[vermilionDark,finishes.lacquer],
+  ...hydrangeaColors.map(c=>[c,finishes.flower]),
+  ...foliageColors.map(c=>[c,finishes.leaf])
+])
+
+function shapes(parent,environment,lanterns) {
   const parts = new Map(), transform = new T.Object3D()
-  const add = geometry => (x, y, z, w, h, d, rgb, rx = 0, ry = 0, rz = 0) => {
+  const add = geometry => (x, y, z, w, h, d, rgb, rx = 0, ry = 0, rz = 0, kind = pigments.get(rgb)??finishes.stone) => {
     transform.position.set(x, y, z)
     transform.scale.set(w, h, d)
     transform.rotation.set(rx, ry, rz)
     transform.updateMatrix()
     if (!parts.has(geometry)) parts.set(geometry, [])
-    parts.get(geometry).push([transform.matrix.clone(), new T.Color(rgb)])
+    parts.get(geometry).push([transform.matrix.clone(), new T.Color(rgb),kind])
   }
   function finish() {
     if (!parts.size) return
-    const material = new T.MeshBasicMaterial({vertexColors: true})
+    const material = environment ? terraceMaterial(environment,lanterns) : new T.MeshBasicMaterial({vertexColors: true})
     for (const [geometry, list] of parts) {
-      const n = geometry.attributes.normal, colors = []
-      for (let j = 0; j < n.count; j++) {
-        const v = n.getY(j) > .55 ? 1.2 : n.getY(j) < -.55 ? .42 : n.getZ(j) > .4 ? .92 : .64
-        colors.push(v, v, v)
+      if(environment){
+        geometry.setAttribute('surface',new T.InstancedBufferAttribute(Float32Array.from(list,part=>part[2]),1))
+      }else{
+        const n = geometry.attributes.normal, colors = []
+        for (let j = 0; j < n.count; j++) {
+          const v = n.getY(j) > .55 ? 1.2 : n.getY(j) < -.55 ? .42 : n.getZ(j) > .4 ? .92 : .64
+          colors.push(v, v, v)
+        }
+        geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
       }
-      geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
       const group = new T.InstancedMesh(geometry, material, list.length)
       list.forEach(([m, c], i) => {
         group.setMatrixAt(i, m)
@@ -124,6 +138,7 @@ function makeGlowSprite(home, color, x, y, z, scale, opacity) {
   }))
   sprite.position.set(x, y, z)
   sprite.scale.set(scale, scale, 1)
+  if(home?.environment)sprite.onBeforeRender=()=>{sprite.material.opacity=opacity*home.environment.profile.lamps}
   return sprite
 }
 
@@ -295,7 +310,8 @@ function addUtilityPole(obj, x, baseY, z, h = 7.4, yaw = 0) {
 export function createTerrain({ground, objects, home, layout}) {
   const eastMaxX = (layout.activeMaxX + .5) * SIDE
   const westMinX = -SIDE / 2
-  const obj = shapes(objects)
+  const lanterns=[]
+  const obj = shapes(objects,home?.environment,lanterns)
   const stoneLightTex = makeAshlarFlagstoneTexture({tone: 'hill'})
   const stoneDarkTex = makeAshlarFlagstoneTexture({tone: 'hill-lane'})
   const waterfrontTex = makeAshlarFlagstoneTexture({tone: 'waterfront'})
@@ -303,7 +319,7 @@ export function createTerrain({ground, objects, home, layout}) {
   const asphaltTex = makeWetAsphaltTexture()
   const sidewalkTex = makeConcreteSidewalkTexture()
   const ishigakiTex = makeWeatheredStoneWallTexture({mossTop: true})
-  const wallFaceMat = new T.MeshBasicMaterial({map: ishigakiTex})
+  const wallFaceMat = home?.environment ? terraceMaterial(home.environment,lanterns,ishigakiTex) : new T.MeshBasicMaterial({map: ishigakiTex})
 
   // =========================================================================
   // 1. T+1 月见丘 (y = +4.2m, row = -3, -2, plus forward cliff terraces Z in [-24, -12])
@@ -525,7 +541,7 @@ export function createTerrain({ground, objects, home, layout}) {
     const cz = sideZ0 - (i + .5) * sideTread
     const topY = (i + 1) * sideRise
     const h = topY + .6
-    obj.box(sideCX, -.6 + h / 2, cz, sideW, h, sideTread + .02, i % 2 ? stoneMid : stoneLight)
+    obj.box(sideCX, -.6 + h / 2, cz, sideW, h, sideTread + .02, i % 2 ? stoneMid : stoneLight,0,0,0,finishes.step)
     // Recessed warm amber LED step riser strip
     obj.box(sideCX, topY - .038, cz + sideTread / 2 + .01, sideW - .24, .042, .035, warmLed)
   }
@@ -549,7 +565,7 @@ export function createTerrain({ground, objects, home, layout}) {
     const h = topY + .6
     // Mid-landing (踊り場) stone highlight on steps 10-11
     const stepColor = (i === 10 || i === 11) ? stoneLight : (i % 2 ? stoneMid : mossStone)
-    obj.box(alleyCX, -.6 + h / 2, cz, alleyW, h, alleyTread + .02, stepColor)
+    obj.box(alleyCX, -.6 + h / 2, cz, alleyW, h, alleyTread + .02, stepColor,0,0,0,finishes.step)
     obj.box(alleyCX, topY - .038, cz + alleyTread / 2 + .01, alleyW - .45, .038, .035, warmLed)
   }
   // Mossy cut-stone cheek walls + dark metal side handrails on both sides of 石阶横丁
@@ -574,6 +590,7 @@ export function createTerrain({ground, objects, home, layout}) {
     obj.cyl(lx, baseY + 1.45, lz, .045, 2.75, ink)
     obj.box(lx + dir * .24, baseY + 2.74, lz, .52, .05, .05, ink)
     // Hanging glowing chochin lantern
+    lanterns.push(new T.Vector3(lx+dir*.44,baseY+2.46,lz))
     obj.cyl(lx + dir * .44, baseY + 2.46, lz, .15, .38, 0xffd584)
     obj.cyl(lx + dir * .44, baseY + 2.66, lz, .11, .05, vermilionDark)
     obj.cyl(lx + dir * .44, baseY + 2.26, lz, .11, .05, vermilionDark)

@@ -9,7 +9,7 @@ import {createProfile} from '../runtime/storage/profile.js'
 import * as T from 'three'
 
 // The original corner occupies lot zero. Its shop interactions stay private to this module.
-export function createHomeBlock(scene,{storageBackend}={}){
+export function createHomeBlock(scene,{storageBackend,environment}={}){
   const pi=Math.PI, H=pi/2, {sin,cos}=Math, V=T.Vector3, col=c=>new T.Color(c)
   let seed=883
   const rand=()=> (seed=seed*16807%2147483647)/2147483647
@@ -225,7 +225,7 @@ export function createHomeBlock(scene,{storageBackend}={}){
   const riverReflection=new T.WebGLRenderTarget(512,384,{type:T.UnsignedByteType,samples:0})
   const clock={value:0}
   const mirrorY={value:0}
-  const wetHome={wetShader,reflection,clock,mirrorY}
+  const wetHome={wetShader,reflection,clock,mirrorY,environment}
   function surface(x,y,z,w,d,walk,draw){
     const paint=texture(2048,2048,(c,W,D)=>{
       c.scale(W/w,D/d);c.translate(w/2-x,d/2-z)
@@ -735,7 +735,7 @@ export function createHomeBlock(scene,{storageBackend}={}){
   })
   const drops=[],rings=[],legacyRainNodes=[]
   let legacyRainEnabled=true
-  const city=nightSky(texture,rect,disc,light,rand,pick)
+  const city=nightSky(texture,rect,disc,light,rand,pick,environment)
   scene.add(city)
   flush()
   // Keep the rain out of the shop. Each drop cycles between its own ceiling and surface.
@@ -808,5 +808,5 @@ export function createHomeBlock(scene,{storageBackend}={}){
     })
   }
 
-  return {ground,town,obstacles,radius,store,clock,reflection,riverReflection,mirrorY,mirror,city,moveRain,setLegacyRain,doors,signs,rand,wetShader,glowMap,storage:profile.storage}
+  return {ground,town,obstacles,radius,store,clock,reflection,riverReflection,mirrorY,mirror,city,moveRain,setLegacyRain,doors,signs,rand,wetShader,glowMap,storage:profile.storage,environment}
 }

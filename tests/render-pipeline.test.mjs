@@ -3,12 +3,13 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import {createPipeline} from '../src/render/pipeline.js'
 import {film,filmTarget} from '../src/render/film.js'
+import {createEnvironment} from '../src/render/environment.js'
 
-function fixture(){
+function fixture(environment){
   const scene=new T.Scene()
   scene.fog=new T.FogExp2()
   const view=new T.PerspectiveCamera()
-  const home={city:new T.Mesh(),mirror:view.clone(),mirrorY:{value:0},
+  const home={environment,city:new T.Mesh(),mirror:view.clone(),mirrorY:{value:0},
     reflection:new T.WebGLRenderTarget(),riverReflection:new T.WebGLRenderTarget()}
   const events=[],planes=[new T.Plane()]
   let active=null
@@ -55,6 +56,22 @@ test('静止视角仅节流镜面，相机移动、传送和调整窗口立即�
   for(const t of [home.reflection,home.riverReflection])t.addEventListener('dispose',()=>disposed++)
   pipeline.dispose()
   assert.equal(disposed,2)
+})
+
+test('干燥主街跳过湿地镜面，河堤仍能反射，转雨不沿用干燥缓存',()=>{
+  const env=createEnvironment('day')
+  const {pipeline,frame,events}=fixture(env)
+  pipeline.render(frame)
+  assert.ok(!events.includes('street'))
+  env.select('rain')
+  pipeline.render({...frame,ms:1})
+  assert.ok(events.splice(0).includes('street'))
+  env.select('night')
+  pipeline.render({...frame,ms:2,groundY:-2.395})
+  assert.ok(events.splice(0).includes('street'))
+  pipeline.invalidate()
+  pipeline.render({...frame,ms:3,walking:false})
+  assert.ok(events.includes('river')&&!events.includes('street'))
 })
 
 test('镜面绘制错误不泄露裁切平面、可见性或离屏目标，下帧可重试',()=>{

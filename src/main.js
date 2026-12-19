@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {createHandView} from './city/hand-view.js'
 import {createPipeline} from './render/pipeline.js'
+import {createEnvironment} from './render/environment.js'
 import {createDiningMenu} from './city/dining.js'
 import {createInput} from './runtime/input/index.js'
 import {createMemoryBackend} from './runtime/storage/index.js'
@@ -22,6 +23,9 @@ import * as townShops from 'town:shops'
 
 const {catalog,startAt,packs}=townShops
 const devShop=townShops.devShop??null
+const renderQuery=new URLSearchParams(location.search)
+const environment=createEnvironment(renderQuery.get('render')??(__RENDER_STUDY__?'day':'classic'))
+const quality=renderQuery.get('quality')
 
 const {sin,cos}=Math
 const FOG_COLOR=0x111a36
@@ -36,7 +40,7 @@ const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
 const layout=createLayout(catalog,{terraced:true})
 const flight=createFlight(catalog,startAt,reduceMotion,layout)
 const {camera}=flight
-const home=createHomeBlock(scene,{storageBackend:__RENDER_STUDY__?createMemoryBackend():undefined})
+const home=createHomeBlock(scene,{environment,storageBackend:__RENDER_STUDY__?createMemoryBackend():undefined})
 home.setLegacyRain?.(false)
 const {store,clock,mirror,moveRain,doors,signs,rand}=home
 const {audio}=store
@@ -172,7 +176,7 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
     })
   }
 },...packs])
-const pipeline=createPipeline({renderer,scene,home,street,hdr:new URLSearchParams(location.search).get('quality')==='hdr'})
+const pipeline=createPipeline({renderer,scene,home,street,hdr:quality==='hdr'||(!!environment&&quality!=='low')})
 function pick(view,x=0,y=0){
   // The original store keeps its own inventory, checkout and inspection modes.
   return store.pick(view,x,y)??street.pick(view,x,y)
@@ -447,7 +451,7 @@ function animate(ms){
     updateSelection()
   }
   const view=walking?walker:camera
-  const rain=.89+.245*sin(t*.071)+.102*cos(t*.21)
+  const rain=environment?.profile.rain??(.89+.245*sin(t*.071)+.102*cos(t*.21))
   runtime.update(Object.freeze({time:t,dt,rain}))
   if(!walking){
     const phase=t%15
@@ -456,12 +460,12 @@ function animate(ms){
   doors.forEach((d,i)=>d.position.set(-.725+(i?1:-1)*(.546+slide),0,.62))
   const brightness=.97+.029*sin(t*3.1)-(t%8.7<.13?.145:0)
   for(const s of signs)s.material.color.setScalar(brightness)
-  if(t>nextStorm){
+  if(rain>0 && t>nextStorm){
     nextStorm=t+67+rand()*45
     litUntil=t+.7;thunderAt=t+1.43
   }
   if(t>thunderAt){audio.play('thunder');thunderAt=Infinity}
-  const flash=reduceMotion.matches?0:Math.max(0,litUntil-t)**3
+  const flash=reduceMotion.matches||rain===0?0:Math.max(0,litUntil-t)**3
   moveRain(t,rain)
   street.updateWorldRain?.(view.position,t,rain)
   store.update(t,dt,walking?walker:null,inside,slide>.125,rain)
@@ -475,7 +479,7 @@ if(__RENDER_STUDY__){
   // so frame.view, world rain, reflections and the main view stay in sync.
   import('./render/study/index.js').then(({startStudy})=>{
     input.toggleView(false)
-    startStudy({renderer,scene,mirror,render(ms,[from,to],cut){
+    startStudy({renderer,scene,mirror,environment,hdr:pipeline.hdr,render(ms,[from,to],cut){
       walk.teleport(from[0],from[2],Math.atan2(from[0]-to[0],from[2]-to[2]))
       studyEye=()=>{
         walker.position.set(...from)

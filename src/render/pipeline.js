@@ -4,12 +4,12 @@ import {film} from './film.js'
 // A view may need several draws. Simulation and shop updates belong to the
 // caller and happen only once, before the first reflection.
 export function createPipeline({renderer,scene,home,street,hdr=false}){
-  const {reflection,riverReflection,mirrorY,mirror,city}=home
+  const {reflection,riverReflection,mirrorY,mirror,city,environment}=home
   const output=film(renderer,{hdr})
   const lastView=new T.Matrix4(),look=new T.Vector3()
   const clipPlane=new T.Plane(new T.Vector3(0,1,0),0)
   const clipPlanes=[clipPlane]
-  let lastReflection=-Infinity
+  let lastReflection=-Infinity,lastPreset
 
   function invalidate(){lastReflection=-Infinity}
   function resize(w,h,pixelRatio){
@@ -34,16 +34,19 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
     if(ms-lastReflection<=84&&lastView.equals(view.matrixWorld))return
     const previous=renderer.getRenderTarget()
     const planes=renderer.clippingPlanes
+    const dry=environment?.profile.wet===0
     street.mirrorPass(true)
     try{
       renderer.clippingPlanes=clipPlanes
       if(walking){
         const y=T.MathUtils.clamp(groundY,-3.4,4.2)
         mirrorY.value=lastReflection<0?y:mirrorY.value+(y-mirrorY.value)*Math.min(1,dt*10)
-        renderMirror(view,reflection,mirrorY.value)
+        // In dry weather the only remaining consumer is the canal. Its
+        // material already fades out the walking mirror above the waterfront.
+        if(!dry||mirrorY.value< -1)renderMirror(view,reflection,dry?-3.4:mirrorY.value)
       }else{
         mirrorY.value=0
-        renderMirror(view,reflection,0)
+        if(!dry)renderMirror(view,reflection,0)
         renderMirror(view,riverReflection,-3.4)
       }
       street.setReflectionMode({walking,mirrorY:mirrorY.value})
@@ -57,10 +60,20 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
   }
   function render({view,ms,dt,walking,groundY,inspecting,flash,aim}){
     const {y}=view.position
-    scene.fog.density=walking?.0048:T.MathUtils.lerp(.0042,.0017,T.MathUtils.smoothstep(y,8,62))
-    city.material.opacity=T.MathUtils.lerp(.95,.38,T.MathUtils.smoothstep(y,6,48))
-    city.visible=city.material.opacity>.01
-    city.position.set(view.position.x,-T.MathUtils.smoothstep(y,6,60)*14,view.position.z)
+    if(environment){
+      if(lastPreset!==environment.id){
+        invalidate()
+        lastPreset=environment.id
+      }
+      const {fog,density}=environment.profile
+      scene.fog.color.setHex(fog)
+      scene.fog.density=walking?density:T.MathUtils.lerp(density,.0022,T.MathUtils.smoothstep(y,7,58))
+    }else{
+      scene.fog.density=walking?.0048:T.MathUtils.lerp(.0042,.0017,T.MathUtils.smoothstep(y,8,62))
+      city.material.opacity=T.MathUtils.lerp(.95,.38,T.MathUtils.smoothstep(y,6,48))
+      city.visible=city.material.opacity>.01
+      city.position.set(view.position.x,-T.MathUtils.smoothstep(y,6,60)*14,view.position.z)
+    }
     view.updateMatrixWorld()
     if(!inspecting)reflections(view,ms,dt,walking,groundY)
     const target=walking?aim():null
@@ -68,6 +81,11 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
   }
   function dispose(){
     output.dispose()
+    if(environment){
+      city.geometry.dispose()
+      city.material.uniforms.windows.value.dispose()
+      city.material.dispose()
+    }
     reflection.dispose()
     riverReflection.dispose()
   }
