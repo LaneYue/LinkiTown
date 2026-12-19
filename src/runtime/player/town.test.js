@@ -91,3 +91,32 @@ test('相机读取脚底位姿，缓动与脚步反馈不改写世界坐标',()=
   assert.equal(steps,1)
   assert.equal(camera.rotation.y,.4)
 })
+
+test('高刷半步帧按物理剩余时间插值渲染位姿，不产生动停交替跳变',t=>{
+  const ctx=createScope('interp')
+  t.after(ctx.dispose)
+  const session=createWalk(ctx,street,{obstacles:[]})
+  const half=1/120
+  const samples=[]
+  for(let i=0;i<6;i++){
+    const {distance}=session.update({dt:half},{z:-1})
+    samples.push({z:session.viewPose.z,distance})
+  }
+  // Once physics advances, consecutive 120Hz frames must advance smoothly.
+  assert.ok(samples[2].z<samples[1].z && samples[3].z<samples[2].z,JSON.stringify(samples))
+  assert.ok(samples[4].z<samples[3].z && samples[5].z<samples[4].z,JSON.stringify(samples))
+  const d1=samples[2].distance,d2=samples[3].distance,d3=samples[4].distance
+  assert.ok(d1>0 && d2>0 && d3>0 && Math.abs(d1-d2)<1e-3 && Math.abs(d2-d3)<1e-3,JSON.stringify(samples))
+})
+
+test('启用动态效果时，相机步伐上下起伏随启停平滑衰减而不单帧归零',()=>{
+  const camera=new PerspectiveCamera()
+  const sync=createEye(camera,{play(){}},{matches:false})
+  const pose={x:0,y:0,z:0,pitch:0,yaw:0}
+  sync(pose,0,0)
+  sync({...pose,z:-.2},1/60,.2)
+  const moving=Math.abs(camera.position.y-1.575)
+  sync({...pose,z:-.2},1/60,0)
+  const stopped=Math.abs(camera.position.y-1.575)
+  assert.ok(moving>0 && stopped>0 && stopped<moving,JSON.stringify({moving,stopped}))
+})

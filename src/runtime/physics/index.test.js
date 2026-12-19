@@ -18,8 +18,11 @@ test('初始化幂等，物理保留小数步且限制后台恢复追帧', t => 
   const log = []
   const frame = dt => sim.update({time: 9, dt}, step => log.push(step))
   assert.equal(frame(.007), 0)
+  assert.ok(Math.abs(sim.alpha - .7) < 1e-6)
   assert.equal(frame(.017), 2)
+  assert.ok(Math.abs(sim.alpha - .4) < 1e-6)
   assert.equal(frame(.006), 1)
+  assert.ok(Math.abs(sim.alpha) < 1e-6)
   assert.deepEqual(log, [.01, .01, .01])
   assert.equal(frame(60), 8)
   assert.equal(frame(0), 0)

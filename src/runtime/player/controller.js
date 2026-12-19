@@ -6,6 +6,7 @@ const halfHeight=.85, gap=.008
 export function createPlayer(ctx,physics,{spawn,radius=.21,canWalk=()=>true}){
   const {world}=physics
   const pose={x:spawn.x,y:spawn.y,z:spawn.z,yaw:spawn.yaw??0,pitch:spawn.pitch??0}
+  const prev={x:pose.x,y:pose.y,z:pose.z,yaw:pose.yaw}
   const actor=physics.body({
     type:'kinematic',shape:new R.Capsule(halfHeight-radius,radius),
     position:{x:pose.x,y:pose.y+halfHeight+gap,z:pose.z}
@@ -24,10 +25,12 @@ export function createPlayer(ctx,physics,{spawn,radius=.21,canWalk=()=>true}){
   let vertical=0
   function look(yaw,pitch){
     pose.yaw+=yaw
+    prev.yaw+=yaw
     pose.pitch=Math.max(-1.48,Math.min(1.48,pose.pitch+pitch))
   }
   function step(dt,{x=0,z=0,turn=0},speed=2.4){
-    look(turn*dt*2.1,0)
+    prev.x=pose.x;prev.y=pose.y;prev.z=pose.z;prev.yaw=pose.yaw
+    pose.yaw+=turn*dt*2.1
     const scale=dt*speed/Math.max(1,Math.hypot(x,z))
     const cos=Math.cos(pose.yaw),sin=Math.sin(pose.yaw)
     const dx=(x*cos+z*sin)*scale,dz=(z*cos-x*sin)*scale
@@ -46,5 +49,5 @@ export function createPlayer(ctx,physics,{spawn,radius=.21,canWalk=()=>true}){
     actor.body.setNextKinematicTranslation({x:pose.x,y:pose.y+halfHeight+gap,z:pose.z})
     return Math.hypot(delta.x,delta.z)
   }
-  return {pose,step,look}
+  return {pose,prev,step,look}
 }

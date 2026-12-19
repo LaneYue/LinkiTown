@@ -103,7 +103,7 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
       const {opening,inside:indoors,distance}=walk.update(frame,input.motion())
       slide=opening
       inside=indoors
-      eye(walk.pose,frame.dt,distance)
+      eye(walk.viewPose,frame.dt,distance)
     }}
   }
 },{
@@ -183,7 +183,7 @@ function resize(){
   const w=Math.max(1,innerWidth),h=Math.max(1,innerHeight)
   renderer.setPixelRatio(Math.min(2,devicePixelRatio,2070/Math.max(w,h)))
   renderer.setSize(w,h)
-  const s=Math.min(1,1344/w,1000/h)
+  const s=Math.min(1,960/w,720/h)
   reflection.setSize(Math.round(w*s),Math.round(h*s))
   // A resize while walking must preserve the exact aerial pose for Esc.
   flight.resize(w,h,{reframe:!input.walking})
@@ -227,7 +227,7 @@ function animate(ms){
   city.visible=city.material.opacity>0
   city.position.set(view.position.x,0,view.position.z)
   view.updateMatrixWorld()
-  if(ms-lastReflection>84 || !lastView.equals(view.matrixWorld)){
+  if(!store.inspecting && (ms-lastReflection>84 || !lastView.equals(view.matrixWorld))){
     lastView.copy(view.matrixWorld)
     lastReflection=ms
     mirror.copy(view)
