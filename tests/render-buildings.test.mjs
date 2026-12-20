@@ -5,6 +5,9 @@ import {registerBuilding} from '../src/render/buildings.js'
 import {createEnvironment} from '../src/render/environment.js'
 import {createSunMap,sunLayer} from '../src/render/sun.js'
 import {createStreet} from '../src/city/street.js'
+import {mountShop} from '../src/city/shop.js'
+import {createShop as inariyu} from '../shops/inariyu/index.js'
+import inariyuMeta from '../shops/inariyu/shop.json' with {type:'json'}
 
 const wall=()=>new T.Mesh(new T.BoxGeometry(4,3,.2),new T.MeshBasicMaterial())
 const casts=m=>m.layers.isEnabled(sunLayer)
@@ -79,4 +82,49 @@ test('台地和四朝向投影在图内，转动视角复用，改建、增删�
   sun.bake()
   assert.equal(count,7)
   assert.ok(!casts(shell))
+})
+
+test('稲荷湯从街上或店内首次烘焙，进出休息区、浴室和借还伞都复用相同投影',t=>{
+  const env=createEnvironment('day',{shadows:true})
+  const scene=new T.Scene()
+  let borrow
+  const shop=mountShop(inariyuMeta,ctx=>inariyu({...ctx,interact(mesh,use,range){
+    if(mesh.name==='貸し傘')borrow=use
+    ctx.interact(mesh,use,range)
+  }}),()=>{},{},undefined,{environment:env})
+  scene.add(shop.root)
+  const building=registerBuilding(shop.root,env)
+  function visibleCasters(){
+    const ids=[]
+    scene.traverseVisible(node=>{if(node.isMesh&&casts(node))ids.push(node.id)})
+    return ids
+  }
+  const bakes=[]
+  const sun=createSunMap({getRenderTarget(){},setRenderTarget(){},render(){bakes.push(visibleCasters())}},scene,env.uniforms)
+  t.after(()=>{sun.dispose();building.dispose();shop.dispose()})
+  let time=0
+  function visit(z){
+    shop.update(time+=.016,.016,new T.Vector3(1.2,.159,z))
+    const names=new Set()
+    scene.traverseVisible(node=>{if(node.name)names.add(node.name)})
+    assert.equal(names.has('冷蔵庫'),z<1.96&&z> -2.98)
+    assert.equal(names.has('カラン · 坐洗淋浴'),z<.1&&z> -5.91)
+    sun.bake()
+    assert.deepEqual(visibleCasters(),bakes[0])
+  }
+  visit(3)
+  assert.ok(bakes[0].length>0)
+  visit(1)
+  visit(-4)
+  visit(3)
+  assert.equal(bakes.length,1)
+  sun.invalidate()
+  visit(-1)
+  visit(3)
+  borrow()
+  visit(3)
+  borrow()
+  visit(-1)
+  assert.equal(bakes.length,2)
+  assert.deepEqual(bakes[1],bakes[0])
 })

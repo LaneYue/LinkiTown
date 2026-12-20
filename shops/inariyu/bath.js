@@ -7,6 +7,7 @@ export function baths(s,visit){
   const {wet:g,outer,box:b,rod,ball,cyl,surface,unit,wall,panel,paint,halo,ring}=s
   const lights=unit(g)
   const fixtures={...s,wet:unit(g)}
+  fixtures.wet.userData.moving=true
   s.tick(({player})=>{
     fixtures.wet.visible=!player||(Math.abs(player.x)<5.81&&player.z<.1&&player.z> -5.91)
   })
