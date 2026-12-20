@@ -9,14 +9,6 @@ import {createJazz} from './jazz.js'
 import {createService,menu,types,STEPS} from './service.js'
 import {photos} from './photos.js'
 
-function block(parent,n,dimensions,position,color,ops={}) {
-  const mesh=new T.Mesh(new T.BoxGeometry(...dimensions),
-    new T.MeshBasicMaterial({color,...ops}))
-  mesh.position.set(...position)
-  mesh.name=n
-  parent.add(mesh)
-  return mesh
-}
 function adjustText(sign,name,yaw=0){
   sign.name=name;sign.rotation.y=yaw;return sign
 }
@@ -27,6 +19,18 @@ const items=menu.map(({id,sku,group,label,detail,priceJPY,course})=>({
 }))
 
 export function createShop(ctx){
+  const block=(parent,n,dimensions,position,color,ops={})=>{
+    const {surface,roughness,metalness,emissiveIntensity,...basicOps}=ops
+    const mat=surface&&ctx.material
+      ?ctx.material({surface,color,roughness,metalness,emissiveIntensity,...basicOps,
+          castShadow:false,receiveShadow:surface!=='glass'&&surface!=='emissive'})
+      :new T.MeshBasicMaterial({color,...basicOps})
+    const mesh=new T.Mesh(new T.BoxGeometry(...dimensions),mat)
+    mesh.position.set(...position)
+    mesh.name=n
+    parent.add(mesh)
+    return mesh
+  }
   const shell=buildShell(ctx),room=buildInterior(ctx),machine=mountCoffeeStation(ctx)
   const jazz=createJazz(),service=createService(ctx.state,ctx.storage)
   const root=ctx.root
@@ -36,11 +40,11 @@ export function createShop(ctx){
   const [dx,dy,dz]=room.display
 
   const desk=orderDesk(root,room.counter)
-  const pickupMat=block(root,'sonder-pickup-mat',[.404,.008,.35],[x-.094,y+.004,z-.23],0x5e5746)
+  const pickupMat=block(root,'sonder-pickup-mat',[.404,.008,.35],[x-.094,y+.004,z-.23],0x5e5746,{surface:'fabric'})
   const pickupTray=new T.Group();pickupTray.name='sonder-ready-tray'
   pickupTray.position.set(x-.094,y+.013,z-.23);root.add(pickupTray)
-  block(pickupTray,'low sides double-woven tray',[.38,.013,.313],[0,.008,0],0x4c3a25)
-  block(pickupTray,'natural linen lined tray',[.357,.004,.287],[0,.017,0],0xc0a682)
+  block(pickupTray,'low sides double-woven tray',[.38,.013,.313],[0,.008,0],0x4c3a25,{surface:'wood'})
+  block(pickupTray,'natural linen lined tray',[.357,.004,.287],[0,.017,0],0xc0a682,{surface:'fabric'})
   const selfServe=mountSelfServe(ctx,startMood)
   let savingBite=false
   function serveWater(){
@@ -62,18 +66,18 @@ export function createShop(ctx){
 
   const caseGroup=new T.Group();caseGroup.name='sonder-pastry-case'
   caseGroup.position.set(dx,dy,dz-.20);root.add(caseGroup)
-  const glass={transparent:true,opacity:.065,depthWrite:false}
-  block(caseGroup,'pastry case smoked silver plinth',[.58,.026,.70],[0,.013,0],0x756754)
+  const glass={surface:'glass',transparent:true,opacity:.065,depthWrite:false}
+  block(caseGroup,'pastry case smoked silver plinth',[.58,.026,.70],[0,.013,0],0x756754,{surface:'metal',roughness:.35})
   block(caseGroup,'glass cake counter lid',[.572,.013,.68],[0,.226,0],0xc5d7c7,glass)
   block(caseGroup,'glass cake counter aisle pane',[.012,.208,.67],[.281,.119,0],0x9dbeb4,glass)
   block(caseGroup,'glass cake counter nose',[.56,.208,.01],[0,.119,.343],0xafc8c4,glass)
   for(const a of [-1,1]) for(const b of [-1,1])
-    block(caseGroup,'brass glass case post',[.012,.214,.012],[a*.274,.119,b*.334],0x938067)
-  block(caseGroup,'pastry case warm edge',[.012,.013,.68],[.278,.227,0],0xffd69c)
+    block(caseGroup,'brass glass case post',[.012,.214,.012],[a*.274,.119,b*.334],0x938067,{surface:'metal'})
+  block(caseGroup,'pastry case warm edge',[.012,.013,.68],[.278,.227,0],0xffd69c,{surface:'emissive',emissiveIntensity:.85})
   for(const [id,d] of [['fig',-.135],['citrus',.135]]){
     const sweet=product(id);sweet.scale.setScalar(.90);sweet.position.set(0,.029,d);sweet.rotation.y=Math.PI*.45;caseGroup.add(sweet)
   }
-  adjustText(ctx.sign('今日のケーキ',dx+.307,dy+.067,dz-.155,.335,.107,paper),'sonder-cake-menu',Math.PI/2)
+  adjustText(ctx.sign('今日のケーキ',dx+.307,dy+.067,dz-.155,.335,.107,{...paper,surface:'emissive',emissiveIntensity:.88}),'sonder-cake-menu',Math.PI/2)
   const recycle=new T.Group();recycle.name='retained table props';recycle.visible=false
   root.add(recycle)
   const cached=new Map()

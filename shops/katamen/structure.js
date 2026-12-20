@@ -75,18 +75,31 @@ export function structure(ctx) {
     if(typeof ctx.cuboid==='function')ctx.cuboid(x,y,z,w,h,d,{blocksSight})
     else ctx.block(x,z,w,d)
   }
+  const litActive=Boolean(ctx.material&&ctx.lighting?.active)
   const material=(params={})=>new THREE.MeshBasicMaterial({vertexColors:true,...params})
+  const concreteMap=grainTexture(26,false)
   const opaque=material()
-  const concrete=material({map:grainTexture(26,false)})
+  const concrete=material({map:concreteMap})
   const floor=material({map:grainTexture(31,true)})
-  const glazed=material({map:glassTexture(),transparent:true,opacity:.88,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true})
-  const bright=material({toneMapped:false})
+  const extConcrete=litActive
+    ?ctx.material({surface:'stone',map:concreteMap,colorSpace:'srgb',color:0xffffff,vertexColors:true,roughness:.80,castShadow:true,receiveShadow:true})
+    :concrete
+  const extMetal=litActive
+    ?ctx.material({surface:'metal',color:0xffffff,vertexColors:true,roughness:.34,metalness:.72,castShadow:true,receiveShadow:true})
+    :opaque
+  const glazed=litActive
+    ?ctx.material({surface:'glass',map:glassTexture(),colorSpace:'srgb',opacity:.88,transparent:true,depthWrite:false,side:THREE.DoubleSide,castShadow:false,receiveShadow:false})
+    :material({map:glassTexture(),transparent:true,opacity:.88,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true})
+  glazed.forceSinglePass=true
+  const bright=litActive
+    ?ctx.material({surface:'emissive',color:0xffffff,vertexColors:true,emissive:0xffffff,emissiveIntensity:1,castShadow:false,receiveShadow:false})
+    :material({toneMapped:false})
   const beamMat=material({transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true})
 
   // Bake the pavilion's own light, so e.g. the pale table reflections do not
   // recolor the street. A couple of hundred small trim pieces cost one draw.
-  function batch(mat) {
-    const pos=[],uv=[],col=[],ix=[]
+  function batch(mat,{unlitAlbedo=false,shadow=null}={}) {
+    const pos=[],nor=[],uv=[],col=[],ix=[]
     function add(g,x,y,z,w,h,d,c,rx=0,ry=0,rz=0,opts={}) {
       const {position,normal,uv:source}=g.attributes
       const start=pos.length/3, [uScale,vScale]=opts.tiles??[1,1]
@@ -94,9 +107,10 @@ export function structure(ctx) {
       for(let i=0;i<position.count;i++){
         p.set(position.getX(i)*w,position.getY(i)*h,position.getZ(i)*d).applyQuaternion(q)
         p.x+=x;p.y+=y;p.z+=z
-        n.fromBufferAttribute(normal,i).applyQuaternion(q)
-        const l=opts.light ? opts.light(p,n) : .70+.26*Math.max(0,n.y)+.052*n.x+.05*n.z
+        n.fromBufferAttribute(normal,i).applyQuaternion(q).normalize()
+        const l=unlitAlbedo?1:(opts.light ? opts.light(p,n) : .70+.26*Math.max(0,n.y)+.052*n.x+.05*n.z)
         pos.push(p.x,p.y,p.z)
+        nor.push(n.x,n.y,n.z)
         uv.push(source.getX(i)*uScale+(opts.u??.002),source.getY(i)*vScale+(opts.v??.003))
         col.push(temp.r*l,temp.g*l,temp.b*l)
       }
@@ -110,18 +124,23 @@ export function structure(ctx) {
       if(!pos.length)return null
       const g=new THREE.BufferGeometry()
       g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3))
+      g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3))
       g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))
       g.setAttribute('color',new THREE.Float32BufferAttribute(col,3))
       g.setIndex(ix);g.computeBoundingSphere()
       const model=new THREE.Mesh(g,mat)
       model.name=name;model.renderOrder=order
       parent.add(model)
+      if(shadow&&ctx.lighting)ctx.lighting.markShadow(model,shadow)
       return model
     }
     return {add,box,pane,cyl,pipe,finish}
   }
   const Solid=batch(opaque), Cast=batch(concrete), Floor=batch(floor)
-  const Glass=batch(glazed), Light=batch(bright)
+  const ExtCast=batch(extConcrete,{unlitAlbedo:litActive,shadow:{cast:true,receive:true,dynamic:false}})
+  const ExtMetal=batch(extMetal,{unlitAlbedo:litActive,shadow:{cast:true,receive:true,dynamic:false}})
+  const Glass=batch(glazed,{unlitAlbedo:litActive,shadow:{cast:false,receive:false,dynamic:false}})
+  const Light=batch(bright,{unlitAlbedo:litActive,shadow:{cast:false,receive:false,dynamic:false}})
   const basic={light:()=>1}
   const exterior=(p,n)=>.56+Math.max(0,n.y)*.24+Math.max(0,n.z)*.12+.044*n.x
   const wallLight=(p,n)=>{
@@ -160,7 +179,7 @@ export function structure(ctx) {
   // Solid concrete outside, subdivided, light-baked faces just inside.
   const backZ=-5.844,sideX=3.686,frontZ=FACADE
   for(const s of [-1,1]){
-    Cast.box(s*sideX,1.595,-1.788,.171,3.18,8.077,palette.concreteOutside,{tiles:[4,2],light:exterior})
+    ExtCast.box(s*sideX,1.595,-1.788,.171,3.18,8.077,palette.concreteOutside,{tiles:[4,2],light:exterior})
     Cast.pane(s*3.598,1.575,-1.788,7.942,3.15,palette.concreteInside,0,-s*PI/2,{tiles:[5,2.1],light:wallLight,wash:true})
     physical(s*sideX,1.59,-1.78,.171,3.18,8.10)
     Solid.box(s*3.584,.052,-1.76,.035,.096,7.84,0x747878)
@@ -170,44 +189,44 @@ export function structure(ctx) {
       for(const yy of [.37,1.85,2.59])
         Solid.add(tubeUnit,s*3.594,yy,z,.010,.003,.010,0x999c98,0,0,-s*PI/2)
   }
-  Cast.box(0,1.59,backZ,7.542,3.18,.168,palette.concreteOutside,{tiles:[5,2.2],light:exterior})
+  ExtCast.box(0,1.59,backZ,7.542,3.18,.168,palette.concreteOutside,{tiles:[5,2.2],light:exterior})
   Cast.pane(0,1.575,-5.756,7.198,3.15,palette.concreteInside,0,0,{tiles:[4.7,2.2],light:wallLight,wash:true})
   physical(0,1.59,backZ,7.542,3.18,.168)
   Solid.box(0,.052,-5.733,7.18,.096,.044,0x747878)
   for(const x of [-2.40,0,2.40])Solid.box(x,1.59,-5.755,.005,3.15,.007,0x9a9d98)
 
   // Roof and front lintel align with the 2.61 m glazing head.
-  Solid.box(0,3.234,-1.77,7.527,.189,8.304,palette.cap)
+  ExtMetal.box(0,3.234,-1.77,7.527,.189,8.304,palette.cap)
   Solid.box(0,3.119,-1.767,7.210,.062,7.974,palette.ceiling)
-  Cast.box(0,2.879,2.168,7.543,.535,.28,palette.concreteOutside,{tiles:[5,.35],light:exterior})
+  ExtCast.box(0,2.879,2.168,7.543,.535,.28,palette.concreteOutside,{tiles:[5,.35],light:exterior})
   Cast.pane(0,2.869,2.026,7.199,.513,palette.concreteInside,0,PI,{tiles:[5,.35],light:wallLight,wash:true})
   physical(0,2.89,2.169,7.53,.52,.27)
   // As the legal façade is close to the plot line, the steel brow overhangs
   // by a short amount rather than overhanging the public movement lane.
-  Solid.box(0,3.022,2.337,7.71,.095,.305,palette.ink)
-  Solid.box(0,3.065,2.452,7.72,.019,.079,palette.steel)
-  Solid.box(0,2.979,2.445,7.705,.025,.09,0x222932)
-  Solid.box(0,3.341,2.244,7.507,.033,.216,palette.cap)
+  ExtMetal.box(0,3.022,2.337,7.71,.095,.305,palette.ink)
+  ExtMetal.box(0,3.065,2.452,7.72,.019,.079,palette.steel)
+  ExtMetal.box(0,2.979,2.445,7.705,.025,.09,0x222932)
+  ExtMetal.box(0,3.341,2.244,7.507,.033,.216,palette.cap)
   for(const x of [-3.48,3.48]){
-    Cast.box(x,1.31,frontZ,.43,2.62,.254,palette.concreteOutside,{tiles:[.33,1.9],light:exterior})
+    ExtCast.box(x,1.31,frontZ,.43,2.62,.254,palette.concreteOutside,{tiles:[.33,1.9],light:exterior})
     physical(x,1.31,frontZ,.43,2.62,.254)
-    Solid.box(x,.070,frontZ+.043,.429,.13,.22,0x929da5)
+    ExtMetal.box(x,.070,frontZ+.043,.429,.13,.22,0x929da5)
   }
   for(const x of [-.986,.986]){
-    Cast.box(x,1.31,frontZ,.162,2.62,.251,palette.concreteOutside,{tiles:[.18,1.95],light:exterior})
+    ExtCast.box(x,1.31,frontZ,.162,2.62,.251,palette.concreteOutside,{tiles:[.18,1.95],light:exterior})
     physical(x,1.31,frontZ,.163,2.62,.251)
-    Solid.box(x,.062,frontZ+.043,.164,.114,.219,0x89949e)
+    ExtMetal.box(x,.062,frontZ+.043,.164,.114,.219,0x89949e)
   }
 
   // Fixed display glass also blocks interaction rays from the street.
   for(const s of [-1,1]){
     const z=2.213,mid=s*2.168,w=2.205,gap=.04
-    Solid.box(mid,.039,z,w,.073,.071,palette.ink)
-    Solid.box(mid,2.571,z,w,.073,.071,palette.ink)
-    for(const x of [s*1.068,mid,s*3.268])Solid.box(x,1.306,z,.037,2.608,.078,palette.ink)
+    ExtMetal.box(mid,.039,z,w,.073,.071,palette.ink)
+    ExtMetal.box(mid,2.571,z,w,.073,.071,palette.ink)
+    for(const x of [s*1.068,mid,s*3.268])ExtMetal.box(x,1.306,z,.037,2.608,.078,palette.ink)
     for(const x of [mid-s*w*.25,mid+s*w*.25])
       Glass.pane(x,1.303,z+.009,w*.5-gap,2.467,0xffffff,0,0,basic)
-    for(const y of [.075,2.535])Solid.box(mid,y,z+.04,w-.045,.010,.007,palette.glassEdge)
+    for(const y of [.075,2.535])ExtMetal.box(mid,y,z+.04,w-.045,.010,.007,palette.glassEdge)
     physical(mid,1.3,z,w,2.6,.061)
   }
   // The vestibule uses minimal clear side glazing and another pair of slim,
@@ -248,7 +267,8 @@ export function structure(ctx) {
       const width=span*.5, center=s*width*.5
       parent.position.set(center,0,z)
       shell.add(parent)
-      const trim=batch(opaque), pane=batch(glazed)
+      const trim=batch(extMetal,{unlitAlbedo:litActive,shadow:{cast:false,receive:true,dynamic:true}})
+      const pane=batch(glazed,{unlitAlbedo:litActive,shadow:{cast:false,receive:false,dynamic:true}})
       for(const x of [-width*.5+.011,width*.5-.011])trim.box(x,height*.5,0,.025,height,.041,palette.ink)
       for(const y of [.026,height-.026])trim.box(0,y,0,width,.046,.042,palette.ink)
       pane.pane(0,height*.5,.002,width-.032,height-.083,0xf1f9ff,0,0,basic)
@@ -314,6 +334,8 @@ export function structure(ctx) {
     Shine.pane(x,.016,2.368,w,.247,c,-PI/2,0,basic)
   Solid.finish('Pavilion frames and detail')
   Cast.finish('Fair-faced terrazzo concrete')
+  ExtCast.finish('Exterior fair-faced concrete')
+  ExtMetal.finish('Exterior steel brow and frames')
   Floor.finish('Sound-lock and polished floor')
   Light.finish('Soft-grid luminaires and fixed letters')
   Glass.finish('Thin neutral storefront glazing',shell,2)
