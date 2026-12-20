@@ -342,7 +342,7 @@ function makeShellShaders(lighting){
           vec3 gloss=vec3(.41,.58,.76)*spec*(sharp*.48+fres*sky)*mix(.35,1.,uLamps);
           gloss+=spec*vec3(.52,.26,.079)*hot*(.22+fres);
           float winFront=smoothstep(-3.6,1.,p.z)*.34;
-          float winSky=step(.25,p.x)*smoothstep(-4.1,-5.4,p.z)*.52;
+          float winSky=step(.25,p.x)*(1.-smoothstep(-5.4,-4.1,p.z))*.52;
           float winExposure=max(winFront,winSky);
           float nlIn=dot(Nw,uSun);
           float visIn=townShadowVisibility(vTownWorldPos,Nw,nlIn);

@@ -3,6 +3,18 @@ import * as T from 'three'
 // Only opt-in static world meshes. Train, avatars and shop doors are not baked.
 export const sunLayer=1
 
+const shadowVersions=new WeakMap()
+
+// Bump the static shadow cache version whenever shadow casters mount, unmount
+// or toggle sunLayer membership, without adding non-uniform keys to uniforms.
+export function invalidateSunMap(target){
+  const uniforms=target?.uniforms??target
+  if(!uniforms||typeof uniforms!=='object')return 0
+  const next=(shadowVersions.get(uniforms)??0)+1
+  shadowVersions.set(uniforms,next)
+  return next
+}
+
 export function createSunMap(renderer,scene,uniforms){
   const size=2048
   const camera=new T.OrthographicCamera(-53,53,53,-53,.1,164)
@@ -14,9 +26,12 @@ export function createSunMap(renderer,scene,uniforms){
   const map=new T.WebGLRenderTarget(size,size,{depthTexture:depth})
   const material=new T.MeshDepthMaterial({side:T.DoubleSide,colorWrite:false})
   const last=new T.Vector3()
+  let lastVersion=-1
+  function invalidate(){lastVersion=-1}
   function bake(){
     const direction=uniforms.uSun.value
-    if(!uniforms.uCast.value||direction.equals(last))return
+    const version=shadowVersions.get(uniforms)??0
+    if(!uniforms.uCast.value||(direction.equals(last)&&version===lastVersion))return
     camera.position.copy(center).addScaledVector(direction,82)
     camera.lookAt(center)
     camera.updateMatrixWorld()
@@ -29,6 +44,7 @@ export function createSunMap(renderer,scene,uniforms){
       uniforms.uSunDepth.value=depth
       uniforms.uShadowTexel.value=1/size
       last.copy(direction)
+      lastVersion=version
     }finally{
       scene.overrideMaterial=override
       renderer.setRenderTarget(previous)
@@ -40,7 +56,7 @@ export function createSunMap(renderer,scene,uniforms){
     map.dispose()
     material.dispose()
   }
-  return {bake,dispose}
+  return {bake,invalidate,dispose}
 }
 
 // Fixed light-space projection prevents camera-dependent swimming on the steps.

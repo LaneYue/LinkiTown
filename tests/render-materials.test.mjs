@@ -81,6 +81,40 @@ test('P0-2: ctx.box 保留旧签名与默认顶点预着色，显式受光模式
   shop.dispose()
 })
 
+test('P0-2: ctx.box({surface:"glass"}) 未显式传 opacity 时保留玻璃默认透明度 0.32（实验与经典一致）',()=>{
+  const env=createEnvironment('day',{shadows:true})
+  let litGlass,litOverride,legacyDefault
+  const litShop=mountShop(demo,ctx=>{
+    litGlass=ctx.box(-1.2,1.2,-2,1.4,2,.06,0xb8d4e0,{surface:'glass'})
+    litOverride=ctx.box(1.2,1.2,-2,1.4,2,.06,0xb8d4e0,{surface:'glass',opacity:.6})
+    legacyDefault=ctx.box(-3,1,-3,.8,2,.2,0x8899aa)
+  },()=>{},{},undefined,{environment:env})
+
+  assert.equal(litGlass.material.defines.TOWN_GLASS,1)
+  assert.equal(litGlass.material.transparent,true)
+  assert.equal(litGlass.material.depthWrite,false)
+  assert.equal(litGlass.material.uniforms.uOpacity.value,MATERIAL_PRESETS.glass.opacity)
+  assert.equal(litGlass.castShadow,false)
+  assert.equal(litGlass.layers.isEnabled(sunLayer),false)
+  assert.equal(litOverride.material.uniforms.uOpacity.value,.6)
+  assert.equal(legacyDefault.material.opacity,1)
+  assert.equal(legacyDefault.material.transparent,false)
+  assert.equal(legacyDefault.material.depthWrite,true)
+  litShop.dispose()
+
+  let classicGlass,classicOverride
+  const classicShop=mountShop(demo,ctx=>{
+    classicGlass=ctx.box(-1.2,1.2,-2,1.4,2,.06,0xb8d4e0,{surface:'glass'})
+    classicOverride=ctx.box(1.2,1.2,-2,1.4,2,.06,0xb8d4e0,{surface:'glass',opacity:.6})
+  },()=>{})
+  assert.ok(classicGlass.material.isMeshBasicMaterial)
+  assert.equal(classicGlass.material.transparent,true)
+  assert.equal(classicGlass.material.depthWrite,false)
+  assert.equal(classicGlass.material.opacity,MATERIAL_PRESETS.glass.opacity)
+  assert.equal(classicOverride.material.opacity,.6)
+  classicShop.dispose()
+})
+
 test('P0-2: 颜色空间、纹理与自定义 Mesh 材质覆盖校验',()=>{
   const srgbTex=new T.DataTexture(new Uint8Array([128,128,128,255]),1,1)
   const linearTex=new T.DataTexture(new Uint8Array([128,128,128,255]),1,1)

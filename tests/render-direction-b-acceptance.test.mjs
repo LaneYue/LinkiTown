@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import {join} from 'node:path'
 import {createEnvironment} from '../src/render/environment.js'
-import {sunLayer} from '../src/render/sun.js'
+import {createSunMap,sunLayer} from '../src/render/sun.js'
 import {mountShop} from '../src/city/shop.js'
 import {createStreet} from '../src/city/street.js'
 import {createLayout} from '../src/city/layout.js'
@@ -66,15 +66,100 @@ test('P1-1: Sonder 完整迁移后响应主光与阴影，玻璃与电动移门�
   assert.equal(depthDisposed,0)
   assert.equal(shop.root.children.length,0)
 
-  // 低画质路径下不绑定 uSunDepth，不启用 TOWN_SHADOWS
+  // 验证 Sonder 外壳与室内着色器天窗补光不存在反序 smoothstep(edge0 >= edge1)
+  const checkShaderSmoothstep=(source,label)=>{
+    for(const match of source.matchAll(/smoothstep\(\s*(-?\d*\.?\d+)\s*,\s*(-?\d*\.?\d+)\s*,/g)){
+      const a=Number(match[1]),b=Number(match[2])
+      assert.ok(a<b,`${label} 存在反序 smoothstep(${a}, ${b}, ...)`)
+    }
+  }
   const lowEnv=createEnvironment('rain',{shadows:false})
   const lowShop=mountShop(meta,createShop,()=>{},{},undefined,{environment:lowEnv})
   const lowOpaque=lowShop.root.getObjectByName('Sonder / stone, oak, awning & planted steps')
+  checkShaderSmoothstep(lowOpaque.material.fragmentShader,'Sonder shell')
+  const interiorMesh=lowShop.root.children.find(n=>n.isMesh&&n.material?.fragmentShader?.includes('winOpen'))
+  assert.ok(interiorMesh,'未找到 Sonder 室内材质网格')
+  checkShaderSmoothstep(interiorMesh.material.fragmentShader,'Sonder interior')
   assert.equal(lowOpaque.material.defines.TOWN_SHADOWS,undefined)
   assert.equal(lowOpaque.material.uniforms.uSunDepth,undefined)
   assert.equal(lowOpaque.layers.isEnabled(sunLayer),false)
   lowShop.dispose()
   depthTex.dispose()
+})
+
+test('P0-1/P3-2: 固定光向下先烘焙再因异常移除店铺，下一帧重新烘焙且不再包含已移除店铺',t=>{
+  t.mock.method(console,'error',()=>{})
+  const env=createEnvironment('day',{shadows:true})
+  const scene=new T.Scene()
+  const home={
+    environment:env,ground:new T.Group(),town:new T.Group(),city:new T.Group(),
+    glowMap:new T.Texture(),reflection:{texture:new T.Texture()},riverReflection:{texture:new T.Texture()},
+    clock:{value:0},store:{announce(){}}
+  }
+  scene.add(home.ground,home.town)
+
+  let failFirst=false
+  const catalog=[1,2].map(lot=>({
+    meta:{apiVersion:1,id:'shadow-shop-'+lot,lot,name:'阴影店 '+lot,author:'测试',indoor:[-3,-3,3,1]},
+    factory:()=>ctx=>{
+      const wall=ctx.box(0,1.2,-3,2.4,2.4,.3,0x9fa3a8,{surface:'stone',solid:true})
+      wall.name='caster-wall-'+lot
+      return {
+        update(){
+          if(lot===1&&failFirst)throw Error('simulated runtime failure')
+        }
+      }
+    }
+  }))
+
+  const street=createStreet(scene,home,catalog,'shadow-shop-1')
+  const bakedSnapshots=[]
+  let target=null
+  const sun=createSunMap({
+    getRenderTarget:()=>target,
+    setRenderTarget:t=>{target=t},
+    render(s,cam){
+      const casters=[]
+      s.traverse(node=>{
+        if((node.isMesh||node.isInstancedMesh)&&node.visible&&node.layers.test(cam.layers)&&node.name.startsWith('caster-wall-')){
+          casters.push(node.name)
+        }
+      })
+      bakedSnapshots.push(casters.sort())
+    }
+  },scene,env.uniforms)
+
+  const cam=new T.PerspectiveCamera(66,16/9,.035,100)
+  cam.position.set(16,1.6,5)
+  cam.updateMatrixWorld()
+
+  // 第 1 帧：初始烘焙包含两家店
+  street.frame(1,.016,cam,0)
+  sun.bake()
+  assert.equal(bakedSnapshots.length,1)
+  assert.deepEqual(bakedSnapshots[0],['caster-wall-1','caster-wall-2'])
+
+  // 第 2 帧：固定光向、相机转动，不重复烘焙
+  cam.position.set(20,1.6,6)
+  cam.updateMatrixWorld()
+  street.frame(1.5,.016,cam,0)
+  sun.bake()
+  assert.equal(bakedSnapshots.length,1)
+
+  // 第 3 帧：固定光向下，shop-1 更新异常触发 failed -> removeTenant，下一帧立即重烘焙且不包含 shop-1
+  failFirst=true
+  street.frame(2,.016,cam,0)
+  sun.bake()
+  assert.equal(bakedSnapshots.length,2)
+  assert.deepEqual(bakedSnapshots[1],['caster-wall-2'])
+
+  // 第 4 帧：固定光向继续保持缓存不重复烘焙
+  street.frame(2.5,.016,cam,0)
+  sun.bake()
+  assert.equal(bakedSnapshots.length,2)
+
+  sun.dispose()
+  street.dispose()
 })
 
 test('P1-1: 片面堂（北向异构实现）复用公共材质接口，外墙/金属檐受光投影、发光字与双移门规则正确',async()=>{

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {sunLayer,sunShadow} from './sun.js'
+import {sunLayer,sunShadow,invalidateSunMap} from './sun.js'
 import {townLightingEvalGLSL} from './surface.js'
 
 const nprByEnvironment=new WeakMap()
@@ -70,6 +70,7 @@ export function applyShadowFlags(object,{cast=true,receive=true,dynamic=false}={
   const canCast=Boolean(cast)&&!dynamic
   const canReceive=Boolean(receive)
   const record=Object.freeze({cast:canCast,receive:canReceive,dynamic:Boolean(dynamic)})
+  let changed=false
   const apply=node=>{
     if(!node.isMesh&&!node.isInstancedMesh)return
     const transparent=Boolean(node.material?.transparent)
@@ -77,11 +78,15 @@ export function applyShadowFlags(object,{cast=true,receive=true,dynamic=false}={
     node.castShadow=meshCast
     node.receiveShadow=canReceive
     node.userData.townShadow=meshCast===canCast?record:Object.freeze({cast:false,receive:canReceive,dynamic:Boolean(dynamic)})
-    if(environment?.shadows&&meshCast)node.layers.enable(sunLayer)
+    const wantLayer=Boolean(environment?.shadows&&meshCast)
+    const hadLayer=node.layers.isEnabled(sunLayer)
+    if(wantLayer)node.layers.enable(sunLayer)
     else node.layers.disable(sunLayer)
+    if(wantLayer!==hadLayer)changed=true
   }
   if(object.isMesh||object.isInstancedMesh)apply(object)
   else object.traverse(apply)
+  if(changed)invalidateSunMap(environment)
   return object
 }
 

@@ -7,6 +7,7 @@ import {SIDE, parseSpan} from './layout.js'
 import {resolveMaxHeight} from './town-plan.js'
 import {MATERIAL_PRESETS,createBuildingMaterial} from '../render/materials.js'
 import {createShopLighting,applyShadowFlags} from '../render/shop-lighting.js'
+import {sunLayer,invalidateSunMap} from '../render/sun.js'
 import {createBatches} from '../render/instances.js'
 
 export {SIDE} from './layout.js'
@@ -138,14 +139,14 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
   }
   function box(x,y,z,w,h,d,color,options={}){
     const {
-      solid=false,opacity=1,yaw=0,outline=false,
+      solid=false,opacity,yaw=0,outline=false,
       lit=false,surface,material:customMaterial,
       map,colorSpace,roughness,metalness,emissive,emissiveIntensity,emissiveMap,
       transparent,alphaTest,depthWrite,side,doubleSided,vertexColors,
       wetResponse,translucency,grain,nprSpecular,
       castShadow,receiveShadow,dynamic=false
     }=options
-    check(positive(w,h,d) && opacity>=0 && opacity<=1,'方块尺寸或透明度无效')
+    check(positive(w,h,d) && (opacity===undefined || (Number.isFinite(opacity) && opacity>=0 && opacity<=1)),'方块尺寸或透明度无效')
     const useLit=Boolean(
       lit||customMaterial||surface!==undefined||map!==undefined||
       roughness!==undefined||metalness!==undefined||
@@ -168,11 +169,12 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
         })
       }
     }else{
+      const legacyOpacity=opacity??1
       // The same baked lighting is visible in the street reflection.
       const tint=[]
       for(const k of [.81,.58,1.12,.48,1,.71])for(let i=0;i<4;i++)tint.push(k,k,k)
       g.setAttribute('color',new T.Float32BufferAttribute(tint,3))
-      mat=new T.MeshBasicMaterial({color,opacity,vertexColors:true,transparent:opacity<1,depthWrite:opacity===1})
+      mat=new T.MeshBasicMaterial({color,opacity:legacyOpacity,vertexColors:true,transparent:legacyOpacity<1,depthWrite:legacyOpacity===1})
     }
     const mesh=place(new T.Mesh(g,mat),x,y,z,yaw)
     if(useLit||castShadow!==undefined||receiveShadow!==undefined||dynamic){
@@ -493,6 +495,12 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
   function dispose(){
     if(!live)return
     live=false
+    let hadCaster=false
+    if(environment?.shadows){
+      root.traverse(node=>{
+        if((node.isMesh||node.isInstancedMesh)&&node.layers.isEnabled(sunLayer))hadCaster=true
+      })
+    }
     try{hooks.dispose?.()}finally{
       // Detach borrowed meshes before collecting the shop's own resources.
       scene.dispose()
@@ -503,6 +511,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
       walls.length=0
       closed.clear()
       disposeTree(root)
+      if(hadCaster)invalidateSunMap(environment)
     }
   }
   async function confirmPickup(requestId){

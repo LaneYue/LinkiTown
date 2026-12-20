@@ -2,6 +2,7 @@ import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {MATERIAL_CATEGORIES,createBuildingMaterial} from '../materials.js'
 import {createShopLighting,applyShadowFlags} from '../shop-lighting.js'
+import {invalidateSunMap} from '../sun.js'
 import {createBatches} from '../instances.js'
 
 const LAB_ORIGIN=Object.freeze([48,.16,0])
@@ -201,13 +202,18 @@ export function createMaterialLab(scene,environment){
   applyShadowFlags(fabricRef,{cast:true,receive:true},environment)
 
   function setActive(enabled){
-    root.visible=Boolean(enabled)
+    const next=Boolean(enabled)
+    if(root.visible!==next){
+      root.visible=next
+      invalidateSunMap(environment)
+    }
   }
 
   function setParityPose({yaw=0,elevation=0}={}){
     root.position.set(LAB_ORIGIN[0],elevation+.16,LAB_ORIGIN[2])
     parityGroup.rotation.y=yaw
     root.updateMatrixWorld(true)
+    invalidateSunMap(environment)
   }
 
   return {

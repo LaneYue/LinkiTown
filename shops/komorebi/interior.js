@@ -111,7 +111,7 @@ function finish(ctx){
             float lantern=pool(vec2((p.x-3.09)*2.2,(p.z+2.78)*2.2))*line(height-.64,2.9);
             illumination=townAmbientFill(Nw,visW)+uSunColor*broadLight(nlW)*visW+vec3(2.65,1.36,.45)*lantern*mix(.35,1.,uLamps);
           }else{
-            float winOpen=max(smoothstep(-4.3,1.3,p.z)*.52,step(.25,p.x)*smoothstep(-4.1,-5.4,p.z)*.48);
+            float winOpen=max(smoothstep(-4.3,1.3,p.z)*.52,step(.25,p.x)*(1.-smoothstep(-5.4,-4.1,p.z))*.48);
             illumination+=(townAmbientFill(Nw,visW)*.55+uSunColor*broadLight(nlW)*visW*.35)*winOpen*uDay;
           }
         #else

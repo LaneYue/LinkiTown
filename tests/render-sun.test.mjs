@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {createEnvironment} from '../src/render/environment.js'
-import {createSunMap,sunLayer} from '../src/render/sun.js'
+import {createSunMap,invalidateSunMap,sunLayer} from '../src/render/sun.js'
 
 test('静态投影按光向缓存，主相机、天气和反射视图复用同一个投影',()=>{
   const env=createEnvironment('day')
@@ -29,6 +29,12 @@ test('静态投影按光向缓存，主相机、天气和反射视图复用同�
   sun.bake()
   assert.equal(calls,2)
   assert.ok(!coords.equals(u.uSunMatrix.value))
+  // 固定光向下主动失效投影缓存时，下一帧立即重烘焙，随后恢复缓存
+  invalidateSunMap(u)
+  sun.bake()
+  assert.equal(calls,3)
+  sun.bake()
+  assert.equal(calls,3)
   assert.equal(target,prior)
   assert.equal(scene.overrideMaterial,null)
   sun.dispose()
