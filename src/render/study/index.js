@@ -2,6 +2,7 @@ import {frameTimes,poseAt,routes,shots} from './locations.js'
 import {presets} from '../environment.js'
 import css from './study.css'
 import {referenceOverlay} from './reference.js'
+import {benchmark} from './benchmark.js'
 
 export function walkStart(params){
   const id=params.get('view')
@@ -31,7 +32,16 @@ export function startStudy({renderer,scene,mirror,environment,hdr,setVendingGlow
   }
 
   const params=new URLSearchParams(location.search)
+  if(params.get('bench')==='1'){
+    window.townBenchmark=benchmark({renderer,scene,environment,draw,hdr,params})
+    return
+  }
   if(params.get('capture')==='1'){
+    window.hostFrame=(id,seconds,degrees)=>{
+      if(degrees!=null)environment?.turnSun(degrees)
+      const stats=draw(id,seconds)
+      return {...stats,png:canvas.toDataURL().split(',')[1]}
+    }
     window.captureStudy=id=>{
       const stats=draw(id)
       const gl=renderer.getContext()
