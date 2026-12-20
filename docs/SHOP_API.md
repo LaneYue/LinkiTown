@@ -87,8 +87,12 @@ export function createShop(ctx) {
 | `ctx.meta` | 只读清单，含 ID、店名、店主、地块号和室内范围 |
 | `ctx.root` | 本店 Three.js Group。可添加自己的 Mesh 或 Group，不要修改根节点的父子归属、位置、旋转或缩放 |
 | `ctx.weather?` | 可选的只读天气数据。三个值都在 0–1 之间，`daylight` 控制室外日光，`rain` 表示当前降雨量，`wetness` 表示地表和玻璃残留湿度。雨停时可以仍然潮湿。兼容模式与旧主机不提供此对象，此时沿用店铺原先表现。可在 update 或材质 uniform 的 getter 内读取最新值。与交易时钟无关 |
-| `ctx.box(x,y,z,w,h,d,color,options)` | 按中心点创建方块，返回 Mesh。可选参数 `solid` 注册碰撞，`opacity` 取 0–1，`yaw` 为绕 Y 轴的弧度，`outline` 加细边。旋转实体使用保守的轴对齐碰撞 |
-| `ctx.sign(text,x,y,z,w,h,options)` | 创建朝 +Z 的单行文字牌，返回 Mesh。可选 `bg`、`fg` 为 CSS 颜色，`yaw` 为弧度。文字牌应稍微突出墙体表面 |
+| `ctx.lighting?` | 只读共享光照与阴影接入对象。提供主光方向/颜色、天空与地面补光只读快照、GLSL 片段 `chunks`、`createShaderMaterial(options)` 及 `markShadow(object, options)`。低画质或无浮点支持时自动关闭阴影且不绑定无效采样器 |
+| `ctx.material?(options)` | 创建公共 PBR/NPR 建筑受光材质供自建 Mesh 复用；支持八大材质预设、参数覆盖、`colorSpace`、柔边 NPR 高光分段与阴影声明；兼容模式自动回退为基础材质 |
+| `ctx.materials?` | 只读的八大公共材质预设默认参数表（`stone`、`wood`、`lacquer`、`metal`、`glass`、`fabric`、`foliage`、`emissive` 及 `paint`） |
+| `ctx.batches?(options)` | 创建公共多材质实例合批器，按基础几何将多种材质合并为单次 `InstancedMesh` 绘制并自动应用投影声明 |
+| `ctx.box(x,y,z,w,h,d,color,options)` | 按中心点创建方块，返回 Mesh。默认保留旧版顶点明暗行为；传入 `lit:true`、`surface` 或材质参数时改用公共受光材质（不含旧版顶点预着色）。`solid`、`opacity`、`yaw`、`outline` 碰撞与拾取行为不变 |
+| `ctx.sign(text,x,y,z,w,h,options)` | 创建朝 +Z 的单行文字牌，返回 Mesh。可选 `bg`、`fg`、`yaw`；传入 `lit:true` 或 `surface`（默认 `emissive`）时接入公共材质并保持灯箱文字清晰可读 |
 | `ctx.block(x,z,w,d)` | 注册静态碰撞矩形，以中心点定位。它会遮挡背后的交互，屋檐、吊灯和地板不要加碰撞 |
 | `ctx.interact(mesh,callback,range)` | 注册单个可见 Mesh，不能传 Group 或 InstancedMesh。默认 2.8 米，最多 4 米。移动到目标自动描边，按 E 或单击调用同步回调 |
 | `ctx.say(text)` | 在玩家所在街区显示短字幕，最多 100 字。遵循字幕开关 |
@@ -247,3 +251,79 @@ ctx.interact(chair,()=>ctx.rest?.([1.5,1.19,-1],[1.5,.91,-2]))
 在 `offers.json` 为可调价商品设置 `cost`（进价）和 `openingStock`（每次接手的初始数量）。默认分别为原价的 40% 向下取整，最低 1 日元，以及 4 件。用 `ctx.priceTag(offer, x, y, z, w, h, style)` 生成会响应价格、售罄和打烊的价牌，随后调用 `ctx.sell`。成交时会再次比对该价牌的报价。自取平板会在打开时读取实时价格和库存，结账时再次核验。
 
 手机的「资产」提供产权、定价、营业开关、补货、店员授权及领取。店铺留存优先支付补货，手动补货的差额从操作人钱包扣除。受托店员仅用留存资金自动补货。毛利按营业额减已售商品成本计算。接手前的营业额不计入本任店主的报表。回售时结清待领收入，清除授权，恢复公共价目和库存规则。
+
+## 8. 公共建筑材质、材质库与自定义 Shader 光照接入（可选）
+
+### 8.1 公共建筑材质与八大材质预设
+
+默认调用 `ctx.box(x, y, z, w, h, d, color, {solid, opacity, yaw, outline})` 完全保留旧版 6 面顶点明暗与 `MeshBasicMaterial` 行为。显式传入 `lit: true`、`surface` 或材质字段后，方块会自动去除旧版顶点预着色，使用真实几何法线并接入城镇共享光照与投影；自建 `Mesh` 可通过 `ctx.material(options)` 复用同一套材质，多件重复几何可通过 `ctx.batches()` 实例合批。
+
+| 预设 `surface` | 说明 | 默认粗糙度 | 默认金属度 | 默认 NPR 高光分段 | 默认投影 / 接收 |
+| --- | --- | --- | --- | --- | --- |
+| `stone` | 石墙、混凝土、台阶 | `0.82` | `0.0` | 关 | 投射 / 接收（高湿敏） |
+| `wood` | 木梁、柱、家具木面 | `0.58` | `0.0` | 关 | 投射 / 接收 |
+| `lacquer` | 漆面、釉面瓷杯（别名 `glaze`） | `0.22` | `0.0` | 开（可覆盖关闭） | 投射 / 接收 |
+| `metal` | 栏杆、包边、五金（别名 `iron`） | `0.25` | `0.88` | 开（可覆盖关闭） | 投射 / 接收 |
+| `glass` | 透明玻璃、橱窗 | `0.08` | `0.0` | 关 | 不投射 / 不接收（`transparent: true, depthWrite: false`） |
+| `fabric` | 雨篷帆布、椅垫布料 | `0.88` | `0.0` | 关 | 投射 / 接收 |
+| `foliage` | 绿植、花叶（别名 `leaf`） | `0.68` | `0.0` | 关 | 投射 / 接收（带背光透光） |
+| `emissive` | 灯箱、招牌、灯带（别名 `sign`） | `0.45` | `0.0` | 关 | 不投射 / 不接收（保持文字清晰） |
+
+常用覆盖项：
+- `colorSpace`：`'srgb'`（默认，适用于固有色贴图 `map` 和发光贴图 `emissiveMap`）或 `'linear'`（线性数据贴图）。
+- `roughness` / `metalness` / `emissive` / `emissiveIntensity` / `wetResponse` / `alphaTest` / `vertexColors`（默认 `false`）。
+- `nprSpecular`：按材料独立控制柔边分段高光，传 `true` / `false` 或 `{enabled, threshold, softness}`。
+- `castShadow` / `receiveShadow` / `dynamic`：门扇、旋转件等可移动物件必须传 `dynamic: true`（或由 `ctx.lighting.markShadow(obj, {cast: false, receive: true, dynamic: true})` 声明），避免将初始姿态固化进静态主光深度图。
+
+### 8.2 自定义 Shader 共享光照与阴影（最小样例）
+
+宿主持有渲染器、相机与主光阴影深度图；店铺通过 `ctx.lighting` 只读读取光照参数，不可写入宿主状态。自定义 Shader 必须按以下约定编写：
+
+1. **坐标与法线**：使用 `ctx.lighting.chunks.vertexWorld` 将铺位局部坐标与法线变换到世界空间（内部复用 `defaultnormal_vertex` 与 `inverseTransformDirection`，兼容四种朝向、三层台地高程、非等比缩放和镜面反射相机）。
+2. **光照与阴影**：使用 `ctx.lighting.chunks.fragmentPars` 提供的 `uSun`、`uSunColor`、`uSkyLight`、`uBounce`、`townShadowVisibility()`、`townEvaluateSurface()` 等只读输入与辅助函数；低画质或缺少浮点支持时自动关闭 `TOWN_SHADOWS` 且不绑定 `uSunDepth`。
+3. **线性输出**：着色计算在**线性光空间**完成，末尾使用 `ctx.lighting.chunks.fragmentTail`（包含雾与统一色彩空间输出），避免重复色调映射。
+
+```js
+import * as T from 'three'
+
+export function createShop(ctx) {
+  // 左侧：公共受光石墙 + 木檐 + 金属栏杆 + 清晰可读灯箱
+  ctx.box(-1.2, 1.1, -3, 1.4, 2.2, .24, 0xa4a9b2, {surface: 'stone', solid: true})
+  ctx.box(0, 2.27, -2.7, 3.2, .14, .85, 0x8a5b38, {surface: 'wood'})
+  ctx.box(-2.4, .5, -2.8, 1.0, 1.0, .08, 0x76808a, {surface: 'metal', roughness: .24, metalness: .9})
+  ctx.sign('月見坂 · LIGHTBOX', 2.4, 1.2, -2.8, 1.3, .5, {surface: 'emissive', emissiveIntensity: .92})
+
+  // 右侧：与公共石墙并排的自定义 Shader 墙（朝向、高程、阴影边界与主/镜视角一致）
+  const L = ctx.lighting
+  const wallMat = L?.createShaderMaterial({
+    uniforms: {uTint: {value: new T.Color(0xa4a9b2)}},
+    vertexShader: `${L.chunks.vertexPars}
+      void main(){ ${L.chunks.vertexWorld} ${L.chunks.vertexTail} }`,
+    fragmentShader: `${L.chunks.fragmentPars}
+      uniform vec3 uTint;
+      void main(){
+        #include <clipping_planes_fragment>
+        vec3 n = normalize(vTownWorldNormal) * (gl_FrontFacing ? 1. : -1.);
+        vec3 v = normalize(cameraPosition - vTownWorldPos);
+        vec3 col = townEvaluateSurface(uTint, vTownWorldPos, n, v, .82, 0., 1., 0.);
+        gl_FragColor = vec4(col, 1.);
+        ${L.chunks.fragmentTail}
+      }`
+  }) ?? new T.MeshBasicMaterial({color: 0xa4a9b2})
+  const customWall = new T.Mesh(new T.BoxGeometry(1.4, 2.2, .24), wallMat)
+  customWall.position.set(1.2, 1.1, -3)
+  ctx.root.add(customWall)
+  L?.markShadow(customWall, {cast: true, receive: true})
+}
+```
+
+### 8.3 既有店铺迁移说明
+
+- **自定义 Shader 店铺**（参考 [Sonder · `shops/komorebi/shell.js`](../shops/komorebi/shell.js) 与 [`interior.js`](../shops/komorebi/interior.js)）：
+  1. 用 `ctx.lighting?.createShaderMaterial(...)` 替换原始 `new THREE.ShaderMaterial(...)`，旧宿主缺省时回退原构造以保留独立预览。
+  2. 在顶点着色器接入 `chunks.vertexPars` / `chunks.vertexWorld` / `chunks.vertexTail`，局部程序化纹理继续沿用本地坐标 `position`。
+  3. 在片元着色器中按 `#ifdef TOWN_LIGHTING` 分支：外立面与露天区域改用 `townEvaluateLighting(...)` 叠加本店局部暖光（按 `uLamps` 在晴日收敛、雨夜保留）；室内保留私有局部灯组并按窗距混入 `uSkyLight`/`uSunColor`；静态外墙调用 `markShadow(mesh, {cast: true, receive: true})`，玻璃与滑门调用 `markShadow(mesh, {cast: false, receive: ..., dynamic: ...})`。
+- **公共材质 / `MeshBasicMaterial` 店铺**（参考 [片面堂 · `shops/katamen/structure.js`](../shops/katamen/structure.js)）：
+  1. 几何体保留真实 `normal` 属性，将室外受光批次与室内烘焙批次分开，室外批次移除旧版顶点明暗乘数，改用纯线性固有色。
+  2. 室外墙体、金属雨檐、玻璃与招牌分别改用 `ctx.material({surface: 'stone' | 'metal' | 'glass' | 'emissive', ...})`，在 `?render=classic` 下自动回退至基础材质。
+  3. 动态移门单独标记 `{cast: false, receive: true, dynamic: true}`，确保不参与静态阴影烘焙。
