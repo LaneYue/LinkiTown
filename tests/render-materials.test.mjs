@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import {createEnvironment} from '../src/render/environment.js'
 import {sunLayer} from '../src/render/sun.js'
-import {MATERIAL_CATEGORIES,MATERIAL_PRESETS,resolveMaterialOptions} from '../src/render/materials.js'
+import {MATERIAL_CATEGORIES,MATERIAL_PRESETS,resolveFinishId,resolveMaterialOptions} from '../src/render/materials.js'
 import {setNprSpecularEnabled} from '../src/render/shop-lighting.js'
 import {mountShop,SIDEWALK} from '../src/city/shop.js'
 
@@ -177,8 +177,43 @@ test('P1-3: 八大公共 PBR/NPR 材质预设齐全，实例合批将多材质�
     assert.equal(meshes[0].count,opaqueCats.length)
     assert.equal(meshes[0].geometry.getAttribute('surface').count,opaqueCats.length)
     assert.equal(meshes[0].layers.isEnabled(sunLayer),true)
+    assert.equal(unitBox.getAttribute('surface'),undefined)
+    unitBox.dispose()
   },()=>{},{},undefined,{environment:env})
   shop.dispose()
+})
+
+test('P1-3: ctx.batches 多次 finish() 共享同一个 BoxGeometry 时各自保留材质数组与实例数',()=>{
+  const env=createEnvironment('day',{shadows:true})
+  const sharedBox=new T.BoxGeometry(1,1,1)
+  let firstBatch,secondBatch
+  const shop=mountShop(demo,ctx=>{
+    const batch=ctx.batches({casts:true,receives:true})
+    const addBox=batch.add(sharedBox)
+    addBox(-2,.5,-3,1,1,1,0x99aabb,0,0,0,'stone')
+    addBox(0,.5,-3,1,1,1,0x8a5b38,0,0,0,'wood')
+    ;[firstBatch]=batch.finish()
+
+    addBox(2,.5,-3,1,1,1,0x6e7680,0,0,0,'metal')
+    ;[secondBatch]=batch.finish()
+  },()=>{},{},undefined,{environment:env})
+
+  assert.equal(sharedBox.getAttribute('surface'),undefined)
+  assert.notEqual(firstBatch.geometry,sharedBox)
+  assert.notEqual(secondBatch.geometry,sharedBox)
+  assert.notEqual(firstBatch.geometry,secondBatch.geometry)
+  assert.equal(firstBatch.count,2)
+  assert.deepEqual(
+    [...firstBatch.geometry.getAttribute('surface').array],
+    [resolveFinishId('stone'),resolveFinishId('wood')]
+  )
+  assert.equal(secondBatch.count,1)
+  assert.deepEqual(
+    [...secondBatch.geometry.getAttribute('surface').array],
+    [resolveFinishId('metal')]
+  )
+  shop.dispose()
+  sharedBox.dispose()
 })
 
 test('P3-1: NPR 高光分段按材料选择启用，并支持全局同机位连续/分段切换',()=>{

@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {finishes,surfaceMaterial} from './surface.js'
 import {createBuildingBatchedMaterial,resolveFinishId,applyShadowFlags} from './materials.js'
-import {sunLayer} from './sun.js'
+import {sunLayer,invalidateSunMap} from './sun.js'
 
 // Each builder owns its palette. The same RGB value in another district need
 // not represent the same material. A part can override its palette entry.
@@ -36,21 +36,23 @@ export function createBatches(parent,environment,{
       :(environment?surfaceMaterial(environment,{lanterns}):new T.MeshBasicMaterial({vertexColors:true}))
     const meshes=[]
     for(const [geometry,list] of parts){
+      const batchGeometry=new T.BufferGeometry().copy(geometry)
       if(environment){
-        geometry.setAttribute('surface',new T.InstancedBufferAttribute(Float32Array.from(list,item=>item[2]),1))
+        batchGeometry.setAttribute('surface',new T.InstancedBufferAttribute(Float32Array.from(list,item=>item[2]),1))
       }else{
-        const n=geometry.attributes.normal,colors=[]
+        const n=batchGeometry.attributes.normal,colors=[]
         for(let j=0;j<n.count;j++){
           const v=legacy[n.getY(j)>.55?0:n.getY(j)<-.55?1:n.getZ(j)>.4?2:3]
           colors.push(v,v,v)
         }
-        geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+        batchGeometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
       }
-      const group=new T.InstancedMesh(geometry,material,list.length)
+      const group=new T.InstancedMesh(batchGeometry,material,list.length)
       if(building){
         applyShadowFlags(group,{cast:casts,receive:receives,dynamic:!casts},environment)
       }else if(environment&&casts){
         group.layers.enable(sunLayer)
+        invalidateSunMap(environment)
       }
       list.forEach(([m,c],i)=>{
         group.setMatrixAt(i,m)
