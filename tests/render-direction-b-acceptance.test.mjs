@@ -1,0 +1,185 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from 'three'
+import {join} from 'node:path'
+import {createEnvironment} from '../src/render/environment.js'
+import {sunLayer} from '../src/render/sun.js'
+import {mountShop} from '../src/city/shop.js'
+import {createStreet} from '../src/city/street.js'
+import {createLayout} from '../src/city/layout.js'
+import {SLOTS} from '../src/city/town-plan.js'
+import {discoverShops} from '../scripts/catalog.mjs'
+import {compileShop,compileTown,root} from '../scripts/build.mjs'
+
+const shopEntries=await discoverShops(join(root,'shops'))
+async function loadShopFactory(id){
+  const meta=shopEntries.find(e=>e.id===id)
+  assert.ok(meta,'找不到店铺 '+id)
+  const source=await compileShop(meta)
+  const {createShop}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
+  return {meta,createShop}
+}
+
+test('P1-1: Sonder 完整迁移后响应主光与阴影，玻璃与电动移门不固化进静态投影，经典与低画质可兼容',async()=>{
+  const {meta,createShop}=await loadShopFactory('komorebi')
+  const env=createEnvironment('day',{shadows:true})
+  const depthTex=new T.DepthTexture(32,32,T.UnsignedIntType)
+  let depthDisposed=0
+  depthTex.addEventListener('dispose',()=>depthDisposed++)
+  env.uniforms.uSunDepth.value=depthTex
+  env.uniforms.uShadowTexel.value=1/32
+
+  const shop=mountShop(meta,createShop,()=>{},{},undefined,{environment:env})
+  const shellOpaque=shop.root.getObjectByName('Sonder / stone, oak, awning & planted steps')
+  const shellGlass=shop.root.getObjectByName('Sonder / glazing & droplets')
+  const doorLeft=shop.root.getObjectByName('Sonder / outer slider · left')
+  const cakeMenu=shop.root.getObjectByName('sonder-cake-menu')
+  assert.ok(shellOpaque&&shellGlass&&doorLeft&&cakeMenu)
+
+  // 外墙/雨篷/招牌主体接入共享光照与静态投影
+  assert.equal(shellOpaque.material.defines.TOWN_LIGHTING,1)
+  assert.equal(shellOpaque.material.defines.TOWN_SHADOWS,1)
+  assert.equal(shellOpaque.layers.isEnabled(sunLayer),true)
+  assert.equal(shellOpaque.castShadow,true)
+  assert.equal(shellOpaque.receiveShadow,true)
+
+  // 玻璃与移动门扇排除静态投影
+  assert.equal(shellGlass.layers.isEnabled(sunLayer),false)
+  assert.equal(shellGlass.castShadow,false)
+  doorLeft.traverse(node=>{
+    if(!node.isMesh)return
+    assert.equal(node.layers.isEnabled(sunLayer),false,'移门不得加入静态投影层')
+    assert.equal(node.userData.townShadow?.dynamic,true)
+  })
+
+  // 灯箱/价牌采用公共自发光材质
+  assert.equal(cakeMenu.material.defines.TOWN_EMISSIVE,1)
+  assert.equal(cakeMenu.layers.isEnabled(sunLayer),false)
+
+  // 主光转角实时同步
+  const sun0=shellOpaque.material.uniforms.uSun.value.clone()
+  env.turnSun(160)
+  assert.ok(sun0.distanceTo(shellOpaque.material.uniforms.uSun.value)>.8)
+
+  // 卸载店铺不破坏宿主阴影深度纹理
+  shop.dispose()
+  assert.equal(depthDisposed,0)
+  assert.equal(shop.root.children.length,0)
+
+  // 低画质路径下不绑定 uSunDepth，不启用 TOWN_SHADOWS
+  const lowEnv=createEnvironment('rain',{shadows:false})
+  const lowShop=mountShop(meta,createShop,()=>{},{},undefined,{environment:lowEnv})
+  const lowOpaque=lowShop.root.getObjectByName('Sonder / stone, oak, awning & planted steps')
+  assert.equal(lowOpaque.material.defines.TOWN_SHADOWS,undefined)
+  assert.equal(lowOpaque.material.uniforms.uSunDepth,undefined)
+  assert.equal(lowOpaque.layers.isEnabled(sunLayer),false)
+  lowShop.dispose()
+  depthTex.dispose()
+})
+
+test('P1-1: 片面堂（北向异构实现）复用公共材质接口，外墙/金属檐受光投影、发光字与双移门规则正确',async()=>{
+  const {meta,createShop}=await loadShopFactory('katamen')
+  const env=createEnvironment('day',{shadows:true})
+  const shop=mountShop(meta,createShop,()=>{},{},undefined,{environment:env})
+
+  const extConcrete=shop.root.getObjectByName('Exterior fair-faced concrete')
+  const extMetal=shop.root.getObjectByName('Exterior steel brow and frames')
+  const signage=shop.root.getObjectByName('Soft-grid luminaires and fixed letters')
+  const glazing=shop.root.getObjectByName('Thin neutral storefront glazing')
+  const outerSlider=shop.root.getObjectByName('Outer rain door / left slider')
+  const innerSlider=shop.root.getObjectByName('Inner acoustic door / left slider')
+  assert.ok(extConcrete&&extMetal&&signage&&glazing&&outerSlider&&innerSlider)
+
+  assert.equal(extConcrete.material.defines.TOWN_LIGHTING,1)
+  assert.equal(extConcrete.material.defines.TOWN_SHADOWS,1)
+  assert.ok(extConcrete.geometry.getAttribute('normal'))
+  assert.equal(extConcrete.layers.isEnabled(sunLayer),true)
+
+  assert.equal(extMetal.material.defines.TOWN_LIGHTING,1)
+  assert.equal(extMetal.material.uniforms.uMetalness.value,.72)
+  assert.equal(extMetal.layers.isEnabled(sunLayer),true)
+
+  assert.equal(signage.material.defines.TOWN_EMISSIVE,1)
+  assert.equal(signage.layers.isEnabled(sunLayer),false)
+  assert.equal(glazing.material.defines.TOWN_GLASS,1)
+  assert.equal(glazing.layers.isEnabled(sunLayer),false)
+
+  for(const slider of [outerSlider,innerSlider]){
+    slider.traverse(node=>{
+      if(!node.isMesh)return
+      assert.equal(node.layers.isEnabled(sunLayer),false,'片面堂滑门不得加入静态投影层')
+      assert.equal(node.userData.townShadow?.dynamic,true)
+    })
+  }
+  shop.dispose()
+})
+
+test('P3-2: 27 满铺四天气切换、店铺卸载无残影及低画质回退验证',()=>{
+  const slots=SLOTS.filter(s=>!s.reserved&&s.id!=='main-n0')
+  const catalog=slots.map((slot,idx)=>({
+    meta:{
+      apiVersion:1,id:'full-shop-'+idx,lot:idx+1,slot:slot.id,
+      name:'满铺验证 '+idx,author:'测试',indoor:[-4,-4,4,1]
+    },
+    factory:()=>ctx=>{
+      // 混合使用公共受光方块、实例合批与自定义 Shader 墙
+      ctx.box(-2.4,1.2,-3,1.6,2.4,.28,0x9fa3a8,{surface:'stone',solid:true})
+      ctx.box(2.4,1.2,-3,1.6,2.4,.28,0x855a3c,{surface:'wood',solid:true})
+      ctx.box(0,2.55,-3,6.4,.22,.6,0x66707a,{surface:'metal'})
+      ctx.sign('满铺 '+idx,0,2.9,-2.65,1.8,.42,{surface:'emissive'})
+      const batch=ctx.batches({casts:true,receives:true})
+      const add=batch.add(new T.BoxGeometry(1,1,1))
+      add(-3.5,.5,-.5,.4,1,.4,0x86231c,0,0,0,'lacquer')
+      add(3.5,.5,-.5,.4,1,.4,0x3f6e49,0,0,0,'foliage')
+      batch.finish()
+    }
+  }))
+  assert.ok(catalog.length>=20,'应覆盖全部可认领满铺槽位')
+
+  for(const shadows of [true,false]){
+    const env=createEnvironment('day',{shadows})
+    const depthTex=new T.DepthTexture(32,32,T.UnsignedIntType)
+    let depthDisposed=0
+    depthTex.addEventListener('dispose',()=>depthDisposed++)
+    if(shadows){env.uniforms.uSunDepth.value=depthTex;env.uniforms.uShadowTexel.value=1/32}
+
+    const scene=new T.Scene()
+    const home={
+      environment:env,ground:new T.Group(),town:new T.Group(),city:new T.Group(),
+      glowMap:new T.Texture(),reflection:{texture:new T.Texture()},riverReflection:{texture:new T.Texture()},
+      clock:{value:0},store:{announce(){}}
+    }
+    scene.add(home.ground,home.town)
+    const layout=createLayout(catalog,{terraced:true})
+    const street=createStreet(scene,home,catalog,catalog[0].meta.id,undefined,layout)
+    const cam=new T.PerspectiveCamera(66,16/9,.035,200)
+    cam.position.set(16,1.6,4)
+    cam.updateMatrixWorld()
+
+    // 四种天气预设切换并驱动帧更新，无报错
+    for(const preset of ['day','night','after','rain']){
+      env.select(preset)
+      env.turnSun(preset==='day'?45:0)
+      street.frame(1,.016,cam,env.uniforms.uPrecipitation.value)
+    }
+    street.dispose()
+    // 卸载后所有店铺与街区节点全部清理，且未释放宿主阴影纹理
+    assert.equal(depthDisposed,0)
+    assert.equal(scene.children.filter(c=>c!==home.ground&&c!==home.town).length,0)
+    depthTex.dispose()
+  }
+})
+
+test('P3-2: 单文件与分包构建均成功且不包含渲染观察试验台代码',async()=>{
+  const single=await compileTown({split:false,study:false})
+  assert.ok(single.html.length>100000)
+  assert.ok(!single.html.includes('Study / Direction B Material & NPR Lab'))
+  assert.ok(!single.html.includes('月见坂 · 渲染观察'))
+
+  const split=await compileTown({split:true,study:false})
+  assert.ok(split.html.includes('./assets/app.js'))
+  assert.ok(split.files.some(f=>f.path==='assets/app.js'))
+  const allSplitText=split.html+split.files.map(f=>f.contents).join('\n')
+  assert.ok(!allSplitText.includes('Study / Direction B Material & NPR Lab'))
+  assert.ok(!allSplitText.includes('月见坂 · 渲染观察'))
+})
