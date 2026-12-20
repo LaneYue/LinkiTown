@@ -39,9 +39,20 @@ function finishMap(){
 function finish(ctx){
   const grain=finishMap()
   ctx.onDispose?.(()=>grain.dispose())
-  return new T.ShaderMaterial({
-    uniforms:{grain:{value:grain},daylight:{get value(){return ctx.weather?.daylight??0}}},side:T.DoubleSide,
-    vertexShader:`
+  const chunks=ctx.lighting?.chunks
+  const vertexShader=chunks?`
+      ${chunks.vertexPars}
+      attribute vec4 tint;
+      varying vec4 paint;
+      varying vec3 p, ns, v;
+      void main(){
+        p=position;
+        ns=normal;
+        paint=tint;
+        ${chunks.vertexWorld}
+        v=(cameraPosition-vTownWorldPos)*mat3(modelMatrix);
+        ${chunks.vertexTail}
+      }`:`
       attribute vec4 tint;
       varying vec4 paint;
       varying vec3 p, ns, v;
@@ -52,8 +63,9 @@ function finish(ctx){
         vec4 world=modelMatrix*vec4(position,1.);
         v=(cameraPosition-world.xyz)*mat3(modelMatrix);
         gl_Position=projectionMatrix*viewMatrix*world;
-      }`,
-    fragmentShader:`
+      }`
+  const fragmentShader=`
+      ${chunks?chunks.fragmentPars:''}
       uniform sampler2D grain;
       uniform float daylight;
       varying vec3 p,ns,v;
@@ -62,7 +74,9 @@ function finish(ctx){
       float line(float d,float w){return 1./(1.+d*d*w);}
       float stride(float x,float sep){return mod(x+.5*sep,sep)-.5*sep;}
       void main(){
+        ${chunks?'#include <clipping_planes_fragment>':''}
         vec3 n=normalize(ns), view=normalize(v);
+        ${chunks?'vec3 Nw=normalize(vTownWorldNormal)*(gl_FrontFacing?1.:-1.); vec3 Vw=normalize(cameraPosition-vTownWorldPos);':''}
         float upstairs=step(3.02,p.y);
         float height=p.y-3.06*upstairs;
         float k=paint.a;
@@ -89,15 +103,30 @@ function finish(ctx){
         float shade=.57+.35*n.y+.115*n.z-.067*n.x;
         shade*=.57+.43*smoothstep(0.,.84,height);
         vec3 illumination=vec3(.42,.36,.335)+vec3(1.,.758,.49)*light*1.14;
-        illumination+=daylight*vec3(.65,.78,.94)*smoothstep(-4.3,1.3,p.z);
+        #ifdef TOWN_LIGHTING
+          float nlW=dot(Nw,uSun);
+          float visW=townShadowVisibility(vTownWorldPos,Nw,nlW);
+          bool onTerrace=upstairs>.5&&p.x>.86;
+          if(onTerrace){
+            float lantern=pool(vec2((p.x-3.09)*2.2,(p.z+2.78)*2.2))*line(height-.64,2.9);
+            illumination=townAmbientFill(Nw,visW)+uSunColor*broadLight(nlW)*visW+vec3(2.65,1.36,.45)*lantern*mix(.35,1.,uLamps);
+          }else{
+            float winOpen=max(smoothstep(-4.3,1.3,p.z)*.52,step(.25,p.x)*(1.-smoothstep(-5.4,-4.1,p.z))*.48);
+            illumination+=(townAmbientFill(Nw,visW)*.55+uSunColor*broadLight(nlW)*visW*.35)*winOpen*uDay;
+          }
+        #else
+          illumination+=daylight*vec3(.65,.78,.94)*smoothstep(-4.3,1.3,p.z);
+        #endif
         float under=pool(vec2((p.y-1.99)*5.,(p.z+2.87)*8.));
         illumination+=vec3(.88,.68,.40)*under;
         float base=pool(vec2((height-.80)*7.,(p.z+.25)*6.));
         illumination+=vec3(1.,.68,.28)*base*(1.-upstairs)*.78;
-        if(upstairs>.5 && p.x>.86){
-          float lantern=pool(vec2((p.x-3.09)*2.2,(p.z+2.78)*2.2))*line(height-.64,2.9);
-          illumination+=vec3(.207,.289,.39)+vec3(2.65,1.36,.45)*lantern;
-        }
+        #ifndef TOWN_LIGHTING
+          if(upstairs>.5 && p.x>.86){
+            float lantern=pool(vec2((p.x-3.09)*2.2,(p.z+2.78)*2.2))*line(height-.64,2.9);
+            illumination+=vec3(.207,.289,.39)+vec3(2.65,1.36,.45)*lantern;
+          }
+        #endif
         if(upstairs>.5&&p.x < -4.68)illumination+=vec3(1.,.63,.31)*pool(vec2((p.z+1.47)*1.8,(height-1.18)*1.9));
         if(p.x < -4.91)illumination+=vec3(.84,.65,.39)*pool(vec2((height-1.44)*1.7,(p.z+.86)*1.27));
         float edgeAO=1.-.28*line(height-2.826,950.);
@@ -129,8 +158,18 @@ function finish(ctx){
           vec3 chrome=mix(vec3(.065,.054,.05),vec3(.29,.27,.25),smoothstep(-.3,.7,r.y));
           col=albedo*(chrome+.65*strip+glint*vec3(.59,.44,.33)+.13*fres)*(.62+map.a*.58);
           col*=.55+.45*smoothstep(.0,.28,height);
+          #ifdef TOWN_LIGHTING
+            float shineM=specular(Nw,Vw,uSun,.26,.22);
+            float specM=shapeSpecular(shineM,.26,uNprSpecular,.20,.11);
+            col+=uSunColor*albedo*specM*townShadowVisibility(vTownWorldPos,Nw,dot(Nw,uSun))*(onTerrace?.85:.32*uDay);
+          #endif
         }else if(k>5.5&&k<6.5){
           col+=vec3(.31,.25,.17)*(polish+fres*.39);
+          #ifdef TOWN_LIGHTING
+            float shineG=specular(Nw,Vw,uSun,.20,.04);
+            float specG=shapeSpecular(shineG,.20,uNprSpecular,.17,.09);
+            col+=uSunColor*specG*townShadowVisibility(vTownWorldPos,Nw,dot(Nw,uSun))*(onTerrace?.9:.35*uDay);
+          #endif
         }else if(k>6.5&&k<7.5){
           col*=.13+1.37*map.r;
           col+=vec3(.94,.60,.34)*polish*(.066+.11*fres)*(.4+map.r);
@@ -152,11 +191,17 @@ function finish(ctx){
         }else if(k>10.5&&k<11.5){
           col=albedo*(.62+.29*abs(n.y)+.21*map.b);
           col+=vec3(.12,.119,.074)*(.41*polish+.31*fres*fres);
+          #ifdef TOWN_LIGHTING
+            if(onTerrace)col=townEvaluateLighting(albedo,vTownWorldPos,Nw,Vw,.66,0.,1.,0.,.22,.12,.24);
+          #endif
         }
         gl_FragColor=vec4(col,1.);
-        #include <colorspace_fragment>
+        ${chunks?chunks.fragmentTail:'#include <colorspace_fragment>'}
       }`
-  })
+  const uniforms={grain:{value:grain},daylight:{get value(){return ctx.weather?.daylight??0}}}
+  return ctx.lighting
+    ?ctx.lighting.createShaderMaterial({uniforms,side:T.DoubleSide,vertexShader,fragmentShader})
+    :new T.ShaderMaterial({uniforms,side:T.DoubleSide,vertexShader,fragmentShader})
 }
 
 function workshop(ctx){
@@ -194,6 +239,7 @@ function workshop(ctx){
     geometry.setIndex(batch.index)
     const mesh=new T.Mesh(geometry,material);mesh.name=name
     ctx.root.add(mesh)
+    ctx.lighting?.markShadow(mesh,{cast:false,receive:true,dynamic:false})
     return mesh
   }
   function separate(name,fn){

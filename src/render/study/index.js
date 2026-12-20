@@ -1,17 +1,19 @@
 import {frameTimes,poseAt,routes,shots} from './locations.js'
 import {presets} from '../environment.js'
+import {setNprSpecularEnabled} from '../shop-lighting.js'
+import {createMaterialLab} from './material-lab.js'
 import css from './study.css'
 import {referenceOverlay} from './reference.js'
 import {benchmark} from './benchmark.js'
 
-export function walkStart(params){
+export function walkStart(params,layout=null){
   const id=params.get('view')
   const key=Object.hasOwn(shots,id)||Object.hasOwn(routes,id)?id:'alley'
-  const [[x,y,z],[tx,ty,tz]]=poseAt(key,Number(params.get('time'))||0)
+  const [[x,y,z],[tx,ty,tz]]=poseAt(key,Number(params.get('time'))||0,layout)
   return {x,z,yaw:Math.atan2(x-tx,z-tz),pitch:Math.atan2(ty-y,Math.hypot(tx-x,tz-z))}
 }
 
-export function startStudy({renderer,scene,mirror,environment,hdr,setVendingGlow,render}){
+export function startStudy({renderer,scene,mirror,environment,layout=null,hdr,setVendingGlow,render}){
   const canvas=renderer.domElement
   renderer.info.autoReset=false
   const before=scene.onAfterRender
@@ -21,14 +23,17 @@ export function startStudy({renderer,scene,mirror,environment,hdr,setVendingGlow
     if(args[2].isOrthographicCamera)shadowCalls=renderer.info.render.calls
     if(args[2]===mirror)mirrored=renderer.info.render.calls-shadowCalls
   }
+  const lab=createMaterialLab(scene,environment)
+  const labViews=new Set(['materialLab','nprSpec'])
   function draw(id,time=0,cut=true){
+    lab.setActive(labViews.has(id)||params.get('lab')==='1')
     mirrored=0
     shadowCalls=0
     renderer.info.reset()
-    const pose=poseAt(id,time)
+    const pose=poseAt(id,time,layout)
     render(3000+time*1000,pose,cut)
     const {calls,triangles}=renderer.info.render
-    return {pose,calls,mirrored,shadowCalls,triangles,preset:environment?.id??'classic',hdr}
+    return {pose,calls,mirrored,shadowCalls,triangles,preset:environment?.id??'classic',hdr,labMetrics:lab.metrics}
   }
 
   const params=new URLSearchParams(location.search)
@@ -48,6 +53,21 @@ export function startStudy({renderer,scene,mirror,environment,hdr,setVendingGlow
       const error=gl.getError()
       if(error!==gl.NO_ERROR)throw Error('WebGL '+id+' 绘制错误 '+error)
       return {...stats,png:canvas.toDataURL().split(',')[1]}
+    }
+    window.studyControl={
+      turnSun(degrees){environment?.turnSun(degrees)},
+      select(name){environment?.select(name)},
+      setNpr(enabled){setNprSpecularEnabled(environment,enabled)},
+      setParityPose(opts){lab.setParityPose(opts)},
+      setCast(enabled){if(environment)environment.uniforms.uCast.value=enabled?1:0},
+      info:()=>({
+        preset:environment?.id??'classic',
+        hdr,
+        shadows:Boolean(environment?.shadows),
+        geometries:renderer.info.memory.geometries,
+        textures:renderer.info.memory.textures,
+        labMetrics:lab.metrics
+      })
     }
     return
   }
@@ -78,6 +98,7 @@ export function startStudy({renderer,scene,mirror,environment,hdr,setVendingGlow
           <label><input type="checkbox" data-id="shadow" checked> 主光投影</label>
           <label><input type="checkbox" data-id="contact" checked> 接触阴影</label>
           <label><input type="checkbox" data-id="grade" checked> 调色</label>
+          <label><input type="checkbox" data-id="npr" checked> NPR 高光分段</label>
           <button data-id="reset">复位</button>
         </div>
       </details>
@@ -151,6 +172,7 @@ export function startStudy({renderer,scene,mirror,environment,hdr,setVendingGlow
       u.uContact.value=Number(get('contact').checked)
       u.uCast.value=Number(get('shadow').checked)
       u.uGrade.value=Number(get('grade').checked)
+      setNprSpecularEnabled(environment,get('npr').checked)
       u.uEV.value=Number(get('ev').value)
       u.uBloom.value=get('bloom').value/100
       u.uFocusMetres.value=Number(get('focus').value)
@@ -164,6 +186,8 @@ export function startStudy({renderer,scene,mirror,environment,hdr,setVendingGlow
       get('bloom').value='100'
       get('ev').value=get('focus').value='0'
       get('grade').checked=true
+      get('npr').checked=true
+      setNprSpecularEnabled(environment,true)
       u.uWaves.value=1
       get('shadow').checked=get('contact').checked=hdr
       syncSliders()

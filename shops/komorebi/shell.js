@@ -35,257 +35,344 @@ function sample() {
   return map
 }
 
-const vertexShader=`
-attribute vec4 tint;
-varying vec4 coat;
-varying vec3 p,n,eye;
-varying vec2 st;
-void main(){
-  coat=tint; p=position; n=normal; st=uv;
-  eye=(cameraPosition-(modelMatrix*vec4(position,1.)).xyz)*mat3(modelMatrix);
-  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-}`
+function makeShellShaders(lighting){
+  const chunks=lighting?.chunks
+  const vertexShader=chunks?`
+    ${chunks.vertexPars}
+    attribute vec4 tint;
+    varying vec4 coat;
+    varying vec3 p,n,eye;
+    varying vec2 st;
+    void main(){
+      coat=tint; p=position; n=normal; st=uv;
+      ${chunks.vertexWorld}
+      eye=(cameraPosition-vTownWorldPos)*mat3(modelMatrix);
+      ${chunks.vertexTail}
+    }`:`
+    attribute vec4 tint;
+    varying vec4 coat;
+    varying vec3 p,n,eye;
+    varying vec2 st;
+    void main(){
+      coat=tint; p=position; n=normal; st=uv;
+      eye=(cameraPosition-(modelMatrix*vec4(position,1.)).xyz)*mat3(modelMatrix);
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    }`
 
-const fragmentShader=`
-varying vec4 coat;
-varying vec3 p,n,eye;
-varying vec2 st;
-uniform sampler2D materialSample;
-uniform float seconds;
-uniform float daylight,precipitation,moisture;
-float spot(vec2 v){return exp(-dot(v,v));}
-float sq(float a){return a*a;}
-float grain(vec2 q){return texture2D(materialSample,q).r;}
-float noise(vec2 q){return texture2D(materialSample,(q+.5)/256.).a;}
-float ribs(float x,float pitch){return abs(fract(x/pitch+.5)-.5)*pitch;}
-void main(){
-  vec3 N=normalize(n),V=normalize(eye),R=reflect(-V,N);
-  vec3 a=abs(N);
-  vec2 q=a.y>.7 ? p.xz : (a.x>a.z?p.zy:p.xy);
-  float qx=abs(p.x);
-  float fres=pow(clamp(1.-abs(dot(N,V)),0.,1.),3.);
-  vec4 pat=texture2D(materialSample,q*.74);
-  vec3 c=coat.rgb;
-  float alpha=1.;
-#ifdef PANE
-  // The upper windows actually get wet. Ground floor glass is sheltered by
-  // the fabric awning, with only low splash and a very soft street reflection.
-  float wet=p.y>3.4?1.:.23+.24*exp(-p.y*3.);
-  float lane=floor(q.x*22.);
-  vec4 salt=texture2D(materialSample,(vec2(lane,100.)+.5)/256.);
-  float y=fract(seconds*precipitation*(.034+.096*salt.r)+salt.a);
-  float dropY=p.y>3.4?5.4-1.43*smoothstep(.04,.93,y):2.47-2.3*smoothstep(.04,.93,y);
-  float off=(fract(q.x*22.)-.17-.65*salt.b)/22.+.001*sin(p.y*16.+lane);
-  float bead=spot(vec2(off*196.,(p.y-dropY)*88.));
-  float trail=.19*exp(-sq(off*531.))*step(dropY,p.y)*exp(min(0.,(dropY-p.y)*3.));
-  float drizzle=smoothstep(.69,.9,pat.g+pat.a*.16)*.28;
-  float closeUp=1.-smoothstep(5.,17.,length(eye));
-  float detail=(bead+trail+drizzle)*closeUp*wet;
-  if(a.y>.7)detail=smoothstep(.67,.93,pat.g+.13*pat.a)*.49;
-  detail*=max(precipitation,moisture*.38);
-  float sky=.39+.61*smoothstep(-.14,.28,R.y);
-  float strip=pow(abs(sin(R.x*7.2+R.y*.84)),27.)*.15+.06*pat.b;
-  vec2 border=min(st,1.-st);
-  float rim=1.-smoothstep(.0,.03,min(border.x,border.y));
-  c=mix(vec3(.043,.084,.13),vec3(.36,.56,.75),sky*(.19+strip)+detail*.61);
-  c+=vec3(.47,.208,.054)*spot(vec2((R.x-.55)*13.,(R.y-.29)*14.));
-  alpha=.052+.23*fres+strip*.57+.07*rim+detail*.62;
-  if(coat.a>16.5){
-    float h=spot(vec2((p.x+4.59)*8.,(p.y-3.78)*9.5));
-    c=vec3(1.,.73,.13);
-    alpha=.28*h*smoothstep(.02,.40,V.z);
-  }else if(coat.a>10.5){
-    // Interior glass around the stair is dry.
-    c=vec3(.12,.17,.22);
-    alpha=.028+.12*fres+.037*rim;
-  }else if(p.y>3.6&&p.z>.96){
-    // A restrained amber scatter on the *outer* surface, strongest on
-    // rain tracks near the two opal pendants behind this clerestory.
-    float dist=min(abs(p.x+4.),abs(p.x+1.7));
-    float halo=spot(vec2(dist*1.87,(p.y-4.94)*2.05))*smoothstep(.05,.68,V.z);
-    float lines=(pow(pat.g,3.)*.071+.025*pat.a)*max(precipitation,moisture);
-    c+=vec3(1.42,.59,.144)*halo+vec3(.27,.19,.10)*lines;
-    alpha+=.084*halo+lines;
-  }
-#else
-  int k=int(coat.a+.5);
-  float y=p.y>3.04?p.y-3.06:p.y;
-  float outside=step(.945,p.z)+step(5.44,qx)+step(p.z,-5.65);
-  bool terrace=p.x>.84&&p.y>3.04;
-  bool ext=outside>.5 || terrace || k==12 || k==13 || k==6 || k==1 || k==15;
-  vec3 skyLight=vec3(.46,.55,.76);
-  vec3 amber=vec3(1.,.594,.30);
-  vec3 shade=vec3(.57,.43,.32);
-  float spec=.023;
-  float ao=1.;
-  float normalLight=.81+.20*N.y+.12*N.z-.05*N.x;
-  float hot=0.;
-  if(ext){
-    shade=skyLight*normalLight;
-    if(p.z>.82){
-      // The louvre spreads a warm, oblique fan along the metal letters.
-      // Widen the footprint towards the far end without washing the windows.
-      float dx=p.x+3.43;
-      float axis=3.418-.102*dx;
-      float spread=.444+.025*clamp(dx,-1.4,1.4);
-      vec2 beam=vec2(dx/1.57,(p.y-axis)/spread);
-      float sun=1.-smoothstep(.63,1.19,length(beam));
-      float spill=spot(beam*.87);
-      float lead=spot(vec2((p.x+4.48)*2.53,(p.y-3.707+(p.x+4.48)*.33)*5.05));
-      float cutoff=smoothstep(3.,3.15,p.y)*(1.-smoothstep(3.855,4.01,p.y));
-      float wash=(1.67*sun+.6*spill+.76*lead)*cutoff*exp(-sq((p.z-1.05)*5.));
-      shade+=vec3(1.,.703,.097)*wash;
-      shade+=vec3(.45,.27,.07)*spot(vec2((p.x-4.98)*1.96,(p.y-.965)*1.08));
-      hot=.15*spot(vec2(p.x*.68,(p.y-.2)*.85))+.11;
-      ao*=1.-.52*exp(-abs(p.y-2.96)*8.);
-      ao*=1.-.43*exp(-abs(p.y-4.0)*16.)*step(p.x,.65);
-      if(k==1&&p.y>3.05&&p.y<4.){
-        float letter=exp(-sq((p.y-3.36)*6.3)-sq(ribs(p.x+4.39,.401)*6.1));
-        ao*=1.-.45*letter*(1.-smoothstep(.94,1.16,abs(p.x+3.412)));
+  const fragmentShader=`
+    ${chunks?chunks.fragmentPars:''}
+    varying vec4 coat;
+    varying vec3 p,n,eye;
+    varying vec2 st;
+    uniform sampler2D materialSample;
+    uniform float seconds;
+    uniform float daylight,precipitation,moisture;
+    float spot(vec2 v){return exp(-dot(v,v));}
+    float sq(float a){return a*a;}
+    float grain(vec2 q){return texture2D(materialSample,q).r;}
+    float noise(vec2 q){return texture2D(materialSample,(q+.5)/256.).a;}
+    float ribs(float x,float pitch){return abs(fract(x/pitch+.5)-.5)*pitch;}
+    void main(){
+      ${chunks?'#include <clipping_planes_fragment>':''}
+      vec3 N=normalize(n),V=normalize(eye),R=reflect(-V,N);
+      ${chunks?'vec3 Nw=normalize(vTownWorldNormal)*(gl_FrontFacing?1.:-1.); vec3 Vw=normalize(cameraPosition-vTownWorldPos);':''}
+      vec3 a=abs(N);
+      vec2 q=a.y>.7 ? p.xz : (a.x>a.z?p.zy:p.xy);
+      float qx=abs(p.x);
+      float fres=pow(clamp(1.-abs(dot(N,V)),0.,1.),3.);
+      vec4 pat=texture2D(materialSample,q*.74);
+      vec3 c=coat.rgb;
+      float alpha=1.;
+    #ifdef PANE
+      // The upper windows actually get wet. Ground floor glass is sheltered by
+      // the fabric awning, with only low splash and a very soft street reflection.
+      float rainAmt=precipitation;
+      float wetAmt=moisture;
+      #ifdef TOWN_LIGHTING
+        rainAmt=uPrecipitation;
+        wetAmt=uWet;
+      #endif
+      float wet=p.y>3.4?1.:.23+.24*exp(-p.y*3.);
+      float lane=floor(q.x*22.);
+      vec4 salt=texture2D(materialSample,(vec2(lane,100.)+.5)/256.);
+      float y=fract(seconds*rainAmt*(.034+.096*salt.r)+salt.a);
+      float dropY=p.y>3.4?5.4-1.43*smoothstep(.04,.93,y):2.47-2.3*smoothstep(.04,.93,y);
+      float off=(fract(q.x*22.)-.17-.65*salt.b)/22.+.001*sin(p.y*16.+lane);
+      float bead=spot(vec2(off*196.,(p.y-dropY)*88.));
+      float trail=.19*exp(-sq(off*531.))*step(dropY,p.y)*exp(min(0.,(dropY-p.y)*3.));
+      float drizzle=smoothstep(.69,.9,pat.g+pat.a*.16)*.28;
+      float closeUp=1.-smoothstep(5.,17.,length(eye));
+      float detail=(bead+trail+drizzle)*closeUp*wet;
+      if(a.y>.7)detail=smoothstep(.67,.93,pat.g+.13*pat.a)*.49;
+      detail*=max(rainAmt,wetAmt*.38);
+      float sky=.39+.61*smoothstep(-.14,.28,R.y);
+      float strip=pow(abs(sin(R.x*7.2+R.y*.84)),27.)*.15+.06*pat.b;
+      vec2 border=min(st,1.-st);
+      float rim=1.-smoothstep(.0,.03,min(border.x,border.y));
+      #ifdef TOWN_LIGHTING
+        vec3 reflCol=mix(uBounce,uSkyLight,sky);
+        float sunGlint=specular(Nw,Vw,uSun,.08,.06);
+        c=mix(vec3(.04,.07,.10)+uBounce*.25,reflCol*.75+vec3(.12,.18,.24),sky*(.22+strip)+detail*.55);
+        c+=uSunColor*(sunGlint/(1.+2.5*sunGlint))*.65;
+        c+=vec3(.47,.208,.054)*spot(vec2((R.x-.55)*13.,(R.y-.29)*14.))*mix(.25,1.,uLamps);
+      #else
+        c=mix(vec3(.043,.084,.13),vec3(.36,.56,.75),sky*(.19+strip)+detail*.61);
+        c+=vec3(.47,.208,.054)*spot(vec2((R.x-.55)*13.,(R.y-.29)*14.));
+      #endif
+      alpha=.052+.23*fres+strip*.57+.07*rim+detail*.62;
+      if(coat.a>16.5){
+        float h=spot(vec2((p.x+4.59)*8.,(p.y-3.78)*9.5));
+        c=vec3(1.,.73,.13);
+        #ifdef TOWN_LIGHTING
+          alpha=.28*h*smoothstep(.02,.40,V.z)*mix(.3,1.,uLamps);
+        #else
+          alpha=.28*h*smoothstep(.02,.40,V.z);
+        #endif
+      }else if(coat.a>10.5){
+        // Interior glass around the stair is dry.
+        c=vec3(.12,.17,.22);
+        alpha=.028+.12*fres+.037*rim;
+      }else if(p.y>3.6&&p.z>.96){
+        // A restrained amber scatter on the *outer* surface, strongest on
+        // rain tracks near the two opal pendants behind this clerestory.
+        float dist=min(abs(p.x+4.),abs(p.x+1.7));
+        float halo=spot(vec2(dist*1.87,(p.y-4.94)*2.05))*smoothstep(.05,.68,V.z);
+        float lines=(pow(pat.g,3.)*.071+.025*pat.a)*max(rainAmt,wetAmt);
+        #ifdef TOWN_LIGHTING
+          float lampScale=mix(.22,1.,uLamps);
+          c+=vec3(1.42,.59,.144)*halo*lampScale+vec3(.27,.19,.10)*lines*lampScale;
+          alpha+=(.084*halo+lines)*lampScale;
+        #else
+          c+=vec3(1.42,.59,.144)*halo+vec3(.27,.19,.10)*lines;
+          alpha+=.084*halo+lines;
+        #endif
       }
-    }
-    if(terrace)hot+=spot(vec2((p.x-.85)*.78,(p.z+1.43)*.52))*.77;
-    if(k!=6)ao*=1.-.47*exp(-p.y*4.8);
-    shade+=amber*hot;
-  }else{
-    // Deliberately separated pools so the warm inside never washes out to
-    // a single flat ochre. Darken wall/floor returns and window reveals.
-    float rear=p.y>3.04?-4.26:-5.61;
-    float mx=p.y>3.04?.78:5.41;
-    float edgeX=min(abs(p.x+5.41),abs(mx-p.x));
-    float edgeZ=min(abs(p.z-.91),abs(p.z-rear));
-    if(a.y>.65){
-      ao*=1.-.39*exp(-edgeX*5.7);
-      ao*=1.-.37*exp(-edgeZ*5.7);
-    }else{
-      ao*=1.-.44*exp(-abs(y)*4.5)-.31*exp(-abs(y-2.87)*5.8);
-      ao*=1.-.35*exp(-(a.x>.6?edgeZ:edgeX)*5.25);
-    }
-    float over=0.;
-    if(p.y<3.04){
-      if(p.x<-.82&&p.z>-3.){
-        float t=ribs(p.x+4.56,.88);
-        over=.69*spot(vec2(t*2.7,(p.z+.45)*1.35));
-      }else if(p.x>1.8){
-        float tx=min(abs(p.x-2.76),abs(p.x-4.44));
-        over=.69*spot(vec2(tx*1.36,(p.z+.56)*1.13));
-        over+=.73*spot(vec2((p.x-3.57)*.61,(p.z+5.33)*.95));
+    #else
+      int k=int(coat.a+.5);
+      float y=p.y>3.04?p.y-3.06:p.y;
+      float outside=step(.945,p.z)+step(5.44,qx)+step(p.z,-5.65);
+      bool terrace=p.x>.84&&p.y>3.04;
+      bool ext=outside>.5 || terrace || k==12 || k==13 || k==6 || k==1 || k==15;
+      vec3 skyLight=vec3(.46,.55,.76);
+      vec3 amber=vec3(1.,.594,.30);
+      vec3 shade=vec3(.57,.43,.32);
+      vec3 localWarm=vec3(0.);
+      float spec=.023;
+      float ao=1.;
+      float normalLight=.81+.20*N.y+.12*N.z-.05*N.x;
+      float hot=0.;
+      if(ext){
+        shade=skyLight*normalLight;
+        if(p.z>.82){
+          // The louvre spreads a warm, oblique fan along the metal letters.
+          // Widen the footprint towards the far end without washing the windows.
+          float dx=p.x+3.43;
+          float axis=3.418-.102*dx;
+          float spread=.444+.025*clamp(dx,-1.4,1.4);
+          vec2 beam=vec2(dx/1.57,(p.y-axis)/spread);
+          float sun=1.-smoothstep(.63,1.19,length(beam));
+          float spill=spot(beam*.87);
+          float lead=spot(vec2((p.x+4.48)*2.53,(p.y-3.707+(p.x+4.48)*.33)*5.05));
+          float cutoff=smoothstep(3.,3.15,p.y)*(1.-smoothstep(3.855,4.01,p.y));
+          float wash=(1.67*sun+.6*spill+.76*lead)*cutoff*exp(-sq((p.z-1.05)*5.));
+          vec3 signWash=vec3(1.,.703,.097)*wash+vec3(.45,.27,.07)*spot(vec2((p.x-4.98)*1.96,(p.y-.965)*1.08));
+          shade+=signWash;
+          localWarm+=signWash;
+          hot=.15*spot(vec2(p.x*.68,(p.y-.2)*.85))+.11;
+          ao*=1.-.52*exp(-abs(p.y-2.96)*8.);
+          ao*=1.-.43*exp(-abs(p.y-4.0)*16.)*step(p.x,.65);
+          if(k==1&&p.y>3.05&&p.y<4.){
+            float letter=exp(-sq((p.y-3.36)*6.3)-sq(ribs(p.x+4.39,.401)*6.1));
+            ao*=1.-.45*letter*(1.-smoothstep(.94,1.16,abs(p.x+3.412)));
+          }
+        }
+        if(terrace)hot+=spot(vec2((p.x-.85)*.78,(p.z+1.43)*.52))*.77;
+        if(k!=6)ao*=1.-.47*exp(-p.y*4.8);
+        shade+=amber*hot;
+        localWarm+=amber*hot;
+      }else{
+        // Deliberately separated pools so the warm inside never washes out to
+        // a single flat ochre. Darken wall/floor returns and window reveals.
+        float rear=p.y>3.04?-4.26:-5.61;
+        float mx=p.y>3.04?.78:5.41;
+        float edgeX=min(abs(p.x+5.41),abs(mx-p.x));
+        float edgeZ=min(abs(p.z-.91),abs(p.z-rear));
+        if(a.y>.65){
+          ao*=1.-.39*exp(-edgeX*5.7);
+          ao*=1.-.37*exp(-edgeZ*5.7);
+        }else{
+          ao*=1.-.44*exp(-abs(y)*4.5)-.31*exp(-abs(y-2.87)*5.8);
+          ao*=1.-.35*exp(-(a.x>.6?edgeZ:edgeX)*5.25);
+        }
+        float over=0.;
+        if(p.y<3.04){
+          if(p.x<-.82&&p.z>-3.){
+            float t=ribs(p.x+4.56,.88);
+            over=.69*spot(vec2(t*2.7,(p.z+.45)*1.35));
+          }else if(p.x>1.8){
+            float tx=min(abs(p.x-2.76),abs(p.x-4.44));
+            over=.69*spot(vec2(tx*1.36,(p.z+.56)*1.13));
+            over+=.73*spot(vec2((p.x-3.57)*.61,(p.z+5.33)*.95));
+          }
+          if(p.z< -2.96&&p.x<.85){
+            float h=(.6-p.x)*.62069;
+            over+=.65*spot(vec2(ribs(p.x-.46,1.16)*2.8,(p.y-h-.44)*2.55));
+            over+=.3*spot(vec2(p.x*1.2,(p.z+3.74)*1.));
+          }
+          over+=.60*spot(vec2((p.x-.67)*.9,(p.z+1.44)*.87));
+        }else{
+          float t=ribs(p.x+4.45,1.38);
+          over=.79*spot(vec2(t*1.82,(p.z+.25)*1.22));
+          over+=.5*spot(vec2((p.x+4.65)*1.07,(p.z+2.65)*.91));
+          over+=.16*spot(vec2((p.x+2.)*.4,(p.z+1.5)*1.));
+        }
+        shade=vec3(.51,.392,.292)*normalLight+vec3(.89,.564,.288)*over;
+        shade+=vec3(.029,.046,.09)*exp(-abs(p.z-.91)*1.54);
+        if(N.y<-.6)shade*=.88;
+        hot=over;
       }
-      if(p.z< -2.96&&p.x<.85){
-        float h=(.6-p.x)*.62069;
-        over+=.65*spot(vec2(ribs(p.x-.46,1.16)*2.8,(p.y-h-.44)*2.55));
-        over+=.3*spot(vec2(p.x*1.2,(p.z+3.74)*1.));
+      if(k==1 || k==7 || k==8 || k==13){
+        // A measured tile grid rather than thousands of boxes, with bevel and
+        // mortar antialiasing in both street and overhead views.
+        vec2 pitch=k==1?vec2(.119,.113):(k==7?vec2(.631):k==8?vec2(.598):vec2(.564,.43));
+        vec2 cell=(q+vec2(.04,.01))/pitch;
+        vec2 d=abs(fract(cell+.5)-.5)*pitch;
+        float e=min(d.x,d.y);
+        float aa=min(.024,max(.0003,.5*max(fwidth(q.x),fwidth(q.y))));
+        float gap=k==1?.0018:.0028;
+        float grout=smoothstep(gap-aa,gap+aa,e);
+        float bevel=exp(-sq((e-.004)/.0021))*(1.-smoothstep(.001,.012,aa));
+        float variation=noise(floor(cell));
+        c*=.86+variation*.094+pat.b*.118+(pat.a-.5)*.086;
+        c*=mix(.48,1.,grout)+bevel*.13;
+        if(k==1){
+          c*=.89-.126*pat.g;
+          spec=.071;
+        }else{
+          spec=k==7?.043:.104;
+          if(k==7&&p.y<.1){
+            ao*=1.-.41*spot(vec2((p.x+3.13)*.41,(p.z+1.82)*1.35));
+            ao*=1.-.52*spot(vec2((p.x-3.59)*.56,(p.z+2.31)*3.2));
+            // Soft reflected pendant lights, elongated toward the doorway.
+            float r=min(abs(p.x-.39),abs(p.x+.33))+.06*(pat.b-.5);
+            shade+=vec3(.48,.25,.11)*spot(vec2(r*6.,(p.z+.61)*.37))*fres;
+          }
+          if(k==13){
+            ao*=1.-.76*spot(vec2((p.x-4.93)*3.4,(p.z-1.53)*3.42));
+            ao*=1.-.77*spot(vec2((p.x+4.93)*3.45,(p.z-1.48)*3.6));
+            ao*=1.-.44*spot(vec2((qx-1.037)*13.,(p.z-1.27)*2.91));
+            vec3 apronWarm=amber*(.55*exp(-sq((p.z-1.07)*2.1)));
+            // A damp doorstep just under the valance picks up broken pools of
+            // light. They stretch with the view and stop at the tiled apron.
+            float sweep=p.x+R.x*1.6+(pat.b-.5)*.24;
+            float shine=exp(-sq(ribs(sweep-.18,.93)*8.8))*(.42+.68*pat.a);
+            apronWarm+=amber*shine*(.15+.98*fres)*smoothstep(1.04,1.83,p.z);
+            shade+=apronWarm;
+            localWarm+=apronWarm;
+          }
+        }
+      }else if(k==3||k==11||k==14){
+        vec2 uv=vec2(q.x*.63,q.y*1.83);
+        if(k==14)uv=vec2(q.y*.88,q.x*2.28);
+        if(k==11){
+          vec2 cell=(p.xz+vec2(.4,.14))/.604;
+          vec2 ix=floor(cell);
+          vec2 m=fract(cell);
+          float parity=mod(ix.x+ix.y,2.);
+          vec2 f=parity<.5?m:m.yx;
+          uv=vec2(f.x*.67+ix.x,f.y*1.12+ix.y*.52);
+          vec2 e=min(m,1.-m);
+          c*=.81+.28*noise(ix)+.06*pat.b;
+          float seam=min(e.x,e.y);
+          float aa=min(.035,max(.001,.5*fwidth(seam)));
+          c*=.61+.39*smoothstep(.004-aa,.004+aa,seam);
+        }
+        c*=.665+.49*grain(uv)+.19*grain(uv*vec2(2.71,.76))+.085*(pat.a-.5);
+        spec=.068;
+        if(k==14)ao*=1.-.51*exp(-ribs(p.x-.6,.29)*28.);
+      }else if(k==2||k==9){
+        vec3 m=normalize(vec3(-.4,.7,.85));
+        float h=dot(R,m);
+        float glint=pow(max(0.,h),16.)+pow(abs(R.x),51.)*.45;
+        c+=vec3(.13,.165,.183)*glint;
+        c*=.91+.19*pat.a;
+        spec=k==2?.23:.09;
+      }else if(k==6){
+        float fold=ribs(p.x,1.063);
+        float thread=cos(p.x*380.)*sin(p.z*380.);
+        c*=.83+pat.b*.23+pat.a*.14-.12*pat.g+.06*thread;
+        c*=1.-.30*exp(-fold*167.)+.12*exp(-abs(fold-.014)*185.);
+        c*=.73+.25*smoothstep(2.32,2.81,p.y);
+        shade+=vec3(.035,.047,.064);
+        spec=.04;
+      }else if(k==5){
+        c*=.87+.24*pat.b;
+        shade+=vec3(.14,.13,.07)*max(0.,N.y);
+        spec=.05;
+      }else if(k==12){
+        c*=.73+.29*pat.b+.14*pat.a;
+        ao*=1.-.22*exp(-ribs(q.x,.65)*105.);
+        spec=.1;
+      }else{
+        c*=.916+.10*pat.b+.089*(pat.a-.5);
+        if(k==15)shade*=1.22;
       }
-      over+=.60*spot(vec2((p.x-.67)*.9,(p.z+1.44)*.87));
-    }else{
-      float t=ribs(p.x+4.45,1.38);
-      over=.79*spot(vec2(t*1.82,(p.z+.25)*1.22));
-      over+=.5*spot(vec2((p.x+4.65)*1.07,(p.z+2.65)*.91));
-      over+=.16*spot(vec2((p.x+2.)*.4,(p.z+1.5)*1.));
-    }
-    shade=vec3(.51,.392,.292)*normalLight+vec3(.89,.564,.288)*over;
-    shade+=vec3(.029,.046,.09)*exp(-abs(p.z-.91)*1.54);
-    if(N.y<-.6)shade*=.88;
-    hot=over;
-  }
-  if(k==1 || k==7 || k==8 || k==13){
-    // A measured tile grid rather than thousands of boxes, with bevel and
-    // mortar antialiasing in both street and overhead views.
-    vec2 pitch=k==1?vec2(.119,.113):(k==7?vec2(.631):k==8?vec2(.598):vec2(.564,.43));
-    vec2 cell=(q+vec2(.04,.01))/pitch;
-    vec2 d=abs(fract(cell+.5)-.5)*pitch;
-    float e=min(d.x,d.y);
-    float aa=min(.024,max(.0003,.5*max(fwidth(q.x),fwidth(q.y))));
-    float gap=k==1?.0018:.0028;
-    float grout=smoothstep(gap-aa,gap+aa,e);
-    float bevel=exp(-sq((e-.004)/.0021))*(1.-smoothstep(.001,.012,aa));
-    float variation=noise(floor(cell));
-    c*=.86+variation*.094+pat.b*.118+(pat.a-.5)*.086;
-    c*=mix(.48,1.,grout)+bevel*.13;
-    if(k==1){
-      c*=.89-.126*pat.g;
-      spec=.071;
-    }else{
-      spec=k==7?.043:.104;
-      if(k==7&&p.y<.1){
-        ao*=1.-.41*spot(vec2((p.x+3.13)*.41,(p.z+1.82)*1.35));
-        ao*=1.-.52*spot(vec2((p.x-3.59)*.56,(p.z+2.31)*3.2));
-        // Soft reflected pendant lights, elongated toward the doorway.
-        float r=min(abs(p.x-.39),abs(p.x+.33))+.06*(pat.b-.5);
-        shade+=vec3(.48,.25,.11)*spot(vec2(r*6.,(p.z+.61)*.37))*fres;
-      }
-      if(k==13){
-        ao*=1.-.76*spot(vec2((p.x-4.93)*3.4,(p.z-1.53)*3.42));
-        ao*=1.-.77*spot(vec2((p.x+4.93)*3.45,(p.z-1.48)*3.6));
-        ao*=1.-.44*spot(vec2((qx-1.037)*13.,(p.z-1.27)*2.91));
-        shade+=amber*(.55*exp(-sq((p.z-1.07)*2.1)));
-        // A damp doorstep just under the valance picks up broken pools of
-        // light. They stretch with the view and stop at the tiled apron.
-        float sweep=p.x+R.x*1.6+(pat.b-.5)*.24;
-        float shine=exp(-sq(ribs(sweep-.18,.93)*8.8))*(.42+.68*pat.a);
-        shade+=amber*shine*(.15+.98*fres)*smoothstep(1.04,1.83,p.z);
-      }
-    }
-  }else if(k==3||k==11||k==14){
-    vec2 uv=vec2(q.x*.63,q.y*1.83);
-    if(k==14)uv=vec2(q.y*.88,q.x*2.28);
-    if(k==11){
-      vec2 cell=(p.xz+vec2(.4,.14))/.604;
-      vec2 ix=floor(cell);
-      vec2 m=fract(cell);
-      float parity=mod(ix.x+ix.y,2.);
-      vec2 f=parity<.5?m:m.yx;
-      uv=vec2(f.x*.67+ix.x,f.y*1.12+ix.y*.52);
-      vec2 e=min(m,1.-m);
-      c*=.81+.28*noise(ix)+.06*pat.b;
-      float seam=min(e.x,e.y);
-      float aa=min(.035,max(.001,.5*fwidth(seam)));
-      c*=.61+.39*smoothstep(.004-aa,.004+aa,seam);
-    }
-    c*=.665+.49*grain(uv)+.19*grain(uv*vec2(2.71,.76))+.085*(pat.a-.5);
-    spec=.068;
-    if(k==14)ao*=1.-.51*exp(-ribs(p.x-.6,.29)*28.);
-  }else if(k==2||k==9){
-    vec3 m=normalize(vec3(-.4,.7,.85));
-    float h=dot(R,m);
-    float glint=pow(max(0.,h),16.)+pow(abs(R.x),51.)*.45;
-    c+=vec3(.13,.165,.183)*glint;
-    c*=.91+.19*pat.a;
-    spec=k==2?.23:.09;
-  }else if(k==6){
-    float fold=ribs(p.x,1.063);
-    float thread=cos(p.x*380.)*sin(p.z*380.);
-    c*=.83+pat.b*.23+pat.a*.14-.12*pat.g+.06*thread;
-    c*=1.-.30*exp(-fold*167.)+.12*exp(-abs(fold-.014)*185.);
-    c*=.73+.25*smoothstep(2.32,2.81,p.y);
-    shade+=vec3(.035,.047,.064);
-    spec=.04;
-  }else if(k==5){
-    c*=.87+.24*pat.b;
-    shade+=vec3(.14,.13,.07)*max(0.,N.y);
-    spec=.05;
-  }else if(k==12){
-    c*=.73+.29*pat.b+.14*pat.a;
-    ao*=1.-.22*exp(-ribs(q.x,.65)*105.);
-    spec=.1;
-  }else{
-    c*=.916+.10*pat.b+.089*(pat.a-.5);
-    if(k==15)shade*=1.22;
-  }
-  float sharp=pow(max(0.,dot(normalize(V+normalize(vec3(-.41,.76,.50))),N)),39.);
-  float sky=0.13+.74*smoothstep(-.12,.24,R.y);
-  vec3 gloss=vec3(.41,.58,.76)*spec*(sharp*.48+fres*sky);
-  if(!ext)gloss+=spec*vec3(.52,.26,.079)*hot*(.22+fres);
-  float exposure=ext?1.:.29*smoothstep(-3.6,1.,p.z);
-  shade+=daylight*exposure*vec3(1.17,1.21,1.33)*(.72+.28*N.y);
-  c=c*shade*ao+gloss;
-  if(k==4)c=coat.rgb*1.6;
-  if(k==16)c=vec3(1.,.76,.087)*(1.40-.45*fres+.06*N.y);
-#endif
-  gl_FragColor=vec4(c,alpha);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`
+      #ifdef TOWN_LIGHTING
+        if(ext){
+          float mRough=.76,mMetal=0.,mWetResp=.24,mTrans=0.,mNpr=0.;
+          if(k==1){mRough=.34;mWetResp=.32;mNpr=.55;}
+          else if(k==7||k==8||k==13){mRough=.58;mWetResp=(k==13||k==8)?.68:.18;}
+          else if(k==2){mRough=.24;mMetal=.86;mWetResp=.22;mNpr=.9;}
+          else if(k==9||k==15){mRough=.32;mMetal=k==15?.54:.45;mWetResp=.20;mNpr=.75;}
+          else if(k==3||k==11||k==14){mRough=.54;mWetResp=.25;}
+          else if(k==6){mRough=.88;mWetResp=.14;mTrans=.08;}
+          else if(k==5){mRough=.66;mWetResp=.35;mTrans=.24;}
+          else if(k==12){mRough=.54;mMetal=.22;mWetResp=.55;}
+          float sWet=uWet*mWetResp*smoothstep(-.1,.85,Nw.y);
+          mRough=clamp(mix(mRough,min(mRough,.24),sWet),.04,1.);
+          vec3 townLit=townEvaluateLighting(
+            c*(1.-.16*sWet),vTownWorldPos,Nw,Vw,mRough,mMetal,1.,mNpr,.18,.10,mTrans
+          );
+          c=townLit*mix(ao,1.,.22)+c*localWarm*mix(.28,1.,uLamps)*ao;
+          if(k==4)c=coat.rgb*mix(.95,1.55,uLamps);
+          if(k==16)c=vec3(1.,.76,.087)*(1.32-.42*fres+.06*N.y)*mix(.68,1.15,uLamps);
+        }else{
+          float sharp=pow(max(0.,dot(normalize(V+normalize(vec3(-.41,.76,.50))),N)),39.);
+          float sky=0.13+.74*smoothstep(-.12,.24,R.y);
+          vec3 gloss=vec3(.41,.58,.76)*spec*(sharp*.48+fres*sky)*mix(.35,1.,uLamps);
+          gloss+=spec*vec3(.52,.26,.079)*hot*(.22+fres);
+          float winFront=smoothstep(-3.6,1.,p.z)*.34;
+          float winSky=step(.25,p.x)*(1.-smoothstep(-5.4,-4.1,p.z))*.52;
+          float winExposure=max(winFront,winSky);
+          float nlIn=dot(Nw,uSun);
+          float visIn=townShadowVisibility(vTownWorldPos,Nw,nlIn);
+          vec3 winLight=(townAmbientFill(Nw,visIn)*.55+uSunColor*broadLight(nlIn)*visIn*.42)*winExposure*uDay;
+          c=c*(shade+winLight)*ao+gloss;
+          if(k==4)c=coat.rgb*1.6;
+          if(k==16)c=vec3(1.,.76,.087)*(1.40-.45*fres+.06*N.y);
+        }
+      #else
+        float sharp=pow(max(0.,dot(normalize(V+normalize(vec3(-.41,.76,.50))),N)),39.);
+        float sky=0.13+.74*smoothstep(-.12,.24,R.y);
+        vec3 gloss=vec3(.41,.58,.76)*spec*(sharp*.48+fres*sky);
+        if(!ext)gloss+=spec*vec3(.52,.26,.079)*hot*(.22+fres);
+        float exposure=ext?1.:.29*smoothstep(-3.6,1.,p.z);
+        shade+=daylight*exposure*vec3(1.17,1.21,1.33)*(.72+.28*N.y);
+        c=c*shade*ao+gloss;
+        if(k==4)c=coat.rgb*1.6;
+        if(k==16)c=vec3(1.,.76,.087)*(1.40-.45*fres+.06*N.y);
+      #endif
+    #endif
+      gl_FragColor=vec4(c,alpha);
+      #ifdef TOWN_LIGHTING
+        ${chunks?chunks.fragmentTail:'#include <colorspace_fragment>'}
+      #else
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      #endif
+    }`
+  return {vertexShader,fragmentShader}
+}
 
 // One opaque and one glass draw for the fixed structure. Each animated
 // leaf has its own pair of batches sharing the same materials and texture.
@@ -352,13 +439,18 @@ function studio(ctx) {
     cyl((x+X)*.5,(y+Y)*.5,(z+Z)*.5,r,r,l,c,k,seg,turn)
   }
   function seal(){
+    const {vertexShader,fragmentShader}=makeShellShaders(ctx.lighting)
     const uniforms={materialSample:{value:sampleMap},seconds,
       daylight:{get value(){return ctx.weather?.daylight??0}},
       precipitation:{get value(){return ctx.weather?.rain??1}},
       moisture:{get value(){return ctx.weather?.wetness??1}}}
     const mats=[0,1].map(i=>{
-      const m=new T.ShaderMaterial({defines:i?{PANE:1}:{},uniforms,vertexShader,fragmentShader,
-        side:i?T.DoubleSide:T.FrontSide,transparent:!!i,depthWrite:!i})
+      const opts={defines:i?{PANE:1}:{},uniforms,vertexShader,fragmentShader,
+        side:i?T.DoubleSide:T.FrontSide,transparent:!!i,depthWrite:!i,receiveShadow:!i}
+      const m=ctx.lighting
+        ?ctx.lighting.createShaderMaterial(opts)
+        :new T.ShaderMaterial({defines:opts.defines,uniforms,vertexShader,fragmentShader,
+            side:opts.side,transparent:opts.transparent,depthWrite:opts.depthWrite})
       m.forceSinglePass=true
       return m
     })
@@ -373,6 +465,10 @@ function studio(ctx) {
       mesh.name=parent===group?(i?'Sonder / glazing & droplets':'Sonder / stone, oak, awning & planted steps')
         :parent.name+(i?' · glass':' · hardware')
       parent.add(mesh)
+      if(ctx.lighting){
+        const isMovingDoor=parent!==group
+        ctx.lighting.markShadow(mesh,{cast:!i&&!isMovingDoor,receive:!i,dynamic:isMovingDoor})
+      }
     }
     for(const source of forms.values())source.dispose()
     ctx.onDispose?.(()=>sampleMap.dispose())

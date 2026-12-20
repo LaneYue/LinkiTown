@@ -18,7 +18,37 @@ export const shots={
   table:['雨庭餐桌',[1.09,1.839,15.59],[2.59,1.149,17.48]],
   coffee:['Sonder 吧台',[15.77,1.76,.19],[14.28,1.31,-1.62]],
   overlook:['展望台',[14.3,5.82,-13.4],[22.7,1.65,6.8]],
-  garden:['紫阳花',[0,5.82,-18.45],[2.3,4.82,-14.8]]
+  garden:['紫阳花',[0,5.82,-18.45],[2.3,4.82,-14.8]],
+  sonderFacade:['Sonder 门面',[16,2.05,8.2],[16,2.35,.8]],
+  katamenFacade:['片面堂门面',[48,1.85,7.6],[48,1.85,14.2]],
+  materialLab:['材质库与墙面对照',[48,1.85,5.2],[48,1.25,-2.4]],
+  nprSpec:['NPR 高光对照',[48.1,1.28,2.85],[48.05,.96,1.55]]
+}
+
+// Shop-anchored shots in shop-local metres ([shopId, eye, target]).
+// Resolved from the active layout plot (x, y, z, facing) at runtime so
+// relocating a shop across lots or elevation tiers keeps the shot aligned.
+export const shopShots={
+  sonderFacade:['komorebi',[0,2.05,8.2],[0,2.35,.8]],
+  katamenFacade:['katamen',[0,1.85,8.4],[0,1.85,1.8]]
+}
+
+function localToWorld(plot,[lx,ly,lz]){
+  const cos=plot.cos??1,sin=plot.sin??0,y=plot.y??plot.elevation??0
+  return [
+    Number((plot.x+cos*lx+sin*lz).toFixed(4)),
+    Number((y+ly).toFixed(4)),
+    Number((plot.z-sin*lx+cos*lz).toFixed(4))
+  ]
+}
+
+function findPlot(layout,shopId){
+  const plots=layout?.byLot?.values?.()
+  if(!plots)return null
+  for(const plot of plots){
+    if(plot?.id===shopId&&Number.isFinite(plot.x)&&Number.isFinite(plot.z))return plot
+  }
+  return null
 }
 
 // Time in seconds, eye in world coordinates, yaw and pitch in degrees.
@@ -47,7 +77,12 @@ export const routes={
   ]]
 }
 
-export function poseAt(id,seconds=0){
+export function poseAt(id,seconds=0,layout=null){
+  if(Object.hasOwn(shopShots,id)){
+    const [shopId,localEye,localTarget]=shopShots[id]
+    const plot=findPlot(layout,shopId)
+    if(plot)return [localToWorld(plot,localEye),localToWorld(plot,localTarget)]
+  }
   if(Object.hasOwn(shots,id))return shots[id].slice(1)
   const [,keys]=routes[id]
   let i=1

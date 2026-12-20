@@ -481,7 +481,7 @@ if(__RENDER_STUDY__){
   import('./render/study/index.js').then(({startStudy,walkStart})=>{
     input.toggleView(false)
     if(renderQuery.get('play')==='1'){
-      const {x,z,yaw,pitch}=walkStart(renderQuery)
+      const {x,z,yaw,pitch}=walkStart(renderQuery,layout)
       walk.teleport(x,z,yaw)
       walk.look(0,pitch-walk.pose.pitch)
       eye=createEye(walker,audio,reduceMotion)
@@ -489,7 +489,7 @@ if(__RENDER_STUDY__){
       renderer.setAnimationLoop(animate)
       return
     }
-    startStudy({renderer,scene,mirror,environment,hdr:pipeline.hdr,setVendingGlow:home.setVendingGlow,render(ms,[from,to],cut){
+    startStudy({renderer,scene,mirror,environment,layout,hdr:pipeline.hdr,setVendingGlow:home.setVendingGlow,render(ms,[from,to],cut){
       walk.teleport(from[0],from[2],Math.atan2(from[0]-to[0],from[2]-to[2]))
       studyEye=()=>{
         walker.position.set(...from)

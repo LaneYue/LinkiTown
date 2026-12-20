@@ -12,6 +12,7 @@ import {createWorldRain} from './rain.js'
 import {createSignposts} from './signposts.js'
 import {cellAt,createLayout,toLocal} from './layout.js'
 import {createWorld} from '../runtime/world/index.js'
+import {invalidateSunMap} from '../render/sun.js'
 
 // Legacy single-row API. Use layout.atWorld(x,z) to resolve an actual address.
 export {cellAt as lotAt} from './layout.js'
@@ -42,11 +43,13 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   let train,trainGround,infill,infillGround,horizon,horizonGround,worldRain,worldRainRoot,signposts
   let lastRainTime=-1,throttledCount=0
   function removeTenant(tile){
+    const hadShop=Boolean(tile.shop)
     trackCarrier(tile,false)
     tile.shadows?.dispose()
     tile.shadows=null
     try{tile.shop?.dispose()}catch(e){console.error(tile.meta.id,e)}
     tile.shop=null
+    if(hadShop&&home.environment?.shadows)invalidateSunMap(home.environment)
   }
   function failed(tile,error){
     console.error('店铺暂停运行',tile.meta.id,error)
@@ -72,7 +75,8 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     try{
       const announce=text=>{if(lot===current.lot)home.store.announce(text)}
       tile.shop=mountShop(meta,entry.factory(),announce,{},checkout,{
-        assets:world.assets,storage:home.storage,maxHeight:plot.maxHeight,weather:home.environment?.weather,
+        assets:world.assets,storage:home.storage,maxHeight:plot.maxHeight,
+        weather:home.environment?.weather,environment:home.environment,
         onCarrier:()=>trackCarrier(tile,!!tile.shop?.heldItem),
         openMenu:home.openMenu && ((config,signal)=>lot===current.lot && home.openMenu(config,signal))
       })

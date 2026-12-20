@@ -127,7 +127,9 @@ test('真实街区帧顺序下，坐下、转头、起身当帧的局部视角�
   checkView()
 })
 
-test('三层台地城镇联调：高位 T+1 局部视角、远距快传首帧离店刷新与片面堂入驻 main-s3',async t=>{
+// Verify the same real shop at both elevations without locking contributors to an address.
+for (const katamenSlot of ['main-s3','hill-s2'])
+test(`三层台地城镇联调：高位 T+1 局部视角、远距快传首帧离店刷新与片面堂 ${katamenSlot} 隔音`,async t=>{
   await initPhysics()
   const levels=[]
   const audio={muted:false,play(){},setQuiet(){},setRainIsolation(v){levels.push(v)}}
@@ -136,7 +138,7 @@ test('三层台地城镇联调：高位 T+1 局部视角、远距快传首帧离
   const hillMeta={id:'hill-vinyl',lot:9,slot:'hill-n2',name:'丘上听音室',author:'tester',indoor:[-3,-4,3,1.5]}
   let hillRoot,hillFrame
   const catalog=[
-    {meta:katamenMeta,factory:()=>createKatamen},
+    {meta:{...katamenMeta,position:undefined,facing:undefined,slot:katamenSlot},factory:()=>createKatamen},
     {meta:hillMeta,factory:()=>ctx=>{
       hillRoot=ctx.root
       ctx.box(2,.5,-2,1,1,1,0xffffff)
@@ -144,7 +146,8 @@ test('三层台地城镇联调：高位 T+1 局部视角、远距快传首帧离
     }}
   ]
   const layout=createLayout(catalog,{terraced:true})
-  assert.equal(layout.byLot.get(katamenMeta.lot).slot,'main-s3')
+  assert.equal(layout.byLot.get(katamenMeta.lot).slot,katamenSlot)
+  assert.equal(layout.byLot.get(katamenMeta.lot).elevation,katamenSlot==='hill-s2'?4.2:0)
   assert.equal(layout.byLot.get(hillMeta.lot).elevation,4.2)
 
   const camera=new PerspectiveCamera()
@@ -182,11 +185,16 @@ test('三层台地城镇联调：高位 T+1 局部视角、远距快传首帧离
   assert.equal(hillFrame.inside,false,'leaving shop flushes on first frame even beyond 45m throttle radius')
   assert.equal(levels.at(-1),0,'street rain isolation resets immediately after fast-travel')
 
-  // Teleport inside 片面堂レコード (main-s3, north) and let doors settle shut
+  // A former T0 shop lot reuses the native parking; the new hill site must not retain infill.
+  const infillAt=slot=>street.infill.entries.find(e=>e.slotId===slot)?.category
+  assert.equal(infillAt(katamenSlot),undefined)
+  if(katamenSlot==='hill-s2')assert.equal(infillAt('main-s3'),'main-parking')
+
+  // Teleport inside the north-facing 片面堂レコード and let both doors settle shut
   const kPlot=layout.byLot.get(katamenMeta.lot)
   walk.teleport(kPlot.x,kPlot.z+2,Math.PI)
   eye(walk.viewPose)
   for(let i=0;i<180;i++)runtime.update({time:time+=1/60,dt:1/60,rain:.9})
   assert.equal(street.lot,katamenMeta.lot)
-  assert.ok(levels.at(-1)>0.9,'katamen isolates street rain inside main-s3 when doors close')
+  assert.ok(levels.at(-1)>0.9,`katamen isolates street rain inside ${katamenSlot} when doors close`)
 })
