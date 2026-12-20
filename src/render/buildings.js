@@ -13,10 +13,12 @@ function casts(mesh,flags){
   if(flags?.cast||mesh.castShadow)return true
   // Legacy shops have no declarations. Keep the shell and railings, not menus,
   // textured labels, food or other small props. Evaluate dimensions in metres.
-  if(m.map||mesh.geometry.type==='PlaneGeometry')return false
+  if(mesh.geometry.type==='PlaneGeometry')return false
   const g=mesh.geometry
   if(!g.boundingBox)g.computeBoundingBox()
   g.boundingBox.getSize(size).multiply(mesh.scale)
+  // A textured wall (including a custom shader's fibre map) is still solid.
+  if(m.map&&Math.min(Math.abs(size.x),Math.abs(size.y),Math.abs(size.z))<.001)return false
   return Math.max(Math.abs(size.x),Math.abs(size.y),Math.abs(size.z))>=.75
 }
 

@@ -317,6 +317,7 @@ export function buildShell(ctx) {
   b(0,.029,.96,1.94,.004,.058,'#949c98')
   const doors=[-1,1].map(side=>{
     const leaf=new T.Group();leaf.name=side<0?'Door L':'Door R';shell.add(leaf)
+    leaf.userData.moving=true
     const a=batch(leaf,solids,'Slender brushed-metal sash'),v=batch(leaf,gl,'Clear sliding leaf'),stripe=batch(leaf,soft,'Safety marks')
     pane(v,0,1.329,0,.939,2.56,.011)
     for(const x of [-.473,.473])a.box(x,1.323,0,.020,2.581,.045,'#a0a8a2')

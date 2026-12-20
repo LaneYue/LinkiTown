@@ -15,7 +15,10 @@ test('旧建筑只收录静态壳体，尊重独立投射、接收和移动声�
   glass.material.transparent=true
   cutout.material.alphaTest=.4
   lamp.material=new T.MeshStandardMaterial({emissive:0xffeecc})
+  label.geometry=new T.PlaneGeometry(2,1)
   label.material.map=new T.Texture()
+  shell.material=new T.ShaderMaterial()
+  shell.material.map=new T.Texture()
   rail.userData.townShadow={cast:true,receive:false}
   rail.scale.setScalar(.05)
   receiver.userData.townShadow={cast:false,receive:true}

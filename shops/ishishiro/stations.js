@@ -298,6 +298,7 @@ function applyFabric(st,show,p,stage,dt){
 export function buildStations(ctx,controls){
  const fixed=new T.Group();fixed.name='stations-service-bank';ctx.root.add(fixed)
  const moving=new T.Group();moving.name='stations-moving';ctx.root.add(moving)
+ moving.userData.moving=true
  const satin=surface(0xe5e4e0,.49,.46);satin.map=cachedGraphic('metal');satin.side=T.DoubleSide
  const bright=surface(0xe1e6e2,.65,.28), smoke=surface(0x454f52,.25,.48), deep=surface(0x242d2f,.14,.5), rubber=surface(0x252a2b,.04,.79), black=surface(0x182224,.15,.43)
  const drumMat=surface(0x96a2aa,.45,.4);drumMat.side=T.DoubleSide;drumMat.map=cachedGraphic('drum')
