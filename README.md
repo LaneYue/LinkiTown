@@ -68,11 +68,11 @@ npm run dev
 
 ```sh
 npm run town:map
-npm run new:shop -- my-shop --slot <slotId>
+npm run new:shop -- my-shop --slot hill-n0
 npm run dev:shop -- my-shop
 ```
 
-运行前，将 `my-shop` 和 `<slotId>` 替换为已确认的目录名与槽位。槽位决定位置和朝向；`lot` 是唯一店铺编号，不等于槽位，迁址时不改编号。到 `shops/my-shop/shop.json` 核对信息，在同目录的 `index.js` 编写模型和互动。
+`hill-n0` 仅作示例，不代表可认领。运行前，将 `my-shop` 和 `hill-n0` 换成你和维护者确认的目录名与已认领槽位。槽位决定位置和朝向；`lot` 是唯一店铺编号，不等于槽位，迁址时不改编号。到 `shops/my-shop/shop.json` 核对信息，在同目录的 `index.js` 编写模型和互动。
 
 - [贡献指南](CONTRIBUTING.md)：认领铺位、素材要求和提交流程。
 - [店铺接口](docs/SHOP_API.md) · [花店模板](templates/shop/index.js) · [咖啡馆示例](shops/komorebi/index.js)：了解建模、碰撞和交互。
