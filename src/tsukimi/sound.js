@@ -11,9 +11,9 @@ const score=[
 ]
 
 export function makeSound(){
-  let ctx,master,street,glass,fridge,music,piano,noise
+  let ctx,master,street,glass,rainBus,fridge,music,piano,noise
   let muted=false,quiet=false,indoors=false,nextDrop=0,nextCar=9,nextBar=0,bar=0,lastMix=-1
-  let isolation=0, lastIsolation=0
+  let isolation=0,lastIsolation=0,wasRaining=false
   const random=Math.random
   function bus(output,volume=0){
     const g=ctx.createGain()
@@ -44,6 +44,7 @@ export function makeSound(){
         master=bus(ctx.destination)
         street=bus(master)
         glass=filter(6500,street)
+        rainBus=bus(glass)
         fridge=bus(master)
         music=bus(master)
         piano=ctx.createPeriodicWave(new Float32Array(5),new Float32Array([0,1,.26,.09,.035]))
@@ -59,8 +60,8 @@ export function makeSound(){
             spray*=decay
           }
         }
-        hiss(bus(glass,.10)).start()
-        hiss(filter(510,bus(glass,.144))).start(0,4)
+        hiss(bus(rainBus,.10)).start()
+        hiss(filter(510,bus(rainBus,.144))).start(0,4)
         hiss(filter(470,fridge)).start(0,2)
         for(const f of [99.7,100.4,200]){
           const motor=ctx.createOscillator()
@@ -77,8 +78,7 @@ export function makeSound(){
     }
     if(ctx.state!=='running')ctx.resume().catch(()=>{})
   }
-  // The street, rain, footsteps and shopkeeper all feed this bus. A quiet
-  // venue can fade it independently of the player's own mute preference.
+  // Isolation affects street sounds only. Quiet venues fade the master instead.
   function setRainIsolation(value){
     isolation=Number.isFinite(value)?Math.min(1,Math.max(0,value)):0
   }
@@ -149,7 +149,7 @@ export function makeSound(){
         tone(837,t+1.05,.22,.032)
         break
       case 'heat': tone(110,t,1.9,.047);tone(880,t+1.55,.37,.057);break
-      case 'thunder': wash(173,t,4.3,.79,.24,glass);wash(105,t+.51,5.2,1.02,.64,glass);break
+      case 'thunder': wash(173,t,4.3,.79,.24,rainBus);wash(105,t+.51,5.2,1.02,.64,rainBus);break
       case 'crossing': {
         const vol=Math.max(0,Math.min(1,gain))*.045
         if(vol<=.0005)break
@@ -161,16 +161,19 @@ export function makeSound(){
   }
   function update(t,inside,proximity,rain){
     if(!ctx || ctx.state!=='running')return
-    const now=ctx.currentTime
-    if(t-lastMix>.06 || inside!==indoors || isolation!==lastIsolation){
+    const now=ctx.currentTime,raining=rain>0
+    if(t-lastMix>.06 || inside!==indoors || isolation!==lastIsolation || raining!==wasRaining){
       indoors=inside
+      wasRaining=raining
+      if(!raining)nextDrop=0
       lastMix=t
       glass.frequency.setTargetAtTime(inside?1210:6500,now,.23)
-      // Keep the weather bus current even while the master is muted.
+      // Rain fades independently of passing cars and the crossing bell.
+      rainBus.gain.setTargetAtTime(rain,now,.25)
       if(isolation===1){
         if(lastIsolation!==1)street.gain.setValueAtTime(0,now)
       }else{
-        street.gain.setTargetAtTime(rain*(inside?.48:1)*(1-isolation),now,
+        street.gain.setTargetAtTime((inside?.48:1)*(1-isolation),now,
           isolation || lastIsolation ? .035 : .25)
       }
       lastIsolation=isolation
@@ -178,10 +181,10 @@ export function makeSound(){
       music.gain.setTargetAtTime(inside?1:0,now,.4)
     }
     if(muted || quiet)return
-    if(now>=nextDrop){
+    if(raining && now>=nextDrop){
       const f=1010+random()*2260
-      wash(f,now,.088,.067,.003,glass)
-      tone(f*.57,now,.138,.006+random()*.013,glass,f*.8)
+      wash(f,now,.088,.067,.003,rainBus)
+      tone(f*.57,now,.138,.006+random()*.013,rainBus,f*.8)
       nextDrop=now+(.04+random()**2*.38)/rain
     }
     if(now>=nextCar){
