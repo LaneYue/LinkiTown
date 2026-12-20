@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {mountShop, disposeTree, RADIUS, SIDE} from './shop.js'
 import {makeScenery,makeVacantLand} from './scenery.js'
+import {registerBuilding} from '../render/buildings.js'
 import {makeStreetFabric} from './street-fabric.js'
 import {createTerrain} from './terrain.js'
 import {createCanal} from './canal.js'
@@ -42,6 +43,8 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   let lastRainTime=-1,throttledCount=0
   function removeTenant(tile){
     trackCarrier(tile,false)
+    tile.shadows?.dispose()
+    tile.shadows=null
     try{tile.shop?.dispose()}catch(e){console.error(tile.meta.id,e)}
     tile.shop=null
   }
@@ -73,6 +76,7 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
         openMenu:home.openMenu && ((config,signal)=>lot===current.lot && home.openMenu(config,signal))
       })
       objects.add(tile.shop.root)
+      tile.shadows=registerBuilding(tile.shop.root,home.environment)
       const bounds=new T.Box3().setFromObject(tile.shop.root)
       if(Number.isFinite(bounds.max.y))tile.measuredTopY=bounds.max.y
     }catch(error){failed(tile,error)}
@@ -151,6 +155,9 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   }
   function setLot(lot){
     if(!world.closed)current=layout.lookup(lot)??current
+  }
+  function refreshBuilding(lot){
+    loaded.get(lot)?.shadows?.refresh()
   }
   function canWalk(x,z){
     if(!Number.isFinite(x) || !Number.isFinite(z))return false
@@ -329,6 +336,7 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     canal?.setReflectionMode(mode)
   }
   return {frame,prepare,updateShops,pick,action,useHeld,canWalk,setLot,mirrorPass,groundHeightAt,loadTerrainColliders,setReflectionMode,updateWorldRain,preloadNeighborhood,dispose:world.dispose,
+    refreshBuilding,
     get layout(){return layout},
     get train(){return train},
     get infill(){return infill},

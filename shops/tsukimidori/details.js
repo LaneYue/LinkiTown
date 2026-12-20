@@ -111,6 +111,7 @@ export function shopDetails(h,ctx){
    }
    for(let [x,w] of [[-1.485,.905],[1.357,1.15]]){
      const d=group(shop,'障子',x,0,-6.185);doors.push({x,w,d})
+     d.userData.moving=true
    }
  });
  for(const {d,w} of doors)batch(d,()=>{

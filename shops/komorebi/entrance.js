@@ -55,6 +55,7 @@ export function fitEntrance(ctx,{box,pane,pipe,part}){
         }
       }
     })
+    panel.userData.moving=true
     return {panel,side}
   })
   const stops=slidingStops(ctx)

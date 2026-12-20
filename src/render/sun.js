@@ -3,23 +3,59 @@ import * as T from 'three'
 // Only opt-in static world meshes. Train, avatars and shop doors are not baked.
 export const sunLayer=1
 
+const shadowVersions=new WeakMap()
+
+// Bump the static shadow cache version whenever shadow casters mount, unmount
+// or toggle sunLayer membership, without adding non-uniform keys to uniforms.
+export function invalidateSunMap(target){
+  const uniforms=target?.uniforms??target
+  if(!uniforms||typeof uniforms!=='object')return 0
+  const next=(shadowVersions.get(uniforms)??0)+1
+  shadowVersions.set(uniforms,next)
+  return next
+}
+
 export function createSunMap(renderer,scene,uniforms){
   const size=2048
   const camera=new T.OrthographicCamera(-53,53,53,-53,.1,164)
   camera.layers.set(sunLayer)
-  const center=new T.Vector3(22,2,1)
+  const center=new T.Vector3(),extent=new T.Vector3()
+  const region=new T.Box3(),part=new T.Box3()
   const depth=new T.DepthTexture(size,size,T.UnsignedIntType)
   depth.compareFunction=T.LessEqualCompare
   depth.minFilter=depth.magFilter=T.LinearFilter
   const map=new T.WebGLRenderTarget(size,size,{depthTexture:depth})
   const material=new T.MeshDepthMaterial({side:T.DoubleSide,colorWrite:false})
   const last=new T.Vector3()
+  let lastVersion=-1
+  function invalidate(){lastVersion=-1}
   function bake(){
     const direction=uniforms.uSun.value
-    if(!uniforms.uCast.value||direction.equals(last))return
-    camera.position.copy(center).addScaledVector(direction,82)
+    const version=shadowVersions.get(uniforms)??0
+    if(!uniforms.uCast.value||(direction.equals(last)&&version===lastVersion))return
+    // Fit the complete district, including the outer terraces. Updating the
+    // camera or the train never reaches this branch on a cached frame.
+    scene.updateMatrixWorld()
+    region.makeEmpty()
+    scene.traverseVisible(node=>{
+      if(!node.isMesh||!node.layers.test(camera.layers))return
+      const shape=node.isInstancedMesh?node:node.geometry
+      if(!shape.boundingBox)shape.computeBoundingBox()
+      region.union(part.copy(shape.boundingBox).applyMatrix4(node.matrixWorld))
+    })
+    if(region.isEmpty())region.set(new T.Vector3(-24,-5,-42),new T.Vector3(68,12,44))
+    region.getCenter(center)
+    const radius=region.getSize(extent).length()*.5+2
+    camera.position.copy(center).addScaledVector(direction,radius)
     camera.lookAt(center)
     camera.updateMatrixWorld()
+    region.applyMatrix4(camera.matrixWorldInverse)
+    camera.left=region.min.x*1.09-1
+    camera.right=-camera.left
+    camera.bottom=region.min.y*1.09-1
+    camera.top=-camera.bottom
+    camera.far=radius*2
+    camera.updateProjectionMatrix()
     const previous=renderer.getRenderTarget(),override=scene.overrideMaterial
     try{
       scene.overrideMaterial=material
@@ -29,6 +65,7 @@ export function createSunMap(renderer,scene,uniforms){
       uniforms.uSunDepth.value=depth
       uniforms.uShadowTexel.value=1/size
       last.copy(direction)
+      lastVersion=version
     }finally{
       scene.overrideMaterial=override
       renderer.setRenderTarget(previous)
@@ -40,7 +77,7 @@ export function createSunMap(renderer,scene,uniforms){
     map.dispose()
     material.dispose()
   }
-  return {bake,dispose}
+  return {bake,invalidate,dispose}
 }
 
 // Fixed light-space projection prevents camera-dependent swimming on the steps.

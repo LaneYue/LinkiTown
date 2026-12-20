@@ -51,6 +51,7 @@ export function createShop(ctx){
     [3.62,2.09,.53,.34,.77],[-1.578,1.95,.31,.29,.54],
   ])solid(x,h*.5,z,w,h,d)
   const door=new T.Group(), doorPanes=[]
+  door.userData.moving=true
   root.add(door)
   for(const side of [-1,1]){
     const g=new T.Group()

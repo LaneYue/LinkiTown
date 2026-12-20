@@ -245,6 +245,7 @@ export function structure(ctx) {
     for(const s of [-1,1]){
       const parent=new THREE.Group()
       parent.name=name+(s<0?' / left slider':' / right slider')
+      parent.userData.moving=true
       const width=span*.5, center=s*width*.5
       parent.position.set(center,0,z)
       shell.add(parent)
