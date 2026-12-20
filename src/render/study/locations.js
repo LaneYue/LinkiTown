@@ -21,6 +21,32 @@ export const shots={
   nprSpec:['NPR 高光对照',[48.1,1.28,2.85],[48.05,.96,1.55]]
 }
 
+// Shop-anchored shots in shop-local metres ([shopId, eye, target]).
+// Resolved from the active layout plot (x, y, z, facing) at runtime so
+// relocating a shop across lots or elevation tiers keeps the shot aligned.
+export const shopShots={
+  sonderFacade:['komorebi',[0,2.05,8.2],[0,2.35,.8]],
+  katamenFacade:['katamen',[0,1.85,8.4],[0,1.85,1.8]]
+}
+
+function localToWorld(plot,[lx,ly,lz]){
+  const cos=plot.cos??1,sin=plot.sin??0,y=plot.y??plot.elevation??0
+  return [
+    Number((plot.x+cos*lx+sin*lz).toFixed(4)),
+    Number((y+ly).toFixed(4)),
+    Number((plot.z-sin*lx+cos*lz).toFixed(4))
+  ]
+}
+
+function findPlot(layout,shopId){
+  const plots=layout?.byLot?.values?.()
+  if(!plots)return null
+  for(const plot of plots){
+    if(plot?.id===shopId&&Number.isFinite(plot.x)&&Number.isFinite(plot.z))return plot
+  }
+  return null
+}
+
 // Time in seconds, eye in world coordinates, yaw and pitch in degrees.
 // Angles are continuous through the turn at the top of the stairs.
 export const routes={
@@ -47,7 +73,12 @@ export const routes={
   ]]
 }
 
-export function poseAt(id,seconds=0){
+export function poseAt(id,seconds=0,layout=null){
+  if(Object.hasOwn(shopShots,id)){
+    const [shopId,localEye,localTarget]=shopShots[id]
+    const plot=findPlot(layout,shopId)
+    if(plot)return [localToWorld(plot,localEye),localToWorld(plot,localTarget)]
+  }
   if(Object.hasOwn(shots,id))return shots[id].slice(1)
   const [,keys]=routes[id]
   let i=1

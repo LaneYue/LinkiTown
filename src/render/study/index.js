@@ -5,14 +5,14 @@ import {createMaterialLab} from './material-lab.js'
 import css from './study.css'
 import {referenceOverlay} from './reference.js'
 
-export function walkStart(params){
+export function walkStart(params,layout=null){
   const id=params.get('view')
   const key=Object.hasOwn(shots,id)||Object.hasOwn(routes,id)?id:'alley'
-  const [[x,y,z],[tx,ty,tz]]=poseAt(key,Number(params.get('time'))||0)
+  const [[x,y,z],[tx,ty,tz]]=poseAt(key,Number(params.get('time'))||0,layout)
   return {x,z,yaw:Math.atan2(x-tx,z-tz),pitch:Math.atan2(ty-y,Math.hypot(tx-x,tz-z))}
 }
 
-export function startStudy({renderer,scene,mirror,environment,hdr,setVendingGlow,render}){
+export function startStudy({renderer,scene,mirror,environment,layout=null,hdr,setVendingGlow,render}){
   const canvas=renderer.domElement
   renderer.info.autoReset=false
   const before=scene.onAfterRender
@@ -29,7 +29,7 @@ export function startStudy({renderer,scene,mirror,environment,hdr,setVendingGlow
     mirrored=0
     shadowCalls=0
     renderer.info.reset()
-    const pose=poseAt(id,time)
+    const pose=poseAt(id,time,layout)
     render(3000+time*1000,pose,cut)
     const {calls,triangles}=renderer.info.render
     return {pose,calls,mirrored,shadowCalls,triangles,preset:environment?.id??'classic',hdr,labMetrics:lab.metrics}
