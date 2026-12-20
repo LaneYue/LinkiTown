@@ -42,13 +42,8 @@ export function startStudy({renderer,scene,mirror,environment,layout=null,hdr,se
     return
   }
   if(params.get('capture')==='1'){
-    window.hostFrame=(id,seconds,degrees)=>{
-      if(degrees!=null)environment?.turnSun(degrees)
+    window.captureStudy=(id,seconds=0)=>{
       const stats=draw(id,seconds)
-      return {...stats,png:canvas.toDataURL().split(',')[1]}
-    }
-    window.captureStudy=id=>{
-      const stats=draw(id)
       const gl=renderer.getContext()
       const error=gl.getError()
       if(error!==gl.NO_ERROR)throw Error('WebGL '+id+' 绘制错误 '+error)
@@ -231,7 +226,7 @@ export function startStudy({renderer,scene,mirror,environment,layout=null,hdr,se
 
   let animation=0,elapsed=0,last=0,intervals=[]
   function refresh(cut=true){
-    const {calls,mirrored,shadowCalls}=draw(view.value,elapsed,cut)
+    const {calls,mirrored,shadowCalls}=draw(view.value,view.value==='crossing'?22.22:elapsed,cut)
     const {samples,p50,p95}=frameTimes(intervals)
     get('stats').textContent=(hdr?'HDR':'SDR')+'　绘制 '+calls+'　镜面 '+mirrored+(shadowCalls?'　投影 '+shadowCalls:'')+
       (samples?'　帧间隔 P50 / P95　'+p50+' / '+p95+' ms':'')
