@@ -26,6 +26,8 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
   }
   function renderMirror(view,target,planeY){
     mirror.copy(view)
+    mirror.userData.isMirror=true
+    mirror.userData.lowQuality=Boolean(lowMirror)
     mirror.position.y=2*planeY-view.position.y
     view.getWorldDirection(look).add(view.position)
     look.y=2*planeY-look.y
@@ -86,6 +88,7 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
       city.visible=city.material.opacity>.01
       city.position.set(view.position.x,-T.MathUtils.smoothstep(y,6,60)*14,view.position.z)
     }
+    view.userData.lowQuality=Boolean(lowMirror)
     view.updateMatrixWorld()
     sun?.bake()
     if(!inspecting)reflections(view,ms,dt,walking,groundY)

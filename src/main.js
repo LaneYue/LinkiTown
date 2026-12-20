@@ -453,6 +453,12 @@ function animate(ms){
   }
   const view=walking?walker:camera
   const rain=environment?.uniforms.uPrecipitation.value??(.89+.245*sin(t*.071)+.102*cos(t*.21))
+  const windLevel=reduceMotion.matches?0:.35+.65*T.MathUtils.clamp(rain,0,1)
+  if(environment){
+    environment.uniforms.uTime.value=t
+    environment.uniforms.uWind.value=windLevel
+  }
+  if(home.wind)home.wind.value=windLevel
   runtime.update(Object.freeze({time:t,dt,rain}))
   if(!walking){
     const phase=t%15
