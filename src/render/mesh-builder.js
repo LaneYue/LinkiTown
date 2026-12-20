@@ -16,10 +16,6 @@ const tmpQuat=new T.Quaternion()
 const tmpScale=new T.Vector3()
 const tmpEuler=new T.Euler()
 
-function releaseCpuBuffer(){
-  this.array=null
-}
-
 export function parametricClassicMaterial({clock,wind,legacy=[1.2,.42,.92,.64]}={}){
   return new T.ShaderMaterial({
     fog:true,
@@ -92,7 +88,6 @@ export function createMeshBuilder(parent,environment,{
   tags=null,
   lanterns=null,
   casts=true,
-  releaseCpu=true,
   clock=null,
   wind=null,
   legacy=[1.2,.42,.92,.64],
@@ -637,16 +632,6 @@ export function createMeshBuilder(parent,environment,{
       geometry.computeBoundingBox()
       geometry.computeBoundingSphere()
 
-      if(releaseCpu){
-        posAttr.onUpload(releaseCpuBuffer)
-        normAttr.onUpload(releaseCpuBuffer)
-        colAttr.onUpload(releaseCpuBuffer)
-        surfAttr.onUpload(releaseCpuBuffer)
-        metaAttr.onUpload(releaseCpuBuffer)
-        uvAttr.onUpload(releaseCpuBuffer)
-        idxAttr.onUpload(releaseCpuBuffer)
-      }
-
       const mesh=new T.Mesh(geometry,material)
       mesh.name='parametric:'+cellKey
       const localBox=geometry.boundingBox.clone()
@@ -710,7 +695,7 @@ const identityMatrix=new T.Matrix4()
 // Reusable beveled unit-box BufferGeometry for stair treads (1x1x1 centered at origin,
 // chamfered top-front +Z/+Y lip + soft side edges so InstancedMesh steps catch rain highlights).
 export function createBeveledStepGeometry({bevelZ=.065,bevelY=.08,bevelX=.018}={}){
-  const b=createMeshBuilder(new T.Group(),null,{cellSize:100,releaseCpu:false})
+  const b=createMeshBuilder(new T.Group(),null,{cellSize:100})
   const bx=bevelX,by=bevelY,bz=bevelZ
   // Build custom chamfered tread prism: flat bottom (-0.5), gentle crowned top (+0.5),
   // chamfered front nosing at +Z/+Y where players and rain light hit directly.
@@ -764,7 +749,7 @@ export function createBeveledStepGeometry({bevelZ=.065,bevelY=.08,bevelX=.018}={
 
 // Reusable chamfered curb-stone unit geometry (1x1x1 centered at origin, beveled top edges).
 export function createBeveledCurbGeometry({bevel=.12}={}){
-  const b=createMeshBuilder(new T.Group(),null,{cellSize:100,releaseCpu:false})
+  const b=createMeshBuilder(new T.Group(),null,{cellSize:100})
   b.bevelBox(0,0,0,1,1,1,{bevel,skipBottom:true})
   const {meshes}=b.finish()
   const src=meshes[0].geometry

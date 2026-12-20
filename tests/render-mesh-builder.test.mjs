@@ -41,7 +41,7 @@ function assertGeometryHealthy(geo,label){
 test('参数化原语生成单位外法线、合理属性编码与有效倒角几何',()=>{
   const env=createEnvironment('day',{shadows:true})
   const parent=new T.Group()
-  const b=createMeshBuilder(parent,env,{cellSize:32,farDist:26,casts:true,releaseCpu:true})
+  const b=createMeshBuilder(parent,env,{cellSize:32,farDist:26,casts:true})
 
   b.bevelBox(0,1,0,2,1,1.5,{color:0x445566,surface:finishes.stone,aoBottom:.6,aoTop:1})
   b.lathe([[.4,0,.6],[.3,.5,.9],[.1,1,1],[0,1.1,1]],10,{color:0x778899,surface:finishes.stone})
@@ -73,14 +73,15 @@ test('参数化原语生成单位外法线、合理属性编码与有效倒角�
   assert.ok(sawMotion,'records wind sway motion weights')
   assert.ok(sawAoBelowOne,'records structural vertex AO')
 
-  // Verify CPU buffer release callback empties JS typed arrays once uploaded to GPU
+  // CPU typed arrays stay intact after GPU upload so WebGL context restore can re-upload safely
   for(const attr of Object.values(mesh.geometry.attributes)){
+    const len=attr.array.byteLength
     attr.onUploadCallback()
-    assert.equal(attr.array,null)
+    assert.ok(attr.array&&attr.array.byteLength===len,'keeps CPU vertex buffer for context restore')
   }
+  const idxLen=mesh.geometry.getIndex().array.byteLength
   mesh.geometry.getIndex().onUploadCallback()
-  assert.equal(mesh.geometry.getIndex().array,null)
-  // Bounding volumes remain intact after CPU buffer release
+  assert.ok(mesh.geometry.getIndex().array&&mesh.geometry.getIndex().array.byteLength===idxLen,'keeps CPU index buffer for context restore')
   assert.ok(!mesh.geometry.boundingBox.isEmpty())
 
   // Reusable beveled step & curb unit geometries
@@ -98,7 +99,7 @@ test('参数化原语生成单位外法线、合理属性编码与有效倒角�
 test('空间分块合批与双段索引 setDrawRange LOD 在主视图、远距、低画质、镜面与投影相机下正确切换',()=>{
   const env=createEnvironment('rain')
   const parent=new T.Group()
-  const b=createMeshBuilder(parent,env,{cellSize:16,farDist:25,casts:false,releaseCpu:false})
+  const b=createMeshBuilder(parent,env,{cellSize:16,farDist:25,casts:false})
   buildOrganicTree(b,0,0,0,{height:4,seed:7})
   buildOrganicTree(b,40,0,0,{height:4,seed:9})
   const {meshes}=b.finish()
@@ -179,7 +180,7 @@ test('surfaceMaterial 接入 PARAMETRIC、屏幕空间微凹凸与风摆，经�
   // Classic mode (environment === null) builds clean shader material with fog + clipping
   const parent=new T.Group()
   const clock={value:1.5},wind={value:0}
-  const b=createMeshBuilder(parent,null,{clock,wind,releaseCpu:false})
+  const b=createMeshBuilder(parent,null,{clock,wind})
   buildToriiGate(b,0,0,0)
   const {meshes}=b.finish()
   assert.equal(meshes.length,1)
@@ -193,7 +194,7 @@ test('surfaceMaterial 接入 PARAMETRIC、屏幕空间微凹凸与风摆，经�
 test('公共自然与建筑构件库生成有效几何并覆盖全套地物类型',()=>{
   const env=createEnvironment('day')
   const parent=new T.Group()
-  const b=createMeshBuilder(parent,env,{cellSize:48,releaseCpu:false})
+  const b=createMeshBuilder(parent,env,{cellSize:48})
   buildOrganicTree(b,0,0,0,{seed:1})
   buildWeepingWillow(b,6,0,0,{leanZ:-1,seed:2})
   buildHydrangeaBush(b,12,0,0,{seed:3})

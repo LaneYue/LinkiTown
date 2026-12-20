@@ -16,6 +16,12 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
   let lastReflection=-Infinity,lastPreset
 
   function invalidate(){lastReflection=-Infinity}
+  function onContextRestored(){
+    invalidate()
+    sun?.invalidate()
+  }
+  const dom=renderer.domElement
+  dom?.addEventListener?.('webglcontextrestored',onContextRestored)
   function resize(w,h,pixelRatio){
     renderer.setPixelRatio(Math.min(lowMirror?1.4:2,pixelRatio,(lowMirror?1280:2070)/Math.max(w,h)))
     renderer.setSize(w,h)
@@ -96,6 +102,7 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
     output(scene,view,inspecting,flash,inspecting?null:target?.obj)
   }
   function dispose(){
+    dom?.removeEventListener?.('webglcontextrestored',onContextRestored)
     output.dispose()
     sun?.dispose()
     city.geometry.dispose()
