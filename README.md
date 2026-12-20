@@ -1,15 +1,31 @@
 <h1 align="center">LinkiTown · 月见坂</h1>
 <p align="center">一座由朋友共同搭建、可以自由飞行和步行探索的 3D 雨夜小镇。</p>
 <p align="center">
+  <a href="#2026-年-12-月-21-日--项目快照">项目快照</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#实机预览">实机预览</a> ·
   <a href="CONTRIBUTING.md">贡献指南</a> ·
   <a href="docs/ARCHITECTURE.md">项目架构</a>
 </p>
 
-![月见坂雨夜商店街：从空中俯瞰六家正式店铺，两排店门朝向中央街道](docs/screenshots/town-overview.jpg)
+![俯瞰月见坂雨夜全景：沿河步道、商店街和月见丘由石阶串联，前景可见三车位停车场](docs/screenshots/town-overview-2026-12-21.webp)
 
 LinkiTown 以 **Three.js** 渲染街区，用 **Rapier** 处理角色移动和碰撞。你可以从空中落到店门前，沿街走进不同的店，购物、使用背包和经营咖啡馆。每家店都有自己的铺位，贡献者可以独立装修和提交。
+
+## 2026 年 12 月 21 日 · 项目快照
+
+从月见川的沿河步道走到月见本通，再沿石阶横丁上月见丘，一路能看到雨里的列车、亮着灯的店面和坡道上的鸟居。这次快照记录了 **9 处已入驻建筑、10 个已占用的蓝图槽位**，其中毛坯展位房占两格。
+
+| 本次快照里的变化 | 去哪里看 |
+| --- | --- |
+| [片面堂](https://github.com/LaneYue/LinkiTown/pull/78) 保留 6 号店编号，迁至月见丘 | `hill-s2`，进店可以选唱片、戴耳机试听 |
+| [毛坯展位房](https://github.com/LaneYue/LinkiTown/pull/74) 入驻月见丘 | `hill-n2` + `hill-n3`，横跨两个蓝图槽位 |
+| [石白洗衣所](https://github.com/LaneYue/LinkiTown/pull/77) 入驻月见丘 | `hill-n1`，可以拿衣篮、洗烘和折衣 |
+| 片面堂旧址恢复停车场 | 月见本通，河边小炒东侧的三车位停车场 |
+
+**第一次逛月见丘：** 在全镇总览选「石白洗衣所」，按 **V** 落地。进门拿临窗衣篮，点 01 或 02 号洗衣机屏幕，按提示放衣、关门、启动；等洗衣时可以出门到片面堂挑一张唱片，再回来收衣。
+
+快照代码基线：[`959873f`](https://github.com/LaneYue/LinkiTown/commit/959873fa8d64b19854033c8ef19cd09295bc0e41)。
 
 ## 快速开始
 
@@ -22,15 +38,15 @@ npm run dev
 
 打开终端给出的地址（默认 [http://127.0.0.1:4173/](http://127.0.0.1:4173/)）。端口冲突时可设置环境变量 `PORT`；修改源码后刷新页面即可。
 
-第一次来，可以从全镇总览点「木漏れ日喫茶」，按 **V** 到店门前，按 **W** 走进店，点吧台的咖啡价牌。按 **P** 查看背包和钱包，按 **Esc** 关闭面板，再按一次回到空中。也可以[从本机直达咖啡馆](http://127.0.0.1:4173/?shop=komorebi)。
+也可以[从本机直达「Sonder 种子」咖啡馆](http://127.0.0.1:4173/?shop=komorebi)。按 **V** 到店门前，按 **P** 查看背包和钱包；退出面板后按 **Esc** 可回到空中。
 
 ## 实机预览
 
-| 从空中落地，走进街区 | 新版游戏内手机：街坊、委托、背包和钱包 |
+| 从空中落地，走进街区 | 游戏内手机：街坊、委托、背包和钱包 |
 | --- | --- |
-| ![在木漏れ日喫茶门前的第一人称视角](docs/screenshots/street-walk.jpg) | ![LinkiTown 新版手机主页，显示街坊、委托和钱包入口](docs/screenshots/town-phone.jpg) |
+| ![旧版咖啡馆门前的第一人称视角](docs/screenshots/street-walk.jpg) | ![LinkiTown 手机主页，显示街坊、委托和钱包入口](docs/screenshots/town-phone.jpg) |
 
-实机截图来自 [`ef5091a`](https://github.com/LaneYue/LinkiTown/commit/ef5091a2f30444f00ee94650a09eeffa36fa56e7) 的共享构建：全镇总览展示两排六家正式店铺，未加入示例店或私有角色模型。
+上面两张操作截图来自较早的共享构建 [`ef5091a`](https://github.com/LaneYue/LinkiTown/commit/ef5091a2f30444f00ee94650a09eeffa36fa56e7)。[查看旧版街区全景](docs/screenshots/town-overview.jpg)。
 
 ## 操作速查
 
@@ -48,14 +64,15 @@ npm run dev
 
 ## 贡献你的店铺
 
-先在 Issue 里约定店铺 ID、编号、网格坐标和门的朝向，再在自己的分支生成模板。下面的例子在第二排的东端开一家门朝北的店：
+先运行 `npm run town:map` 查看三层蓝图，再看待合并的 PR，确认目标槽位没有被认领。在 Issue 里与维护者约定店铺目录名和槽位，确认后在自己的分支生成模板。
 
 ```sh
-npm run new:shop -- my-shop --at 3 1 --facing north
+npm run town:map
+npm run new:shop -- my-shop --slot <slotId>
 npm run dev:shop -- my-shop
 ```
 
-把 `my-shop` 和坐标换成已约定的值。在 `shops/my-shop/shop.json` 核对店名和铺位，在同目录的 `index.js` 写店铺模型和互动。铺位以便利店为原点，每格 16 米，+X 向东、+Z 向南。
+运行前，将 `my-shop` 和 `<slotId>` 替换为已确认的目录名与槽位。槽位决定位置和朝向；`lot` 是唯一店铺编号，不等于槽位，迁址时不改编号。到 `shops/my-shop/shop.json` 核对信息，在同目录的 `index.js` 编写模型和互动。
 
 - [贡献指南](CONTRIBUTING.md)：认领铺位、素材要求和提交流程。
 - [店铺接口](docs/SHOP_API.md) · [花店模板](templates/shop/index.js) · [咖啡馆示例](shops/komorebi/index.js)：了解建模、碰撞和交互。
