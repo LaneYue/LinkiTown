@@ -12,11 +12,13 @@ export function createShop(ctx){
   const sound=buildMotor()
   const tell=message=>{if(message)ctx.say(message)}
   const readQueue=()=>wash.queueFor(state)
-  const store=createVisitStore(ctx,state,{say:tell,restored(){
+  const store=createVisitStore(ctx,state,{say:tell,restored(reason){
     const q=readQueue()
     seenReady=new Set(q.ready.map(r=>r.id))
     seenRinses=new Set(q.running.filter(r=>r.kind==='rinse').map(r=>r.id))
-    previousInside=false;previousWindow=false
+    needsCheckpoint=false
+    // A clear changes the visit, not the player's location. Keep its notice on screen.
+    if(reason!=='cleared'){previousInside=false;previousWindow=false}
   }})
   function useInStore(fn){return (...args)=>{
     if(!inside){tell('请进店，走到设备前再操作。');return}

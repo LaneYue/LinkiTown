@@ -1,4 +1,4 @@
-import {MACHINES,tick,PRERINSE_SECONDS} from './wash.js'
+import {MACHINES,newVisit,tick,PRERINSE_SECONDS} from './wash.js'
 
 export const VISIT_KEY='laundry-visit'
 const schema=1
@@ -85,7 +85,12 @@ export function createVisitStore(ctx,state,{clock=createClock(),say=ctx.say,rest
     if(status.pending){
       // If a completion is just being checkpointed, let the visible collect
       // action continue after that write, instead of dropping the click.
-      if(!checkpoint&&completion){await completion;return run(change)}
+      if(!checkpoint&&completion){
+        await completion
+        // A deleted visit returns to revision zero. Don't replay an old click
+        // against it; normal saves and existing-record conflicts still proceed.
+        return status.revision>0&&run(change)
+      }
       if(!checkpoint)say('正在保存上一步，稍等后再点。')
       return false
     }
@@ -121,8 +126,17 @@ export function createVisitStore(ctx,state,{clock=createClock(),say=ctx.say,rest
     }catch(e){
       if(!live)return false
       if(e===conflict){
-        if(remote)put(remote)
-        if(!checkpoint)say('同档案已有更新，已同步；请按屏幕上现在的操作。')
+        if(remote===undefined){
+          // A different tab cleared this visit. Discard the draft, including
+          // any in-flight charge or pickup; only a new action may start a save.
+          Object.assign(state,newVisit())
+          status.revision=0
+          restored('cleared')
+          say('洗衣所存档已被清除，旧进度没有写回。可以直接重新操作。')
+        }else{
+          put(remote)
+          if(!checkpoint)say('同档案已有更新，已同步；请按屏幕上现在的操作。')
+        }
       }else{
         status.phase='session'
         Object.assign(state,draft)
@@ -135,7 +149,7 @@ export function createVisitStore(ctx,state,{clock=createClock(),say=ctx.say,rest
     }
   }
   function checkpoint(){
-    if(completion||status.pending||status.phase!=='ready')return
+    if(completion||status.pending||status.phase!=='ready'||status.revision===0)return
     completion=run(()=>'',{checkpoint:true}).finally(()=>{completion=null})
     return completion
   }

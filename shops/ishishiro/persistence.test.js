@@ -7,7 +7,7 @@ function fakeDisk(value=undefined){
   let data=value,writes=0,broken=false
   return {
     get count(){return writes},get data(){return data},
-    writeFails(){broken=true},
+    writeFails(){broken=true},clear(){data=undefined},
     async read(key,v){assert.equal(key,VISIT_KEY);assert.equal(v,1);return structuredClone(data)},
     async transact(key,v,edit){
       assert.equal(key,VISIT_KEY);assert.equal(v,1)
@@ -78,6 +78,51 @@ test('第二个旧页面不得二次启动或覆盖新动作，同一档案碰�
   assert.equal(a.state.machines[1].phase,'running')
   assert.equal(disk.data.laundry.trialJPY,900)
   assert.equal(disk.count,5)
+})
+test('另一页清除记录后，丢弃旧动作和试用费；原页不用刷新即可保存新进度',async()=>{
+  const disk=fakeDisk(),tab=mgr(disk)
+  await tab.m.ready
+  await begin(tab,1)
+  assert.equal(tab.m.status.revision,5)
+  disk.clear()
+  assert.equal(await tab.m.run(s=>W.cafe(s,'coffee')),false)
+  assert.equal(disk.data,undefined)
+  assert.equal(disk.count,5)
+  assert.deepEqual(tab.state,W.newVisit())
+  assert.equal(tab.m.status.revision,0)
+  assert.match(tab.messages.at(-1),/存档已被清除/)
+  assert.equal(await tab.m.run(W.takeShoes),true)
+  assert.equal(disk.data.revision,1)
+  const reopened=mgr(disk);await reopened.m.ready
+  assert.deepEqual(reopened.state,{...W.newVisit(),hand:'shoes'})
+})
+test('完成时存档已被清除：后台保存和等待它的旧点击都不重建记录',async()=>{
+  const disk=fakeDisk(),tab=mgr(disk);await tab.m.ready
+  await begin(tab,1)
+  disk.clear();tab.time(180)
+  W.tick(tab.state,180)
+  const saving=tab.m.checkpoint()
+  const queued=tab.m.run(W.takeShoes)
+  assert.equal(await saving,false)
+  assert.equal(await queued,false)
+  assert.deepEqual(tab.state,W.newVisit())
+  assert.equal(disk.data,undefined)
+  assert.match(tab.messages.at(-1),/存档已被清除/)
+  await tab.m.checkpoint()
+  assert.equal(disk.data,undefined)
+  assert.equal(await tab.m.run(W.takeShoes),true)
+  assert.equal(disk.data.revision,1)
+})
+test('完成时正常存档后才执行等待中的取衣操作，且只结算一次',async()=>{
+  const disk=fakeDisk(),tab=mgr(disk);await tab.m.ready
+  await begin(tab,1);tab.time(180)
+  W.tick(tab.state,180)
+  const saving=tab.m.checkpoint(),collect=press(tab,1,'collect')
+  assert.equal(await saving,true)
+  assert.equal(await collect,true)
+  assert.equal(disk.data.laundry.hand,'dry')
+  assert.equal(disk.data.laundry.trialJPY,900)
+  assert.equal(disk.data.revision,7)
 })
 test('加载期间不执行操作，保存中只接一次有效操作；途中退出不取消已经提交的写入',async()=>{
   const disk=fakeDisk(),baseRead=disk.read,baseSave=disk.transact
