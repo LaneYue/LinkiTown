@@ -4,10 +4,23 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 // A rotating street panorama would make mirror-finished steel go black. The
 // instruments reflect a little soft-box, the amber bar and a cool window,
 // all in the station's own space, not a second reflection/render pass.
-function finishes() {
-  return new T.ShaderMaterial({
-    side:T.DoubleSide,
-    vertexShader:`
+function finishes(ctx) {
+  const chunks=ctx?.lighting?.chunks
+  const vertexShader=chunks?`
+      ${chunks.vertexPars}
+      attribute vec4 tint;
+      varying vec4 ink;
+      varying vec3 local, vNormal, vEye, masterNormal;
+      void main(){
+        ink=tint;
+        local=position;
+        masterNormal=normal;
+        ${chunks.vertexWorld}
+        vNormal=normalMatrix*normal;
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        vEye=-p.xyz;
+        ${chunks.vertexTail}
+      }`:`
       attribute vec4 tint;
       varying vec4 ink;
       varying vec3 local, vNormal, vEye, masterNormal;
@@ -19,12 +32,14 @@ function finishes() {
         vec4 p=modelViewMatrix*vec4(position,1.);
         vEye=-p.xyz;
         gl_Position=projectionMatrix*p;
-      }`,
-    fragmentShader:`
+      }`
+  const fragmentShader=`
+      ${chunks?chunks.fragmentPars:''}
       varying vec4 ink;
       varying vec3 local, vNormal, vEye, masterNormal;
       float belt(float y,float c,float w){float t=(y-c)/w;return exp(-t*t);}
       void main(){
+        ${chunks?'#include <clipping_planes_fragment>':''}
         float face=gl_FrontFacing?1.:-1.;
         vec3 n=normalize(masterNormal)*face;
         vec3 eye=normalize(vEye), facing=normalize(vNormal)*face;
@@ -49,13 +64,25 @@ function finishes() {
           color*=1.-.39*belt(local.y,.161,.09)*smoothstep(.65,1.,n.z);
         }
         color+=sheen*(vec3(1.,.82,.57)*lamp+vec3(.47,.61,.67)*strip+.20*fres);
+        #ifdef TOWN_LIGHTING
+          vec3 Nw=normalize(vTownWorldNormal)*face;
+          vec3 Vw=normalize(cameraPosition-vTownWorldPos);
+          float mRough=sheen>.61?.20:(sheen>.17?.24:.55);
+          float mMetal=sheen>.61?.88:0.;
+          float shineW=specular(Nw,Vw,uSun,mRough,mix(.04,.22,mMetal));
+          float nprW=sheen>.17?uNprSpecular:0.;
+          float specW=shapeSpecular(shineW,mRough,nprW,.18,.10);
+          color+=uSkyLight*tint*.14*uDay+uSunColor*mix(vec3(1.),tint,mMetal)*specW*.28*uDay;
+        #endif
         // Darken crevices at the backsplash overhang and under the cup rail.
         float hood=(1.-smoothstep(.05,.14,local.z))*(1.-smoothstep(.48,.55,abs(local.x)));
         color*=1.-.33*hood*belt(local.y,.319,.058);
         gl_FragColor=vec4(color,1.);
-        #include <colorspace_fragment>
+        ${chunks?chunks.fragmentTail:'#include <colorspace_fragment>'}
       }`
-  })
+  return ctx?.lighting
+    ?ctx.lighting.createShaderMaterial({side:T.DoubleSide,vertexShader,fragmentShader,receiveShadow:false})
+    :new T.ShaderMaterial({side:T.DoubleSide,vertexShader,fragmentShader})
 }
 
 const {PI,sin,cos}=Math
@@ -121,7 +148,7 @@ export function mountCoffeeStation(ctx,{x=-3.455,y=.94,z=-2.525}={}) {
   root.name='Sonder / coffee and draft station'
   root.position.set(x,y,z)
   ctx.root.add(root)
-  const mat=finishes()
+  const mat=finishes(ctx)
   const {box,disc,rod,curve,oval,lathe,finish}=tools(root,mat)
   const targets={}
   const face=[PI/2,0,0]
