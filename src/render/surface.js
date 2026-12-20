@@ -4,8 +4,85 @@ import {sunShadow} from './sun.js'
 // Surface tags are per instance, not extra draw calls. Base color is the
 // instance pigment, never the legacy vertex brightness multiplied into it.
 export const finishes=Object.freeze({
-  stone:0,step:1,wood:2,iron:3,leaf:4,flower:5,bulb:6,strip:7,lacquer:8,paint:9
+  stone:0,step:1,wood:2,iron:3,leaf:4,flower:5,bulb:6,strip:7,lacquer:8,paint:9,glass:10,fabric:11
 })
+
+export const broadLightGLSL=`
+  float broadLight(float nl){
+    return .68*max(nl,0.)+.32*smoothstep(-.08,.54,nl);
+  }
+`
+
+// Isotropic GGX with height-correlated masking and Schlick Fresnel.
+// The broad diffuse lobe and the brightness cap remain art-directed.
+export const specularGLSL=`
+  float specular(vec3 n,vec3 v,vec3 l,float rough,float f0){
+    float nl=dot(n,l);
+    if(nl<=0.)return 0.;
+    vec3 h=normalize(v+l);
+    float nv=max(.001,dot(n,v));
+    float nh=clamp(dot(n,h),0.,1.);
+    float a2=rough*rough*rough*rough;
+    float d=nh*nh*(a2-1.)+1.;
+    float distribution=a2/(3.141593*d*d);
+    float masking=.5/max(.0001,nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2));
+    float fresnel=f0+(1.-f0)*pow(1.-clamp(dot(v,h),0.,1.),5.);
+    return nl*distribution*masking*fresnel;
+  }
+`
+
+// Derivative-softened 2-tier NPR specular shaper (P3-1).
+// Keeps the lower smoothstep bound strictly positive so zero-specular diffuse
+// surfaces never wash out, and anti-aliases band edges via fwidth(s) to avoid
+// popping, shimmer, and harsh plastic contours while rotating the camera.
+export const nprSpecularGLSL=`
+  float shapeSpecular(float shine,float rough,float nprMix,float threshold,float softness){
+    float continuous=shine/(1.+3.*shine);
+    if(nprMix<=.001)return continuous;
+    float s=shine/(1.+2.5*shine);
+    float t1=max(.045,threshold*.55);
+    float w1=min(t1*.62,max(softness*.55+rough*.06,clamp(fwidth(s)*1.25,.012,.06)));
+    float w2=min(threshold*.52,max(softness*.42+rough*.05,clamp(fwidth(s)*1.25,.010,.05)));
+    float shoulder=smoothstep(t1-w1,t1+w1,s)*.10;
+    float core=smoothstep(threshold-w2,threshold+w2,s)*.28;
+    float banded=(shoulder+core)*smoothstep(.0,.035,s);
+    return mix(continuous,banded,clamp(nprMix,0.,1.));
+  }
+`
+
+export const townLightingEvalGLSL=`
+  ${broadLightGLSL}
+  ${specularGLSL}
+  ${nprSpecularGLSL}
+  vec3 townEvaluateLighting(
+    vec3 albedo,vec3 positionWS,vec3 normalWS,vec3 viewWS,
+    float rough,float metal,float receiveShadow,
+    float nprMix,float nprThreshold,float nprSoftness,
+    float translucency
+  ){
+    float r=clamp(rough,.04,1.);
+    float m=clamp(metal,0.,1.);
+    float nl=dot(normalWS,uSun);
+    float nv=max(dot(normalWS,viewWS),0.);
+    float sky=clamp(normalWS.y*.5+.5,0.,1.);
+    float visibility=receiveShadow>.5?sunVisibility(positionWS,normalWS,nl):1.;
+    vec3 fill=mix(uBounce,uSkyLight,sky)*(.82+.18*visibility);
+    vec3 key=uSunColor*broadLight(nl)*visibility;
+    if(translucency>.001)key+=uSunColor*(translucency*max(-nl,0.));
+    vec3 diffuseAlbedo=albedo*(1.-m*.88);
+    float f0=mix(.04,.22,m);
+    float shine=specular(normalWS,viewWS,uSun,r,f0);
+    float specEnergy=shapeSpecular(shine,r,nprMix*uNprSpecular,nprThreshold,nprSoftness);
+    vec3 specTint=mix(vec3(1.),albedo,m);
+    vec3 gloss=uSunColor*specTint*specEnergy*visibility;
+    float sheen=pow(1.-nv,4.);
+    float horizon=smoothstep(-.28,.48,reflect(-viewWS,normalWS).y);
+    vec3 envTint=mix(vec3(1.),albedo,m);
+    float envStrength=(mix(.016,.065,m)+mix(.13,.22,m)*sheen)*(1.-r*.88);
+    gloss+=mix(uBounce,uSkyLight,horizon)*envTint*envStrength;
+    return diffuseAlbedo*(fill+key)+gloss;
+  }
+`
 
 export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal=false}={}){
   const defines={}
@@ -90,24 +167,8 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         return mix(mix(hash(i),hash(i+vec2(1.,0.)),s.x),
                    mix(hash(i+vec2(0.,1.)),hash(i+1.),s.x),s.y);
       }
-      float broadLight(float nl){
-        return .68*max(nl,0.)+.32*smoothstep(-.08,.54,nl);
-      }
-      // Isotropic GGX with height-correlated masking and Schlick Fresnel.
-      // The broad diffuse lobe and the brightness cap remain art-directed.
-      float specular(vec3 n,vec3 v,vec3 l,float rough,float f0){
-        float nl=dot(n,l);
-        if(nl<=0.)return 0.;
-        vec3 h=normalize(v+l);
-        float nv=max(.001,dot(n,v));
-        float nh=clamp(dot(n,h),0.,1.);
-        float a2=rough*rough*rough*rough;
-        float d=nh*nh*(a2-1.)+1.;
-        float distribution=a2/(3.141593*d*d);
-        float masking=.5/max(.0001,nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2));
-        float fresnel=f0+(1.-f0)*pow(1.-clamp(dot(v,h),0.,1.),5.);
-        return nl*distribution*masking*fresnel;
-      }
+      ${broadLightGLSL}
+      ${specularGLSL}
       void main(){
         #include <clipping_planes_fragment>
         vec3 n=normalize(norm);

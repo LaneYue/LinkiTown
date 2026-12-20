@@ -5,6 +5,9 @@ import {createStorage} from '../runtime/storage/index.js'
 import {shopStorage} from '../runtime/storage/profile.js'
 import {SIDE, parseSpan} from './layout.js'
 import {resolveMaxHeight} from './town-plan.js'
+import {MATERIAL_PRESETS,createBuildingMaterial} from '../render/materials.js'
+import {createShopLighting,applyShadowFlags} from '../render/shop-lighting.js'
+import {createBatches} from '../render/instances.js'
 
 export {SIDE} from './layout.js'
 export const SIDEWALK = .159
@@ -14,8 +17,8 @@ const positive = (...args) => args.every(v=>Number.isFinite(v) && v>0)
 const contains = ([a,b,c,d],x,z,r=0) => x>a-r && x<c+r && z>b-r && z<d+r
 const inEntrance = ({min,max}) => min.x<RADIUS && max.x>-RADIUS && min.z<2.8+RADIUS && max.z>-RADIUS
 
-function letterMaterial(text,bg,fg,ratio){
-  if(typeof document==='undefined')return new T.MeshBasicMaterial() // geometry tests
+function letterTexture(text,bg,fg,ratio){
+  if(typeof document==='undefined')return null // geometry tests
   const c=document.createElement('canvas')
   c.height=192
   c.width=T.MathUtils.clamp(Math.round(c.height*ratio),64,2048)
@@ -30,6 +33,12 @@ function letterMaterial(text,bg,fg,ratio){
   const map=new T.CanvasTexture(c)
   map.colorSpace=T.SRGBColorSpace
   map.anisotropy=4
+  return map
+}
+
+function letterMaterial(text,bg,fg,ratio){
+  const map=letterTexture(text,bg,fg,ratio)
+  if(!map)return new T.MeshBasicMaterial() // geometry tests
   return new T.MeshBasicMaterial({map})
 }
 
@@ -51,7 +60,9 @@ export function disposeTree(root){
 
 // A shop always builds in metres around its own origin. Only the street
 // knows its world offset. No camera, renderer or mutable city state is passed in.
-export function mountShop(info,createShop,announce,state={},checkout,{assets,openMenu:showMenu,storage=createStorage(),onCarrier,maxHeight:limitHeight,weather}={}){
+export function mountShop(info,createShop,announce,state={},checkout,{assets,openMenu:showMenu,storage=createStorage(),onCarrier,maxHeight:limitHeight,weather,environment}={}){
+  const envWeather=weather??environment?.weather
+  const lighting=createShopLighting(environment)
   const meta=Object.freeze({...info,indoor:Object.freeze([...info.indoor]),
     ...(info.position && {position:Object.freeze({...info.position})}),
     ...(info.span && {span:Object.freeze([...info.span])})})
@@ -116,15 +127,62 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     root.add(mesh)
     return mesh
   }
-  function box(x,y,z,w,h,d,color,{solid=false,opacity=1,yaw=0,outline=false}={}){
+  function material(options={}){
+    return createBuildingMaterial(environment,options)
+  }
+  function batches(options={}){
+    check(building,'合批几何须在建店时定义')
+    const {parent=root,...rest}=options
+    check(parent===root||belongs(parent),'合批父节点必须属于本店 root')
+    return createBatches(parent,environment,{...rest,building:true})
+  }
+  function box(x,y,z,w,h,d,color,options={}){
+    const {
+      solid=false,opacity=1,yaw=0,outline=false,
+      lit=false,surface,material:customMaterial,
+      map,colorSpace,roughness,metalness,emissive,emissiveIntensity,emissiveMap,
+      transparent,alphaTest,depthWrite,side,doubleSided,vertexColors,
+      wetResponse,translucency,grain,nprSpecular,
+      castShadow,receiveShadow,dynamic=false
+    }=options
     check(positive(w,h,d) && opacity>=0 && opacity<=1,'方块尺寸或透明度无效')
+    const useLit=Boolean(
+      lit||customMaterial||surface!==undefined||map!==undefined||
+      roughness!==undefined||metalness!==undefined||
+      emissive!==undefined||emissiveIntensity!==undefined||emissiveMap!==undefined||
+      nprSpecular!==undefined||wetResponse!==undefined||translucency!==undefined
+    )
     const g=new T.BoxGeometry(w,h,d)
-    // The same baked lighting is visible in the street reflection.
-    const tint=[]
-    for(const k of [.81,.58,1.12,.48,1,.71])for(let i=0;i<4;i++)tint.push(k,k,k)
-    g.setAttribute('color',new T.Float32BufferAttribute(tint,3))
-    const mat=new T.MeshBasicMaterial({color,opacity,vertexColors:true,transparent:opacity<1,depthWrite:opacity===1})
+    let mat
+    if(useLit){
+      if(customMaterial){
+        check(customMaterial.isMaterial,'自定义材质必须为 Three.js Material 实例')
+        mat=customMaterial
+      }else{
+        mat=createBuildingMaterial(environment,{
+          color,opacity,surface,map,colorSpace,roughness,metalness,
+          emissive,emissiveIntensity,emissiveMap,
+          transparent,alphaTest,depthWrite,side,doubleSided,vertexColors,
+          wetResponse,translucency,grain,nprSpecular,
+          castShadow,receiveShadow,dynamic
+        })
+      }
+    }else{
+      // The same baked lighting is visible in the street reflection.
+      const tint=[]
+      for(const k of [.81,.58,1.12,.48,1,.71])for(let i=0;i<4;i++)tint.push(k,k,k)
+      g.setAttribute('color',new T.Float32BufferAttribute(tint,3))
+      mat=new T.MeshBasicMaterial({color,opacity,vertexColors:true,transparent:opacity<1,depthWrite:opacity===1})
+    }
     const mesh=place(new T.Mesh(g,mat),x,y,z,yaw)
+    if(useLit||castShadow!==undefined||receiveShadow!==undefined||dynamic){
+      const metaShadow=mat.userData?.townMaterial
+      applyShadowFlags(mesh,{
+        cast:castShadow??metaShadow?.castShadow??(useLit&&!mat.transparent),
+        receive:receiveShadow??metaShadow?.receiveShadow??useLit,
+        dynamic
+      },environment)
+    }
     if(outline)mesh.add(new T.LineSegments(new T.EdgesGeometry(g),new T.LineBasicMaterial({color:0x242746,opacity:.58,transparent:true})))
     if(solid){
       const c=Math.abs(Math.cos(yaw)),s=Math.abs(Math.sin(yaw))
@@ -132,9 +190,39 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     }
     return mesh
   }
-  function sign(text,x,y,z,w,h,{bg='#16414b',fg='#fff0cc',yaw=0}={}){
+  function sign(text,x,y,z,w,h,options={}){
+    const {bg='#16414b',fg='#fff0cc',yaw=0,lit=false,surface,emissiveIntensity,roughness,metalness,castShadow,receiveShadow,side}=options
     check(typeof text==='string' && text.trim() && positive(w,h),'请提供招牌文案、宽和高')
-    return place(new T.Mesh(new T.PlaneGeometry(w,h),letterMaterial(text,bg,fg,w/h)),x,y,z,yaw)
+    const useLit=Boolean(lit||surface!==undefined||emissiveIntensity!==undefined)
+    let mat
+    if(useLit){
+      const map=letterTexture(text,bg,fg,w/h)
+      const resolvedSurface=surface??'emissive'
+      mat=createBuildingMaterial(environment,{
+        surface:resolvedSurface,
+        color:0xffffff,
+        map,
+        colorSpace:'srgb',
+        emissive:0xffffff,
+        emissiveIntensity:emissiveIntensity??(resolvedSurface==='emissive'?1:0),
+        roughness,metalness,
+        castShadow:castShadow??false,
+        receiveShadow:receiveShadow??(resolvedSurface!=='emissive'),
+        side
+      })
+    }else{
+      mat=letterMaterial(text,bg,fg,w/h)
+    }
+    const mesh=place(new T.Mesh(new T.PlaneGeometry(w,h),mat),x,y,z,yaw)
+    if(useLit){
+      const metaShadow=mat.userData?.townMaterial
+      applyShadowFlags(mesh,{
+        cast:castShadow??metaShadow?.castShadow??false,
+        receive:receiveShadow??metaShadow?.receiveShadow??false,
+        dynamic:false
+      },environment)
+    }
+    return mesh
   }
   const prices=new WeakMap()
   function priceTag(offer,x,y,z,w,h,style={}){
@@ -426,8 +514,8 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
   try{
     check(typeof createShop==='function','缺少 createShop(ctx) 导出')
     const say=s=>{if(live && !building)announce(String(s).slice(0,100))}
-    hooks=createShop(Object.freeze({meta,root,box,block,cuboid,rest,sign,interact,say,state,gate,openMenu,
-      ...(weather&&{weather}),
+    hooks=createShop(Object.freeze({meta,root,box,material,materials:MATERIAL_PRESETS,batches,lighting,block,cuboid,rest,sign,interact,say,state,gate,openMenu,
+      ...(envWeather&&{weather:envWeather}),
       get resting(){return !!resting},
       sell:checkout?sell:undefined,priceTag:checkout?.watch?priceTag:undefined,
       confirmPickup:checkout?.acceptPickup?confirmPickup:undefined,
