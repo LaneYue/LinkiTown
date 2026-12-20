@@ -19,7 +19,7 @@ export function createSunMap(renderer,scene,uniforms){
   const size=2048
   const camera=new T.OrthographicCamera(-53,53,53,-53,.1,164)
   camera.layers.set(sunLayer)
-  const center=new T.Vector3(),extent=new T.Vector3()
+  const center=new T.Vector3(22,2,1),extent=new T.Vector3()
   const region=new T.Box3(),part=new T.Box3()
   const depth=new T.DepthTexture(size,size,T.UnsignedIntType)
   depth.compareFunction=T.LessEqualCompare
@@ -33,28 +33,31 @@ export function createSunMap(renderer,scene,uniforms){
     const direction=uniforms.uSun.value
     const version=shadowVersions.get(uniforms)??0
     if(!uniforms.uCast.value||(direction.equals(last)&&version===lastVersion))return
-    // Fit the complete district, including the outer terraces. Updating the
-    // camera or the train never reaches this branch on a cached frame.
+    camera.position.copy(center).addScaledVector(direction,82)
+    camera.lookAt(center)
+    camera.updateMatrixWorld()
+    // Fit the walkable district and its extensions, not the distant track
+    // running out to ±130 m. Only inspect the scene on a cache miss.
     scene.updateMatrixWorld()
-    region.makeEmpty()
+    region.min.set(-24,-5,-56)
+    region.max.set(56,17,56)
     scene.traverseVisible(node=>{
-      if(!node.isMesh||!node.layers.test(camera.layers))return
+      if(!node.isMesh||!node.castShadow||!node.layers.test(camera.layers))return
       const shape=node.isInstancedMesh?node:node.geometry
       if(!shape.boundingBox)shape.computeBoundingBox()
       region.union(part.copy(shape.boundingBox).applyMatrix4(node.matrixWorld))
     })
-    if(region.isEmpty())region.set(new T.Vector3(-24,-5,-42),new T.Vector3(68,12,44))
-    region.getCenter(center)
-    const radius=region.getSize(extent).length()*.5+2
-    camera.position.copy(center).addScaledVector(direction,radius)
-    camera.lookAt(center)
-    camera.updateMatrixWorld()
     region.applyMatrix4(camera.matrixWorldInverse)
-    camera.left=region.min.x*1.09-1
-    camera.right=-camera.left
-    camera.bottom=region.min.y*1.09-1
-    camera.top=-camera.bottom
-    camera.far=radius*2
+    region.getSize(extent).multiplyScalar(.05)
+    region.expandByVector(extent)
+    camera.left=region.min.x
+    camera.right=region.max.x
+    camera.bottom=region.min.y
+    camera.top=region.max.y
+    const back=Math.max(0,region.max.z+1)
+    camera.position.addScaledVector(direction,back)
+    camera.updateMatrixWorld()
+    camera.far=back-region.min.z
     camera.updateProjectionMatrix()
     const previous=renderer.getRenderTarget(),override=scene.overrideMaterial
     try{
