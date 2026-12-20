@@ -1,8 +1,10 @@
 import * as T from 'three'
 import {createHandView} from './city/hand-view.js'
-import {film} from './city/night.js'
+import {createPipeline} from './render/pipeline.js'
+import {createEnvironment} from './render/environment.js'
 import {createDiningMenu} from './city/dining.js'
 import {createInput} from './runtime/input/index.js'
+import {createMemoryBackend} from './runtime/storage/index.js'
 import {createWalk,canPass,updateStreet} from './runtime/player/town.js'
 import {createEye} from './runtime/player/camera.js'
 import {createHomeBlock} from './tsukimi/block.js'
@@ -21,12 +23,15 @@ import * as townShops from 'town:shops'
 
 const {catalog,startAt,packs}=townShops
 const devShop=townShops.devShop??null
+const renderQuery=new URLSearchParams(location.search)
+const quality=renderQuery.get('quality')
 
 const {sin,cos}=Math
 const FOG_COLOR=0x111a36
 const renderer=new T.WebGLRenderer({alpha:true,antialias:true})
+const shadows=quality!=='low'&&renderer.extensions.has('EXT_color_buffer_float')
+const environment=createEnvironment(renderQuery.get('render')??(__RENDER_STUDY__?'day':'classic'),{shadows})
 renderer.setClearColor(FOG_COLOR,1)
-const renderFilm=film(renderer)
 const canvas=renderer.domElement
 canvas.setAttribute('aria-label','月见坂雨夜商店街。方向键或 WASD 飞行，空格升高，Shift 降低，Ctrl 加速。左键拖动转向，右键平移，滚轮缩放。方括号定位店铺，V 或双击切换步行，P 打开手机。步行时按 E 互动，Alt 切换光标，Q 放回，F 吃喝，B 看购物篮，H 加热便当，C 字幕，M 静音。Esc 关闭手机或回到空中。')
 document.body.append(canvas)
@@ -36,12 +41,13 @@ const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
 const layout=createLayout(catalog,{terraced:true})
 const flight=createFlight(catalog,startAt,reduceMotion,layout)
 const {camera}=flight
-const home=createHomeBlock(scene)
+const home=createHomeBlock(scene,{environment,storageBackend:__RENDER_STUDY__?createMemoryBackend():undefined})
 home.setLegacyRain?.(false)
-const {store,clock,reflection,riverReflection,mirrorY,mirror,city,moveRain,doors,signs,rand}=home
+const {store,clock,mirror,moveRain,doors,signs,rand}=home
 const {audio}=store
 const walker=new T.PerspectiveCamera(66,1,.035,260)
 let street,input,panels,session,walk,eye,hand,inside=false,slide=0
+let studyEye
 const residents=createStreetResidents(scene,layout,()=>walk?.pose,
   id=>panels.open('neighbors',{id}),reduceMotion)
 const shops=[{id:'tsukimi',name:'月见便利店',offers:store.offers},...catalog.map(({meta,offers,business})=>({
@@ -58,7 +64,7 @@ function fastTravelToHub(hubId){
   }
   walk.teleport(hub.spawn.x,hub.spawn.z,hub.spawn.yaw)
   eye?.(walk.viewPose)
-  lastReflection=-100
+  pipeline.invalidate()
   const tier=TIERS[hub.tier]??TIERS.main
   store.announce(`已抵达 ${hub.name}（${tier.code} · ${formatElevation(hub.elevation)}）`)
   return true
@@ -105,7 +111,7 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
           eye=createEye(walker,audio,reduceMotion)
           eye(walk.pose)
         }
-        lastReflection=-100
+        pipeline.invalidate()
         syncView()
       },
       cycle:flight.cycle,
@@ -125,7 +131,7 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
       explainDrag:store.explainDrag,mute:store.mute,subtitles:store.subtitles
     })
     return {update(frame){
-      const movement=updateStreet(street,walk,frame,input,eye)
+      const movement=updateStreet(street,walk,frame,input,__RENDER_STUDY__&&studyEye?studyEye:eye)
       if(!movement)return
       slide=movement.opening
       inside=movement.inside
@@ -171,6 +177,7 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
     })
   }
 },...packs])
+const pipeline=createPipeline({renderer,scene,home,street,hdr:quality==='hdr'||environment?.shadows})
 function pick(view,x=0,y=0){
   // The original store keeps its own inventory, checkout and inspection modes.
   return store.pick(view,x,y)??street.pick(view,x,y)
@@ -425,11 +432,7 @@ for(let i=1;i<aisleRoute.length;i++){
 }
 function resize(){
   const w=Math.max(1,innerWidth),h=Math.max(1,innerHeight)
-  renderer.setPixelRatio(Math.min(2,devicePixelRatio,2070/Math.max(w,h)))
-  renderer.setSize(w,h)
-  const s=Math.min(1,960/w,720/h)
-  reflection.setSize(Math.max(1,Math.round(w*s)),Math.max(1,Math.round(h*s)))
-  riverReflection.setSize(Math.max(1,Math.round(w*s*.6)),Math.max(1,Math.round(h*s*.6)))
+  pipeline.resize(w,h,devicePixelRatio)
   // A resize while walking must preserve the exact aerial pose for Esc.
   flight.resize(w,h,{reframe:!input.walking})
   walker.aspect=w/h
@@ -437,22 +440,7 @@ function resize(){
 }
 resize()
 syncView()
-let lastReflection=-100,previous=0,nextStorm=52,litUntil=-1,thunderAt=Infinity
-const lastView=new T.Matrix4(),look=new T.Vector3()
-const clipPlane=new T.Plane(new T.Vector3(0,1,0),0)
-const clipPlanes=[clipPlane]
-function renderMirror(view,target,planeY){
-  mirror.copy(view)
-  mirror.position.y=2*planeY-view.position.y
-  view.getWorldDirection(look).add(view.position)
-  look.y=2*planeY-look.y
-  mirror.lookAt(look)
-  clipPlane.constant=-planeY+.02
-  renderer.clippingPlanes=clipPlanes
-  renderer.setRenderTarget(target)
-  renderer.render(scene,mirror)
-  renderer.clippingPlanes=[]
-}
+let previous=0,nextStorm=52,litUntil=-1,thunderAt=Infinity
 function animate(ms){
   const t=clock.value=ms*.001
   const dt=Math.min(.05,t-previous)
@@ -464,7 +452,7 @@ function animate(ms){
     updateSelection()
   }
   const view=walking?walker:camera
-  const rain=.89+.245*sin(t*.071)+.102*cos(t*.21)
+  const rain=environment?.uniforms.uPrecipitation.value??(.89+.245*sin(t*.071)+.102*cos(t*.21))
   runtime.update(Object.freeze({time:t,dt,rain}))
   if(!walking){
     const phase=t%15
@@ -473,52 +461,56 @@ function animate(ms){
   doors.forEach((d,i)=>d.position.set(-.725+(i?1:-1)*(.546+slide),0,.62))
   const brightness=.97+.029*sin(t*3.1)-(t%8.7<.13?.145:0)
   for(const s of signs)s.material.color.setScalar(brightness)
-  if(t>nextStorm){
+  if(rain>0 && t>nextStorm){
     nextStorm=t+67+rand()*45
     litUntil=t+.7;thunderAt=t+1.43
   }
   if(t>thunderAt){audio.play('thunder');thunderAt=Infinity}
-  const flash=reduceMotion.matches?0:Math.max(0,litUntil-t)**3
+  const flash=reduceMotion.matches||rain===0?0:Math.max(0,litUntil-t)**3
   moveRain(t,rain)
   street.updateWorldRain?.(view.position,t,rain)
   store.update(t,dt,walking?walker:null,inside,slide>.125,rain)
-  // Dynamic clear-mist rain fog: crisp across all 3 tiers when walking, soft wide atmospheric depth aloft.
-  scene.fog.density=walking?.0048:T.MathUtils.lerp(.0042,.0017,T.MathUtils.smoothstep(view.position.y,8,62))
-  // Keep a soft continuous glowing city horizon visible even from high aerial overview.
-  city.material.opacity=T.MathUtils.lerp(.95,.38,T.MathUtils.smoothstep(view.position.y,6,48))
-  city.visible=city.material.opacity>.01
-  city.position.set(view.position.x,-T.MathUtils.smoothstep(view.position.y,6,60)*14,view.position.z)
-  view.updateMatrixWorld()
-  if(!store.inspecting && (ms-lastReflection>84 || !lastView.equals(view.matrixWorld))){
-    const firstPass=lastReflection<0
-    lastView.copy(view.matrixWorld)
-    lastReflection=ms
-    street.mirrorPass(true)
-    if(walking){
-      const targetY=T.MathUtils.clamp(walk?.pose?.y??0,-3.4,4.2)
-      mirrorY.value=firstPass?targetY:mirrorY.value+(targetY-mirrorY.value)*Math.min(1,dt*10)
-      renderMirror(view,reflection,mirrorY.value)
-      street.setReflectionMode?.({walking:true,mirrorY:mirrorY.value})
-    }else{
-      mirrorY.value=0
-      renderMirror(view,reflection,0)
-      renderMirror(view,riverReflection,-3.4)
-      street.setReflectionMode?.({walking:false,mirrorY:0})
-    }
-    street.mirrorPass(false)
-    renderer.setRenderTarget(null)
-  }
-  const target=walking?input.updateAim():null
-  renderFilm(scene,view,store.inspecting,flash,store.inspecting?null:target?.obj)
+  pipeline.render({view,ms,dt,walking,groundY:walk?.pose.y??0,
+    inspecting:store.inspecting,flash,aim:input.updateAim})
   if(walking)store.draw(renderer,view.aspect)
   hand.draw(renderer,view.aspect,walking&&!store.inspecting)
 }
-renderer.setAnimationLoop(animate)
+if(__RENDER_STUDY__){
+  // Only the study build supplies camera poses. Apply before shop updates
+  // so frame.view, world rain, reflections and the main view stay in sync.
+  import('./render/study/index.js').then(({startStudy,walkStart})=>{
+    input.toggleView(false)
+    if(renderQuery.get('play')==='1'){
+      const {x,z,yaw,pitch}=walkStart(renderQuery)
+      walk.teleport(x,z,yaw)
+      walk.look(0,pitch-walk.pose.pitch)
+      eye=createEye(walker,audio,reduceMotion)
+      eye(walk.pose)
+      renderer.setAnimationLoop(animate)
+      return
+    }
+    startStudy({renderer,scene,mirror,environment,hdr:pipeline.hdr,setVendingGlow:home.setVendingGlow,render(ms,[from,to],cut){
+      walk.teleport(from[0],from[2],Math.atan2(from[0]-to[0],from[2]-to[2]))
+      studyEye=()=>{
+        walker.position.set(...from)
+        walker.lookAt(...to)
+        walker.updateMatrixWorld()
+      }
+      if(cut){
+        pipeline.invalidate()
+        // Warm up once. Scrubbing or revisiting a still must not advance physics.
+        if(previous)previous=ms*.001
+      }
+      animate(ms)
+    }})
+  })
+}else renderer.setAnimationLoop(animate)
 addEventListener('pagehide',event=>{
   if(event.persisted)return
   renderer.setAnimationLoop(null)
   navigation.remove()
   finderPopover.remove()
   inspectBar?.remove()
+  pipeline.dispose()
   runtime.dispose()
 })

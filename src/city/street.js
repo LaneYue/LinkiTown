@@ -68,7 +68,7 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     try{
       const announce=text=>{if(lot===current.lot)home.store.announce(text)}
       tile.shop=mountShop(meta,entry.factory(),announce,{},checkout,{
-        assets:world.assets,storage:home.storage,maxHeight:plot.maxHeight,
+        assets:world.assets,storage:home.storage,maxHeight:plot.maxHeight,weather:home.environment?.weather,
         onCarrier:()=>trackCarrier(tile,!!tile.shop?.heldItem),
         openMenu:home.openMenu && ((config,signal)=>lot===current.lot && home.openMenu(config,signal))
       })

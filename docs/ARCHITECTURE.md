@@ -12,6 +12,7 @@
 | `src/city/shop.js` | 店铺接口、边界、射线检测、生命周期和资源回收 | 城镇维护者 |
 | `src/city/street.js` | 常驻街区、坐标转换、邻近碰撞与交互 | 城镇维护者 |
 | `src/city/overview.js` | 空中相机、街区取景、飞行和店铺定位 | 城镇维护者 |
+| `src/render/study/` | [开发用渲染观察](RENDERING.md)，固定机位、相机路径和本地参考图 | 城镇维护者 |
 | `src/city/scenery.js` | 人行道、街面、雨、灯、树与店主署名街牌 | 城镇维护者 |
 | `src/main.js`、`src/city/night.js`、`src/runtime/input/` | 视角切换、输入、渲染循环和后处理 | 城镇维护者 |
 | `src/tsukimi/` | 原版 0 号街角、便利店购物与收银、共享音效和字幕的现有实现 | 原店维护者 |

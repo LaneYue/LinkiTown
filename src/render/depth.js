@@ -1,0 +1,67 @@
+// Device depth -> view metres. Only the experimental HDR pass samples depth.
+// Do not darken the sky or reuse the product outline channel for occlusion.
+export const depthEffects=`
+  uniform sampler2D sceneDepth;
+  uniform mat4 invProjection,eyeWorld;
+  uniform vec3 uHorizon;
+  uniform float uContact,uFocusMetres;
+
+  vec3 toEye(vec2 uv){
+    float d=textureLod(sceneDepth,uv,0.).r;
+    vec4 p=invProjection*vec4(uv*2.-1.,d*2.-1.,1.);
+    return p.xyz/p.w;
+  }
+  float occluder(vec2 uv,vec3 p,vec3 n){
+    vec3 delta=toEye(uv)-p;
+    float d=max(.001,length(delta));
+    // Reject self-occlusion and depth discontinuities outside the local 32 cm.
+    return max(0.,dot(delta,n)/d-.08)*(1.-smoothstep(.05,.32,d));
+  }
+  // Study-only focus. Keep the sharp side of foreground silhouettes from
+  // contaminating samples behind them. Gameplay leaves uFocusMetres at zero.
+  vec3 focusAt(vec2 uv,vec3 sharp){
+    float z=max(.01,-toEye(uv).z);
+    float coc=smoothstep(.10,.92,abs(1.-uFocusMetres/z));
+    if(coc<=.001)return sharp;
+    vec2 pixels=vec2(textureSize(picture,0));
+    float radius=coc*clamp(pixels.y/100.,3.,12.);
+    float lod=max(0.,log2(max(1.,radius*.32)));
+    vec3 sum=sharp;
+    float weight=1.;
+    for(int i=0;i<12;i++){
+      float angle=2.399963*float(i);
+      vec2 st=uv+radius*sqrt((float(i)+.5)/12.)*vec2(cos(angle),sin(angle))/pixels;
+      float sampleZ=-toEye(st).z;
+      float w=z>uFocusMetres?smoothstep(.93,1.18,sampleZ/uFocusMetres):
+        1.-smoothstep(.86,1.08,sampleZ/uFocusMetres);
+      sum+=textureLod(picture,st,lod).rgb*w;
+      weight+=w;
+    }
+    return mix(sharp,sum/weight,coc);
+  }
+  vec3 applyDepth(vec3 color,vec2 uv){
+    vec3 p=toEye(uv);
+    vec3 normal=cross(dFdx(p),dFdy(p));
+    normal*=inversesqrt(max(dot(normal,normal),1.e-18));
+    float distanceZ=-p.z;
+    if(distanceZ<18.&&uContact>0.){
+      vec2 pixels=vec2(textureSize(sceneDepth,0));
+      float r=clamp(.125*pixels.y/(max(distanceZ,.01)*invProjection[1][1]),3.,16.);
+      vec2 span=r/pixels;
+      float sum=0.;
+      for(int i=0;i<8;i++){
+        float angle=float(i)*.78539816;
+        vec2 delta=vec2(cos(angle),sin(angle))*span*mix(.42,1.,mod(float(i),2.));
+        sum+=occluder(uv+delta,p,normal);
+      }
+      float amount=min(.36,sum*.159)*(1.-smoothstep(10.,18.,distanceZ));
+      color*=1.-uContact*amount;
+    }
+    // A local layer above the river only. The regular distance fog stays in
+    // each material. Leave the horizon, nearby shop interiors and sky alone.
+    vec3 world=(eyeWorld*vec4(p,1.)).xyz;
+    float bank=(1.-smoothstep(0.,3.6,world.y+2.6))*(1.-smoothstep(6.,17.,abs(world.z-29.1)));
+    float mist=bank*smoothstep(4.,32.,distanceZ)*(1.-smoothstep(65.,120.,distanceZ));
+    return mix(color,uHorizon*.88,mist*(.16+.15*uWet+.08*uDay));
+  }
+`

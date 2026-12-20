@@ -1,0 +1,69 @@
+import * as T from 'three'
+
+// Only opt-in static world meshes. Train, avatars and shop doors are not baked.
+export const sunLayer=1
+
+export function createSunMap(renderer,scene,uniforms){
+  const size=2048
+  const camera=new T.OrthographicCamera(-53,53,53,-53,.1,164)
+  camera.layers.set(sunLayer)
+  const center=new T.Vector3(22,2,1)
+  const depth=new T.DepthTexture(size,size,T.UnsignedIntType)
+  depth.compareFunction=T.LessEqualCompare
+  depth.minFilter=depth.magFilter=T.LinearFilter
+  const map=new T.WebGLRenderTarget(size,size,{depthTexture:depth})
+  const material=new T.MeshDepthMaterial({side:T.DoubleSide,colorWrite:false})
+  const last=new T.Vector3()
+  function bake(){
+    const direction=uniforms.uSun.value
+    if(!uniforms.uCast.value||direction.equals(last))return
+    camera.position.copy(center).addScaledVector(direction,82)
+    camera.lookAt(center)
+    camera.updateMatrixWorld()
+    const previous=renderer.getRenderTarget(),override=scene.overrideMaterial
+    try{
+      scene.overrideMaterial=material
+      renderer.setRenderTarget(map)
+      renderer.render(scene,camera)
+      uniforms.uSunMatrix.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+      uniforms.uSunDepth.value=depth
+      uniforms.uShadowTexel.value=1/size
+      last.copy(direction)
+    }finally{
+      scene.overrideMaterial=override
+      renderer.setRenderTarget(previous)
+    }
+  }
+  function dispose(){
+    uniforms.uSunDepth.value=null
+    uniforms.uShadowTexel.value=0
+    map.dispose()
+    material.dispose()
+  }
+  return {bake,dispose}
+}
+
+// Fixed light-space projection prevents camera-dependent swimming on the steps.
+// Four hardware-filtered comparisons soften the boundary without blurring albedo.
+export const sunShadow=`
+  #ifdef TOWN_SHADOWS
+  uniform highp sampler2DShadow uSunDepth;
+  uniform mat4 uSunMatrix;
+  uniform float uShadowTexel,uCast;
+  float sunVisibility(vec3 positionWS,vec3 n,float nl){
+    if(uShadowTexel==0.||uCast==0.||nl<=0.)return 1.;
+    vec3 coord=(uSunMatrix*vec4(positionWS+n*.028,1.)).xyz*.5+.5;
+    float bound=max(abs(coord.x-.5),abs(coord.y-.5));
+    if(bound>.499||coord.z<=0.||coord.z>=1.)return 1.;
+    coord.z-=.00010+.0005*(1.-nl);
+    vec2 d=uShadowTexel*vec2(.73,.29);
+    float visibility=texture(uSunDepth,coord+vec3(d,0.))
+      +texture(uSunDepth,coord-vec3(d,0.))
+      +texture(uSunDepth,coord+vec3(d.y,-d.x,0.))
+      +texture(uSunDepth,coord-vec3(d.y,-d.x,0.));
+    return mix(visibility*.25,1.,smoothstep(.46,.499,bound));
+  }
+  #else
+  float sunVisibility(vec3 positionWS,vec3 n,float nl){return 1.;}
+  #endif
+`

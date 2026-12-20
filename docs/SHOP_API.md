@@ -86,6 +86,7 @@ export function createShop(ctx) {
 | --- | --- |
 | `ctx.meta` | 只读清单，含 ID、店名、店主、地块号和室内范围 |
 | `ctx.root` | 本店 Three.js Group。可添加自己的 Mesh 或 Group，不要修改根节点的父子归属、位置、旋转或缩放 |
+| `ctx.weather?` | 可选的只读天气数据。三个值都在 0–1 之间，`daylight` 控制室外日光，`rain` 表示当前降雨量，`wetness` 表示地表和玻璃残留湿度。雨停时可以仍然潮湿。兼容模式与旧主机不提供此对象，此时沿用店铺原先表现。可在 update 或材质 uniform 的 getter 内读取最新值。与交易时钟无关 |
 | `ctx.box(x,y,z,w,h,d,color,options)` | 按中心点创建方块，返回 Mesh。可选参数 `solid` 注册碰撞，`opacity` 取 0–1，`yaw` 为绕 Y 轴的弧度，`outline` 加细边。旋转实体使用保守的轴对齐碰撞 |
 | `ctx.sign(text,x,y,z,w,h,options)` | 创建朝 +Z 的单行文字牌，返回 Mesh。可选 `bg`、`fg` 为 CSS 颜色，`yaw` 为弧度。文字牌应稍微突出墙体表面 |
 | `ctx.block(x,z,w,d)` | 注册静态碰撞矩形，以中心点定位。它会遮挡背后的交互，屋檐、吊灯和地板不要加碰撞 |

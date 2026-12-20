@@ -1,3 +1,4 @@
+import {createBatches,palette} from '../render/instances.js'
 import * as T from 'three'
 import {ALLEY_EDGE, CURB, SIDE, toWorld} from './layout.js'
 import {createWetMaterial} from './wet-shader.js'
@@ -22,34 +23,12 @@ function paint(w, h, draw) {
   return map
 }
 
-function shapes(parent) {
-  const parts = new Map(), transform = new T.Object3D()
-  const add = geometry => (x, y, z, w, h, d, rgb, rx = 0, ry = 0, rz = 0) => {
-    transform.position.set(x, y, z)
-    transform.scale.set(w, h, d)
-    transform.rotation.set(rx, ry, rz)
-    transform.updateMatrix()
-    if (!parts.has(geometry)) parts.set(geometry, [])
-    parts.get(geometry).push([transform.matrix.clone(), new T.Color(rgb)])
-  }
-  function finish() {
-    if (!parts.size) return
-    const material = new T.MeshBasicMaterial({vertexColors: true})
-    for (const [geometry, list] of parts) {
-      const n = geometry.attributes.normal, colors = []
-      for (let j = 0; j < n.count; j++) {
-        const v = n.getY(j) > .55 ? 1.2 : n.getY(j) < -.55 ? .42 : n.getZ(j) > .4 ? .92 : .64
-        colors.push(v, v, v)
-      }
-      geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-      const group = new T.InstancedMesh(geometry, material, list.length)
-      list.forEach(([m, c], i) => {
-        group.setMatrixAt(i, m)
-        group.setColorAt(i, c)
-      })
-      parent.add(group)
-    }
-  }
+const tags=palette({
+  stone:[blue,dark],iron:[ink,steel,poleGrey,wireDark]
+})
+
+function shapes(parent,environment) {
+  const {add,finish}=createBatches(parent,environment,{tags})
   const addCyl = add(new T.CylinderGeometry(1, 1, 1, 12))
   return {
     box: add(new T.BoxGeometry()),
@@ -145,6 +124,7 @@ function makeGlowSprite(home, color, x, y, z, scale, opacity) {
   }))
   sprite.position.set(x, y, z)
   sprite.scale.set(scale, scale, 1)
+  if(home?.environment)sprite.onBeforeRender=()=>{sprite.material.opacity=opacity*home.environment.profile.lamps}
   return sprite
 }
 
@@ -154,8 +134,8 @@ function makeGlowSprite(home, color, x, y, z, scale, opacity) {
 // - Recessed drainage grates & warm alley lanterns along 4m same-side Japanese narrow alleys (路地)
 // - Cross-lot overhead utility poles & sagging catenary wires anchored to Lot 0's east pole
 export function makeStreetFabric({ground, objects, home, layout}) {
-  const groundShapes = shapes(ground)
-  const objShapes = shapes(objects)
+  const groundShapes = shapes(ground,home?.environment)
+  const objShapes = shapes(objects,home?.environment)
 
   const homePlot = layout.byLot.get(0)
   const eastOfHome = layout.at(1, 0)

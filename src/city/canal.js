@@ -1,3 +1,6 @@
+import {createBatches,palette} from '../render/instances.js'
+import {surfaceMaterial} from '../render/surface.js'
+import {canalLight} from '../render/water.js'
 import * as T from 'three'
 import {SIDE} from './layout.js'
 import {createWetMaterial} from './wet-shader.js'
@@ -44,34 +47,13 @@ const bronze = 0x856647
 const warmLed = 0xffc66e
 const warmBulb = 0xffd98c
 
-function shapes(parent) {
-  const parts = new Map(), transform = new T.Object3D()
-  const add = geometry => (x, y, z, w, h, d, rgb, rx = 0, ry = 0, rz = 0) => {
-    transform.position.set(x, y, z)
-    transform.scale.set(w, h, d)
-    transform.rotation.set(rx, ry, rz)
-    transform.updateMatrix()
-    if (!parts.has(geometry)) parts.set(geometry, [])
-    parts.get(geometry).push([transform.matrix.clone(), new T.Color(rgb)])
-  }
-  function finish() {
-    if (!parts.size) return
-    const material = new T.MeshBasicMaterial({vertexColors: true})
-    for (const [geometry, list] of parts) {
-      const n = geometry.attributes.normal, colors = []
-      for (let j = 0; j < n.count; j++) {
-        const v = n.getY(j) > .55 ? 1.2 : n.getY(j) < -.55 ? .42 : n.getZ(j) > .4 ? .92 : .64
-        colors.push(v, v, v)
-      }
-      geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-      const group = new T.InstancedMesh(geometry, material, list.length)
-      list.forEach(([m, c], i) => {
-        group.setMatrixAt(i, m)
-        group.setColorAt(i, c)
-      })
-      parent.add(group)
-    }
-  }
+const tags=palette({
+  stone:[stoneDark,stoneMid,stoneLight],iron:[ink,iron,bronze],wood:[cedar,cedarDark],
+  strip:[warmLed],bulb:[warmBulb],leaf:[0x1c5659,0x246b62,0x2f7d68,0x3b8c6e]
+})
+
+function shapes(parent,environment) {
+  const {add,finish}=createBatches(parent,environment,{tags})
   const addBox = add(new T.BoxGeometry())
   const addCyl = add(new T.CylinderGeometry(1, 1, 1, 10))
   const addLeaf = add(new T.IcosahedronGeometry(1, 0))
@@ -100,11 +82,15 @@ function makeGlowSprite(home, color, x, y, z, scale, opacity) {
     map, color, transparent: true, depthWrite: false, opacity, blending: T.AdditiveBlending
   }))
   sprite.position.set(x, y, z)
-  sprite.scale.set(scale, scale, 1)
+  // Keep the thin wall strips' additive halo above the surface. A large
+  // camera-facing square gets sliced by the water at grazing angles.
+  const strip=home?.environment && y<WATER_Y+.5
+  sprite.scale.set(scale,strip ? .56 : scale,1)
+  if(home?.environment)sprite.onBeforeRender=()=>{sprite.material.opacity=opacity*home.environment.profile.lamps}
   return sprite
 }
 
-function addTexturedWallFace(objects, map, x0, x1, y0, y1, z, normalSignZ = 1) {
+function addTexturedWallFace(objects, home, map, x0, x1, y0, y1, z, normalSignZ = 1) {
   const w = x1 - x0, h = y1 - y0
   if (w <= .05 || h <= .05) return
   const geo = new T.PlaneGeometry(w, h)
@@ -113,7 +99,8 @@ function addTexturedWallFace(objects, map, x0, x1, y0, y1, z, normalSignZ = 1) {
   const cloned = map.clone ? map.clone() : map
   cloned.needsUpdate = true
   cloned.wrapS = cloned.wrapT = T.RepeatWrapping
-  const mesh = new T.Mesh(geo, new T.MeshBasicMaterial({map: cloned}))
+  const material=home?.environment?surfaceMaterial(home.environment,{wallMap:cloned,canal:true}):new T.MeshBasicMaterial({map:cloned})
+  const mesh = new T.Mesh(geo, material)
   mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, z)
   if (normalSignZ < 0) mesh.rotation.y = PI
   objects.add(mesh)
@@ -127,6 +114,7 @@ function makeCanalWaterMaterial(home, coreMinX = -8, coreMaxX = 56) {
     transparent: false,
     uniforms: {
       ...fogUniforms,
+      ...home?.environment?.uniforms,
       uTime: {value: 0},
       uRain: {value: .85},
       uMirror: {value: mirrorTex},
@@ -170,11 +158,12 @@ function makeCanalWaterMaterial(home, coreMinX = -8, coreMaxX = 56) {
         vec2 center = (vec2(hash(cell + 17.3), hash(cell + 41.7)) - .5) * .42;
         float dist = length(local - center);
         float radius = .035 + phase * .38;
-        float outerRing = smoothstep(.016, .0, abs(dist - radius));
-        float innerRing = smoothstep(.012, .0, abs(dist - radius * .62)) * .45;
+        float outerRing = 1.-smoothstep(.0, .016, abs(dist - radius));
+        float innerRing = (1.-smoothstep(.0, .012, abs(dist - radius * .62))) * .45;
         return dropOn * (outerRing + innerRing) * (1. - phase);
       }
 
+      ${home?.environment?canalLight:''}
       void main(){
         vec2 wp = vWorldPos.xz;
         float coreDist = max(uCoreX.x - wp.x, max(wp.x - uCoreX.y, 0.));
@@ -194,6 +183,7 @@ function makeCanalWaterMaterial(home, coreMinX = -8, coreMaxX = 56) {
         // Real-time mirror sampling with subtle water distortion
         vec2 uv = vClip.xy / vClip.w * .5 + .5;
         uv.y = 1. - uv.y;
+        ${home?.environment?'vec3 rgb=canal(wp,uv,wave,rings,reflFade,washFade);':`
         vec2 distort = vec2(wave * .016, wave * .034 + rings * .009);
         vec3 refl = vec3(0.);
         for(int i = -2; i <= 2; i++){
@@ -211,6 +201,7 @@ function makeCanalWaterMaterial(home, coreMinX = -8, coreMaxX = 56) {
         vec3 washColor = vec3(1.0, .66, .28) * wallWash * .78 * washFade;
 
         vec3 rgb = mix(deepWater, mirrorColor, .54) + washColor + vec3(.42, .68, .82) * rings * .22;
+        `}
         gl_FragColor = vec4(rgb, 1.);
         #include <fog_fragment>
         #include <colorspace_fragment>
@@ -296,7 +287,7 @@ export function createCanal({ground, water, objects, home, layout}) {
   const westMinX = -SIDE / 2
   const railWestX = -24.0
   const contLen = 68.0
-  const obj = shapes(objects)
+  const obj = shapes(objects,home?.environment)
   const stoneTex = makeAshlarFlagstoneTexture({tone: 'waterfront'})
   const wallTex = makeWeatheredStoneWallTexture({mossTop: false})
   const timberTex = makeWetCedarDeckTexture()
@@ -310,10 +301,10 @@ export function createCanal({ground, water, objects, home, layout}) {
   for (const [x0, x1] of [[railWestX, -19.25], [-15.15, westMinX]]) {
     obj.spanBox(x0, x1, (BED_Y + MAIN_Y) / 2, 24.3, MAIN_Y - BED_Y, .62, stoneDark)
     obj.spanBox(x0, x1, .05, 24.3, .12, .72, stoneLight)
-    addTexturedWallFace(objects, wallTex, x0, x1, BED_Y + .2, MAIN_Y - .02, 24.62, 1)
+    addTexturedWallFace(objects, home, wallTex, x0, x1, BED_Y + .2, MAIN_Y - .02, 24.62, 1)
     obj.spanBox(x0, x1, (BED_Y + RIVER_Y) / 2, 33.72, RIVER_Y - BED_Y, .28, stoneDark)
     obj.spanBox(x0, x1, RIVER_Y + .04, 33.72, .11, .38, stoneLight)
-    addTexturedWallFace(objects, wallTex, x0, x1, BED_Y + .2, RIVER_Y - .02, 33.57, -1)
+    addTexturedWallFace(objects, home, wallTex, x0, x1, BED_Y + .2, RIVER_Y - .02, 33.57, -1)
   }
   // Subtle warm amber canal-wash bars beside the Enoden steel railway bridge
   for (const bx of [-21.6, -12.8, -9.8]) {
@@ -337,13 +328,13 @@ export function createCanal({ground, water, objects, home, layout}) {
   for (const [x0, x1] of openNorthSpans) {
     obj.spanBox(x0, x1, (BED_Y + MAIN_Y) / 2, 24.3, MAIN_Y - BED_Y, .62, stoneDark)
     obj.spanBox(x0, x1, .05, 24.3, .12, .72, stoneLight)
-    addTexturedWallFace(objects, wallTex, x0, x1, BED_Y + .2, MAIN_Y - .02, 24.62, 1)
+    addTexturedWallFace(objects, home, wallTex, x0, x1, BED_Y + .2, MAIN_Y - .02, 24.62, 1)
   }
   // Backdrop masonry wall behind West Staircase/Pier ([-5.0, 7.0]) and East Ramp/Pier ([41.4, 54.6])
   for (const [x0, x1] of [[WEST_PIER_X0, WEST_LANDING_X0], [EAST_LANDING_X1, EAST_PIER_X1]]) {
     obj.spanBox(x0, x1, (BED_Y + MAIN_Y) / 2, 24.1, MAIN_Y - BED_Y, .24, stoneDark)
     obj.spanBox(x0, x1, .05, 24.1, .12, .34, stoneLight)
-    addTexturedWallFace(objects, wallTex, x0, x1, RIVER_Y, MAIN_Y - .02, 24.23, 1)
+    addTexturedWallFace(objects, home, wallTex, x0, x1, RIVER_Y, MAIN_Y - .02, 24.23, 1)
   }
   // Top dark-iron safety railing along Z = 23.85 (open ONLY at the two stair/ramp alley mouths)
   for (const [x0, x1] of [
@@ -357,7 +348,7 @@ export function createCanal({ground, water, objects, home, layout}) {
   // 1.0m-Tall South Canal Cut-Stone Wall (Z = 33.6..33.86, y = -3.95 -> -2.4m)
   obj.spanBox(westMinX, eastMaxX, (BED_Y + RIVER_Y) / 2, 33.72, RIVER_Y - BED_Y, .28, stoneDark)
   obj.spanBox(westMinX, eastMaxX, RIVER_Y + .04, 33.72, .11, .38, stoneLight)
-  addTexturedWallFace(objects, wallTex, westMinX, eastMaxX, BED_Y + .2, RIVER_Y - .02, 33.57, -1)
+  addTexturedWallFace(objects, home, wallTex, westMinX, eastMaxX, BED_Y + .2, RIVER_Y - .02, 33.57, -1)
 
   // Shibuya-Stream recessed warm amber linear LED wall-wash light bars (y = -3.05m, 0.35m above water!)
   const ledY = WATER_Y + .35 // -3.05m
@@ -413,7 +404,7 @@ export function createCanal({ground, water, objects, home, layout}) {
   //    Top landing X in [7.0, 9.4], Z in [24.0, 26.8], y = 0.0 -> descending WEST to X = -1.4, y = -2.4 (13 steps, 15.9 deg)
   obj.box((WEST_LANDING_X0 + WEST_LANDING_X1) / 2, (BED_Y + MAIN_Y) / 2, 25.4,
     WEST_LANDING_X1 - WEST_LANDING_X0, MAIN_Y - BED_Y, 2.8, stoneDark)
-  addTexturedWallFace(objects, wallTex, WEST_LANDING_X0, WEST_LANDING_X1, BED_Y + .2, MAIN_Y - .02, 26.81, 1)
+  addTexturedWallFace(objects, home, wallTex, WEST_LANDING_X0, WEST_LANDING_X1, BED_Y + .2, MAIN_Y - .02, 26.81, 1)
   addTiledWetPlane(ground, home, WEST_LANDING_X0, WEST_LANDING_X1, 24.0, 26.8, MAIN_Y + .005, stoneTex, 5.6, true)
   addRailSegment(obj, WEST_LANDING_X0, WEST_LANDING_X1, 26.75, MAIN_Y, .92, iron, cedarDark)
   addZRailSegment(obj, WEST_LANDING_X1 - .06, 24.0, 26.75, MAIN_Y, .92, iron, cedarDark)
@@ -456,7 +447,7 @@ export function createCanal({ground, water, objects, home, layout}) {
   //    Top landing X in [39.2, 41.4], Z in [24.0, 26.8], y = 0.0 -> descending EAST to X = 50.6, y = -2.4 (9.2m run, 14.6 deg)
   obj.box((EAST_LANDING_X0 + EAST_LANDING_X1) / 2, (BED_Y + MAIN_Y) / 2, 25.4,
     EAST_LANDING_X1 - EAST_LANDING_X0, MAIN_Y - BED_Y, 2.8, stoneDark)
-  addTexturedWallFace(objects, wallTex, EAST_LANDING_X0, EAST_LANDING_X1, BED_Y + .2, MAIN_Y - .02, 26.81, 1)
+  addTexturedWallFace(objects, home, wallTex, EAST_LANDING_X0, EAST_LANDING_X1, BED_Y + .2, MAIN_Y - .02, 26.81, 1)
   addTiledWetPlane(ground, home, EAST_LANDING_X0, EAST_LANDING_X1, 24.0, 26.8, MAIN_Y + .005, stoneTex, 5.6, true)
   addRailSegment(obj, EAST_LANDING_X0, EAST_LANDING_X1, 26.75, MAIN_Y, .92, iron, cedarDark)
   addZRailSegment(obj, EAST_LANDING_X0 + .06, 24.0, 26.75, MAIN_Y, .92, iron, cedarDark)

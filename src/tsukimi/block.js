@@ -6,10 +6,12 @@ import {cityBike} from './bike.js'
 import {vending} from './vending.js'
 import {plantPots} from './plants.js'
 import {createProfile} from '../runtime/storage/profile.js'
+import {surfaceMaterial} from '../render/surface.js'
+import {sunLayer} from '../render/sun.js'
 import * as T from 'three'
 
 // The original corner occupies lot zero. Its shop interactions stay private to this module.
-export function createHomeBlock(scene){
+export function createHomeBlock(scene,{storageBackend,environment}={}){
   const pi=Math.PI, H=pi/2, {sin,cos}=Math, V=T.Vector3, col=c=>new T.Color(c)
   let seed=883
   const rand=()=> (seed=seed*16807%2147483647)/2147483647
@@ -35,7 +37,7 @@ export function createHomeBlock(scene){
   // Bake cel lighting into the static geometry, and batch the ink lines separately.
   const cube=new T.BoxGeometry(), ball=new T.IcosahedronGeometry(1,0)
   const tube=new T.CylinderGeometry(1,1,1,10), edges=new T.EdgesGeometry(cube)
-  let pos=[],rgb=[],ink=[]
+  let pos=[],rgb=[],ink=[],normals=[],unlit=[]
   const up=new V(0,1,0),p=new V(),n=new V(),q=new T.Quaternion(),mat=new T.Matrix4()
   function shape(g,x,y,z,w,h,d,color,line=false,rotation){
     q.identity()
@@ -57,6 +59,10 @@ export function createHomeBlock(scene){
       const k=n.y>.65?1.18:n.y<-.6?.41:n.x>.5?.63:n.z>.5?.94:n.x<-.5?.76:.57
       pos.push(p.x,p.y,p.z)
       const outside=parent===town && (p.y>4.45 || p.x>3.22 || p.x< -6.6 || p.z>1.25 || p.z< -6.5)
+      if(environment&&parent===town){
+        normals.push(n.x,n.y,n.z)
+        unlit.push(base.r,base.g,base.b,outside||p.z>.74||p.x>3?1:0)
+      }
       if(outside){
         const lamp=Math.max(0,1-((p.x-5.96)**2+(p.y-6)**2+(p.z-2.98)**2)/26)
         const warm=Math.max(0,1-((p.z-.5)**2+(p.y-2)**2)/10)
@@ -92,7 +98,16 @@ export function createHomeBlock(scene){
     console.assert(pos.length===rgb.length && pos.every(Number.isFinite) && ink.every(Number.isFinite), "Invalid model geometry")
     const g=geo(pos)
     g.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
-    parent.add(new T.Mesh(g,new T.MeshBasicMaterial({vertexColors:true,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1})))
+    const material=normals.length?surfaceMaterial(environment,{corner:true}):new T.MeshBasicMaterial({vertexColors:true})
+    Object.assign(material,{polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1})
+    const batch=new T.Mesh(g,material)
+    if(normals.length){
+      g.setAttribute('normal',new T.Float32BufferAttribute(normals,3))
+      g.setAttribute('unlit',new T.Float32BufferAttribute(unlit,4))
+      batch.layers.enable(sunLayer)
+      normals=[];unlit=[]
+    }
+    parent.add(batch)
     if(ink.length) parent.add(new T.LineSegments(geo(ink),new T.LineBasicMaterial({color:0x10132c,transparent:true,opacity:.56})))
     pos=[];rgb=[];ink=[]
   }
@@ -225,7 +240,7 @@ export function createHomeBlock(scene){
   const riverReflection=new T.WebGLRenderTarget(512,384,{type:T.UnsignedByteType,samples:0})
   const clock={value:0}
   const mirrorY={value:0}
-  const wetHome={wetShader,reflection,clock,mirrorY}
+  const wetHome={wetShader,reflection,clock,mirrorY,environment}
   function surface(x,y,z,w,d,walk,draw){
     const paint=texture(2048,2048,(c,W,D)=>{
       c.scale(W/w,D/d);c.translate(w/2-x,d/2-z)
@@ -334,7 +349,7 @@ export function createHomeBlock(scene){
     // Undo the walking clearance for the actual shelf boards and counter.
     if(obstacles.length>count)fixtures.push(obstacles.at(-1).clone().expandByScalar(-radius))
   }
-  const profile=createProfile(new URLSearchParams(location.search).get('profile'))
+  const profile=createProfile(new URLSearchParams(location.search).get('profile'),storageBackend)
   const store=openStore({town,local,box:shopBox,fixtures,cyl,rod,panel,shade,glow,texture,rect,disc,text,label,logo,ads,profile})
   for(let i=0;i<3;i++){
     box(-.77,.28,-.48-i*.63,.35,.006,.075,0xf68443)
@@ -413,7 +428,16 @@ export function createHomeBlock(scene){
     glow(x,3.399,1.421,5.45,4.4,0xff8b31,.303)
     glow(x,1.48,.861,4.21,3.71,0xff8836,.277)
   }
-  glow(-5.844,1.92,1.78,3.47,4.68,0xff153b,.385)
+  const vendingHalos=[]
+  function vendingGlow(x,y,z,w,h,color,opacity){
+    const sprite=glow(x,y,z,w,h,color,opacity)
+    vendingHalos.push({sprite,w,h})
+    return sprite
+  }
+  function setVendingGlow(scale){
+    for(const {sprite,w,h} of vendingHalos)sprite.scale.set(w*scale,h*scale,1)
+  }
+  vendingGlow(-5.844,1.92,1.78,3.47,4.68,0xff153b,.385)
   glow(2.421,3.88,1.35,3.47,2.6,0x32ffec,.28)
   glow(-5.98,3.88,1.35,3.47,2.6,0x32ffec,.28)
   glow(-1.61,4,1.29,10,2.96,0xffcf80,.28)
@@ -500,7 +524,8 @@ export function createHomeBlock(scene){
   for(let z of [-4.6,-1.3])ac(-7,.159,z,-H)
   for(let i=0;i<2;i++)panel(ads[i+1],-6.627,1.96,-2.96+.733*i,.661,.942,-H)
   // Vending machine and recycling stations
-  vending({T,town,local,box,cyl,rod,shape,shade,glow,panel,texture,rect,disc,text,label,logo,store,white,ivory,dark,moon,steel,metal})
+  vending({T,town,local,box,cyl,rod,shape,shade,glow:vendingGlow,panel,texture,rect,disc,text,label,logo,store,white,ivory,dark,moon,steel,metal})
+  if(environment)setVendingGlow(.6)
   box(-5.73,2.972,.545,1.456,.708,.096,coffee,true)
   for(let i=0;i<4;i++)panel(ads[i],-6.24+i*.341,2.97,.603,.308,.554)
   // Freestanding sign
@@ -735,7 +760,7 @@ export function createHomeBlock(scene){
   })
   const drops=[],rings=[],legacyRainNodes=[]
   let legacyRainEnabled=true
-  const city=nightSky(texture,rect,disc,light,rand,pick)
+  const city=nightSky(texture,rect,disc,light,rand,pick,environment)
   scene.add(city)
   flush()
   // Keep the rain out of the shop. Each drop cycles between its own ceiling and surface.
@@ -808,5 +833,5 @@ export function createHomeBlock(scene){
     })
   }
 
-  return {ground,town,obstacles,radius,store,clock,reflection,riverReflection,mirrorY,mirror,city,moveRain,setLegacyRain,doors,signs,rand,wetShader,glowMap,storage:profile.storage}
+  return {ground,town,obstacles,radius,store,clock,reflection,riverReflection,mirrorY,mirror,city,moveRain,setLegacyRain,doors,signs,rand,wetShader,glowMap,storage:profile.storage,environment,setVendingGlow}
 }

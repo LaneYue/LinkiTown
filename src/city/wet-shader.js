@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {sunShadow} from '../render/sun.js'
 
 // World-space wet asphalt & sidewalk shader shared across Lot 0, shop lots,
 // vacant strips, and unified street fabric. Puddle noise, asphalt grain, and
@@ -28,6 +29,11 @@ export const wetShader = {
     uniform float t, walk, mirrorY;
     uniform float sloped;
     #include <fog_pars_fragment>
+    #ifdef TOWN_LIGHTING
+      uniform vec3 uSkyLight, uSunColor, uSun;
+      uniform float uDay, uWet, uPrecipitation;
+      ${sunShadow}
+    #endif
     float hash(vec2 p){return fract(52.982 * fract(dot(p, vec2(.06711056, .00583715))));}
     float noise(vec2 p){
       vec2 f = fract(p), i = floor(p); f = f * f * (3. - 2. * f);
@@ -37,6 +43,19 @@ export const wetShader = {
       vec2 p = vWorldPos.xz;
       vec4 texel = texture2D(paint, v);
       vec3 base = texel.rgb;
+      vec3 rgb;
+      #ifdef TOWN_LIGHTING
+        // Existing pavement is painted for a dark street. Keep the markings
+        // readable while lifting the stone pigment in daylight.
+        float luma=dot(base,vec3(.2126,.7152,.0722));
+        vec3 stone=mix(base,vec3(luma)*vec3(1.13,1.01,.96),uDay*.87);
+        float sun=sunVisibility(vWorldPos,vec3(0.,1.,0.),uSun.y);
+        vec3 light=(uSkyLight*(.83+.17*sun)+uSunColor*.65*sun)*mix(1.52,1.94,walk);
+        vec3 dry=stone*mix(light,vec3(1.),smoothstep(.12,.77,luma));
+        dry+=vec3(.044,.046,.054)*uDay;
+        rgb=dry;
+        if(uWet>0.){
+      #endif
       float macro = noise(p * .22) * .56 + noise(p * .62) * .28 + noise(p * 1.75) * .16;
       float pool = mix(smoothstep(.38, .62, macro), .14, sloped);
       float grain = hash(floor(p * 153.));
@@ -44,6 +63,11 @@ export const wetShader = {
       vec2 uv = clip.xy / clip.w * .5 + .5;
       uv.y = 1. - uv.y;
       vec2 ripple = vec2(wav * .010, (noise(p * vec2(5., 47.) - t * .18) - .5) * .062 + wav * .042);
+      #ifdef TOWN_LIGHTING
+        // Residual puddles mirror the scene but settle once rain stops.
+        vec2 settled=vec2(noise(p*vec2(11.,42.)),noise(p*vec2(8.,36.)))-.5;
+        ripple=mix(settled*.006,ripple,uPrecipitation);
+      #endif
       uv += ripple * (1.05 - .78 * pool);
       vec3 lamp = vec3(0.);
       for(int i = -3; i < 4; i++) lamp += texture2D(mirror, uv + vec2(0., float(i) * (.010 - .0065 * pool))).rgb / 7.;
@@ -51,7 +75,14 @@ export const wetShader = {
       vec3 fallbackGloss = base * .16 + vec3(.024, .042, .078) * (.45 + .55 * pool);
       vec3 refl = mix(fallbackGloss, lamp, tierFade);
       float gloss = mix(.22, .88, pool) * mix(1., .52, walk);
-      vec3 rgb = base * (.86 + .065 * grain - .36 * pool) + gloss * refl + vec3(.006, .016, .032) * pool;
+      #ifdef TOWN_LIGHTING
+        vec3 damp=dry*(.78+.085*grain-.19*pool);
+        float sheen=.30+.70*pool;
+        rgb=mix(dry,damp+gloss*refl*sheen+vec3(.004,.013,.043)*pool,uWet);
+        }
+      #else
+        rgb = base * (.86 + .065 * grain - .36 * pool) + gloss * refl + vec3(.006, .016, .032) * pool;
+      #endif
       gl_FragColor = vec4(rgb, texel.a);
       #include <fog_fragment>
       #include <colorspace_fragment>
@@ -64,8 +95,10 @@ export function createWetMaterial(home, map, isWalk, options = {}) {
   const fogUniforms = base.fog ? T.UniformsUtils.clone(T.UniformsLib.fog) : {}
   const material = new T.ShaderMaterial({
     ...base,
+    defines:home.environment?{TOWN_LIGHTING:1,TOWN_SHADOWS:home.environment.shadows}:{},
     uniforms: {
       ...fogUniforms,
+      ...home.environment?.uniforms,
       paint: {value: map},
       mirror: {value: home.reflection.texture},
       t: home.clock,
