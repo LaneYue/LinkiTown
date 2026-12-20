@@ -6,7 +6,7 @@ import {createResidentModel} from './resident-model.js'
 const pavement = 3.07
 const reach = 2.8
 
-export function createStreetResidents(scene, layout, getPose, onTalk, reducedMotion) {
+export function createStreetResidents(scene, layout, getPose, onTalk, reducedMotion, environment) {
   const plots = new Map([...layout.byLot.values()].map(plot => [plot.id, plot]))
   const actors = new Map()
   const ray = new T.Raycaster(), direction = new T.Vector3(), forward = new T.Vector3()
@@ -34,7 +34,7 @@ export function createStreetResidents(scene, layout, getPose, onTalk, reducedMot
         if (!plot) continue
         present.add(id)
         if (!actors.has(id)) {
-          const model = createResidentModel(person)
+          const model = createResidentModel(person, environment)
           const target = {obj: {children: model.parts}, use() {
             const actor = actors.get(id)
             if (actor?.model === model && isNearby(actor.shopId, actor.offset)) onTalk(id)

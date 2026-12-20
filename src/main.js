@@ -49,7 +49,7 @@ const walker=new T.PerspectiveCamera(66,1,.035,260)
 let street,input,panels,session,walk,eye,hand,inside=false,slide=0
 let studyEye
 const residents=createStreetResidents(scene,layout,()=>walk?.pose,
-  id=>panels.open('neighbors',{id}),reduceMotion)
+  id=>panels.open('neighbors',{id}),reduceMotion,environment)
 const shops=[{id:'tsukimi',name:'月见便利店',offers:store.offers},...catalog.map(({meta,offers,business})=>({
   id:meta.id,name:meta.name,offers,business
 }))]
