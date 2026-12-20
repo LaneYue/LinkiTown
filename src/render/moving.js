@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {sunShadow} from './sun.js'
+import {probeGLSL} from './probes.js'
 
 // Dynamic parts read the same world-space irradiance and static visibility as
 // buildings. A low-end program does not declare or bind a depth sampler.
@@ -12,9 +13,13 @@ export function movingMaterial(environment){
     const {uCast,uSunDepth,uSunMatrix,uShadowTexel}=u
     Object.assign(uniforms,{uCast,uSunDepth,uSunMatrix,uShadowTexel})
   }
+  if(environment.probes){
+    const {uProbeGrid,uProbeArea,uIndirect}=u
+    Object.assign(uniforms,{uProbeGrid,uProbeArea,uIndirect})
+  }
   return new T.ShaderMaterial({
     name:'town-moving',
-    uniforms,defines:environment.shadows?{TOWN_SHADOWS:1}:{},
+    uniforms,defines:environment.shadows?{TOWN_SHADOWS:1,TOWN_PROBES:!!environment.probes}:{},
     vertexColors:true,fog:true,clipping:true,
     vertexShader:`
       #include <common>
@@ -37,12 +42,14 @@ export function movingMaterial(environment){
       uniform vec3 uSun,uSunColor,uSkyLight,uBounce;
       uniform float uDay;
       ${sunShadow}
+      ${probeGLSL}
       void main(){
         #include <clipping_planes_fragment>
         vec3 n=normalize(norm);
         float nl=dot(n,uSun);
         float visibility=sunVisibility(world,n,nl);
         vec3 ambient=mix(uBounce,uSkyLight,n.y*.5+.5);
+        ambient=indirectLight(ambient,townProbe(world),uDay);
         vec3 key=uSunColor*(.46*max(nl,0.)+.19*smoothstep(-.08,.42,nl))*visibility;
         // Retain a soft local fill from the street lamps at night.
         vec3 fill=mix(vec3(.49,.39,.32),vec3(.045),uDay);

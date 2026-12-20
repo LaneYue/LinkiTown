@@ -9,6 +9,7 @@ import {createProfile} from '../runtime/storage/profile.js'
 import {surfaceMaterial} from '../render/surface.js'
 import {sunLayer} from '../render/sun.js'
 import {addContact,movingMaterial} from '../render/moving.js'
+import {windowGlass} from '../render/probes.js'
 import * as T from 'three'
 
 // The original corner occupies lot zero. Its shop interactions stay private to this module.
@@ -375,7 +376,7 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
   }
   box(-1.85,3.385,-2.85,9.4,.126,6.7,ivory)
   // Glass, transoms and sliding door tracks
-  const glass=new T.MeshBasicMaterial({color:0x76def5,opacity:.083,transparent:true,depthWrite:false,side:T.DoubleSide})
+  const glass=windowGlass(environment)
   function windows(x,z,w,divs,a){
     local(x,0,z,a,()=>{
       mesh(new T.PlaneGeometry(w,3),glass,0,1.83,0)

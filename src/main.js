@@ -30,7 +30,8 @@ const {sin,cos}=Math
 const FOG_COLOR=0x111a36
 const renderer=new T.WebGLRenderer({alpha:true,antialias:true})
 const shadows=quality!=='low'&&renderer.extensions.has('EXT_color_buffer_float')
-const environment=createEnvironment(renderQuery.get('render')??(__RENDER_STUDY__?'day':'classic'),{shadows})
+const layout=createLayout(catalog,{terraced:true})
+const environment=createEnvironment(renderQuery.get('render')??(__RENDER_STUDY__?'day':'classic'),{shadows,layout})
 renderer.setClearColor(FOG_COLOR,1)
 const canvas=renderer.domElement
 canvas.setAttribute('aria-label','月见坂雨夜商店街。方向键或 WASD 飞行，空格升高，Shift 降低，Ctrl 加速。左键拖动转向，右键平移，滚轮缩放。方括号定位店铺，V 或双击切换步行，P 打开手机。步行时按 E 互动，Alt 切换光标，Q 放回，F 吃喝，B 看购物篮，H 加热便当，C 字幕，M 静音。Esc 关闭手机或回到空中。')
@@ -38,7 +39,6 @@ document.body.append(canvas)
 const scene=new T.Scene()
 scene.fog=new T.FogExp2(FOG_COLOR,.0046)
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
-const layout=createLayout(catalog,{terraced:true})
 const flight=createFlight(catalog,startAt,reduceMotion,layout)
 const {camera}=flight
 const home=createHomeBlock(scene,{environment,storageBackend:__RENDER_STUDY__?createMemoryBackend():undefined})

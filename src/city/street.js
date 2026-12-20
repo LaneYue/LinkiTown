@@ -50,6 +50,7 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   }
   function failed(tile,error){
     console.error('店铺暂停运行',tile.meta.id,error)
+    home.environment?.probes?.remove(tile.plot.lot)
     removeTenant(tile)
   }
   function load(plot,scope){

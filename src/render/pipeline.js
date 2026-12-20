@@ -95,6 +95,7 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
   function dispose(){
     output.dispose()
     sun?.dispose()
+    environment?.probes?.dispose()
     city.geometry.dispose()
     if(environment)city.material.uniforms.windows.value.dispose()
     else city.material.map?.dispose()
