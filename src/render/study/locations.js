@@ -1,6 +1,11 @@
 // World metres, [eye, target]. Keep poses fixed across all render profiles.
 export const shots={
   alley:['石阶横丁',[42.5,1.62,-6.2],[42.5,3.1,-17.5]],
+  eaves:['雨庭门前投影',[1.8,1.7,8.3],[0,1.7,14.1]],
+  crossing:['列车道口',[-11.2,1.65,9.6],[-17.2,1.75,8]],
+  entrance:['便利店移门',[-.8,1.62,4.3],[-.72,1.36,.62]],
+  postal:['邮差与街沿',[-3.2,1.52,5.7],[-1.8,1.1,3.07]],
+  awning:['临街檐影',[13.55,1.59,7.2],[15.8,1.45,1.3]],
   alleySide:['石阶中段',[41.38,2.84,-12.8],[43.2,4.62,-19.1]],
   slope:['月见坂',[6.23,1.61,-7.25],[5.55,3,-16.9]],
   main:['月见本通',[-8.3,1.6,6.4],[14,1.96,5.3]],
@@ -25,6 +30,8 @@ export const shots={
 // Resolved from the active layout plot (x, y, z, facing) at runtime so
 // relocating a shop across lots or elevation tiers keeps the shot aligned.
 export const shopShots={
+  eaves:['amaniwa',[-1.8,1.7,7.7],[0,1.7,1.9]],
+  awning:['komorebi',[-2.45,1.59,7.2],[-.2,1.45,1.3]],
   sonderFacade:['komorebi',[0,2.05,8.2],[0,2.35,.8]],
   katamenFacade:['katamen',[0,1.85,8.4],[0,1.85,1.8]]
 }

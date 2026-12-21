@@ -200,6 +200,7 @@ export function createShop(ctx) {
     board(right+.13,1.337,.213,.237,.578,'#edac5c',vertical('営業中'));
   });
   const door=group(shop,'引き戸',doorX,0,doorZ);
+  door.userData.moving=true;
   door.scale.x=2*doorHalf/1.2;
   batch(door,()=>{
     for(let x of [-.567,.567])b(x,1.06,0,.066,2.12,.083,cedar,true);

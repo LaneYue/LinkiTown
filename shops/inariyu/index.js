@@ -19,6 +19,8 @@ export function createShop(ctx){
   rooms(s,v)
   baths(s,v)
   const furniture=s.unit(s.hall)
+  // Distance-culled groups must stay out of the cached sun map.
+  furniture.userData.moving=true
   const dry={...s,hall:furniture}
   lounge(dry,v)
   gardens(dry)

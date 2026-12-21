@@ -54,15 +54,21 @@ export function film(renderer,{hdr=false,environment}={}){
       ${depth?depthEffects:''}
       void main(){
         vec4 a=textureLod(picture,v,focus*2.75);
-        ${depth?'if(uFocusMetres>0.&&focus==0.)a.rgb=focusAt(v,a.rgb);':''}
+        ${depth?'if(uFocusMetres>0.&&focus==0.&&outline==0.)a.rgb=focusAt(v,a.rgb);':''}
         vec4 b=textureLod(picture,v,3.);
         vec4 c=textureLod(picture,v,5.);
         vec3 glow=max(b.rgb-.49,0.)*.14+max(c.rgb-.25,0.)*.18;
         #ifdef TOWN_STYLE
-          float exposure=exp2(uEV);
+          float exposure=exp2(uEV-.12*uDay);
           a.rgb*=exposure;
-          glow=(smoothstep(.33,.64,b.rgb)*max(b.rgb*exposure-.33,0.)*.119+
-                smoothstep(.18,.40,c.rgb)*max(c.rgb*exposure-.18,0.)*.153)*uBloom;
+          vec3 nearBloom=max(b.rgb*exposure-.36,0.);
+          vec3 farBloom=max(c.rgb*exposure-.23,0.);
+          glow=(smoothstep(0.,.29,nearBloom)*nearBloom*.116+
+                smoothstep(0.,.21,farBloom)*farBloom*.137);
+          // Limit the halo fed by HDR emitters and keep small print on white
+          // cards from filling with light from the neighbouring card.
+          float paper=smoothstep(.35,.76,min(b.r,min(b.g,b.b))*exposure);
+          glow*=uBloom*(1.-.68*paper)/(1.+2.1*max(glow.r,max(glow.g,glow.b)));
         #endif
         vec2 p=v-.5;
         vec3 color=a.rgb*(1.-.43*dot(p,p));
@@ -74,7 +80,11 @@ export function film(renderer,{hdr=false,environment}={}){
           #endif
           // Roll off highlights once, in linear light, before the UI outline.
           float peak=max(max(color.r,color.g),color.b);
-          if(peak>.74)color*=(.74+.26*(1.-exp(-3.84615*(peak-.74))))/peak;
+          #ifdef TOWN_STYLE
+            if(peak>.68)color*=(.68+.32*(1.-exp(-3.125*(peak-.68))))/peak;
+          #else
+            if(peak>.74)color*=(.74+.26*(1.-exp(-3.84615*(peak-.74))))/peak;
+          #endif
         #else
           color+=glow*vec3(1.,.85,.71)*(1.-a.rgb*.6)+flash*vec3(.23,.39,.56)*(.24+a.rgb);
         #endif

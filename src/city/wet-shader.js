@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {sunShadow} from '../render/sun.js'
+import {probeGLSL} from '../render/probes.js'
 
 // World-space wet asphalt & sidewalk shader shared across Lot 0, shop lots,
 // vacant strips, and unified street fabric. Puddle noise, asphalt grain, and
@@ -33,6 +34,7 @@ export const wetShader = {
       uniform vec3 uSkyLight, uSunColor, uSun;
       uniform float uDay, uWet, uPrecipitation;
       ${sunShadow}
+      ${probeGLSL}
     #endif
     float hash(vec2 p){return fract(52.982 * fract(dot(p, vec2(.06711056, .00583715))));}
     float noise(vec2 p){
@@ -50,7 +52,9 @@ export const wetShader = {
         float luma=dot(base,vec3(.2126,.7152,.0722));
         vec3 stone=mix(base,vec3(luma)*vec3(1.13,1.01,.96),uDay*.87);
         float sun=sunVisibility(vWorldPos,vec3(0.,1.,0.),uSun.y);
-        vec3 light=(uSkyLight*(.83+.17*sun)+uSunColor*.65*sun)*mix(1.52,1.94,walk);
+        vec2 probe=townProbe(vWorldPos);
+        vec3 sky=indirectLight(uSkyLight,probe,uDay);
+        vec3 light=(sky*(.83+.17*sun)+uSunColor*.65*sun)*mix(1.52,1.94,walk);
         vec3 dry=stone*mix(light,vec3(1.),smoothstep(.12,.77,luma));
         dry+=vec3(.044,.046,.054)*uDay;
         rgb=dry;
@@ -78,6 +82,7 @@ export const wetShader = {
       #ifdef TOWN_LIGHTING
         vec3 damp=dry*(.78+.085*grain-.19*pool);
         float sheen=.30+.70*pool;
+        refl=mix(indirectLight(fallbackGloss,probe,uDay),lamp,tierFade);
         rgb=mix(dry,damp+gloss*refl*sheen+vec3(.004,.013,.043)*pool,uWet);
         }
       #else
@@ -95,7 +100,7 @@ export function createWetMaterial(home, map, isWalk, options = {}) {
   const fogUniforms = base.fog ? T.UniformsUtils.clone(T.UniformsLib.fog) : {}
   const material = new T.ShaderMaterial({
     ...base,
-    defines:home.environment?{TOWN_LIGHTING:1,TOWN_SHADOWS:home.environment.shadows}:{},
+    defines:home.environment?{TOWN_LIGHTING:1,TOWN_SHADOWS:home.environment.shadows,TOWN_PROBES:!!home.environment.probes}:{},
     uniforms: {
       ...fogUniforms,
       ...home.environment?.uniforms,

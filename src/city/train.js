@@ -1,4 +1,5 @@
 import {createBatches,palette} from '../render/instances.js'
+import {addContact} from '../render/moving.js'
 import * as T from 'three'
 import {createWetMaterial} from './wet-shader.js'
 import {GROUND_PALETTE, makeAshlarFlagstoneTexture} from './ground-textures.js'
@@ -369,6 +370,10 @@ function buildTrainModel(home) {
     }
   }
   setDirection(-1)
+  if(home?.environment){
+    for(const part of trainGroup.children)if(part.isInstancedMesh)part.material.name='town-moving'
+    addContact(trainGroup,home.environment,3.05,25.2,.078)
+  }
 
   return {trainGroup, setDirection}
 }

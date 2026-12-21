@@ -101,3 +101,17 @@ test('台地保留合批和碰撞，只对实验材质提供法线、逐实例�
   const road=study.ground.children.find(o=>o.material?.uniforms?.mirror)
   assert.equal(road.material.uniforms.uWet,env.uniforms.uWet)
 })
+
+test('表面材质同时保留探针补光、参数化 AO、叶片去混叠与无自遮挡背光透射',()=>{
+  const layout=createLayout([],{terraced:true})
+  const env=createEnvironment('day',{shadows:true,layout})
+  const mat=surfaceMaterial(env,{parametric:true})
+  assert.equal(mat.defines.TOWN_SHADOWS,1)
+  assert.equal(mat.defines.TOWN_PROBES,1)
+  assert.equal(mat.defines.PARAMETRIC,1)
+  assert.match(mat.fragmentShader,/skyInit/)
+  assert.match(mat.fragmentShader,/indirectLight\(mix\(uBounce,uSkyLight,sky\),townProbe\(world\),uDay\)\*vAo/)
+  assert.match(mat.fragmentShader,/sunVisibility\(world\+uSun\*\(kind==4\.\?1\.8:\.65\),uSun,1\.\)/)
+  mat.dispose()
+  env.dispose()
+})

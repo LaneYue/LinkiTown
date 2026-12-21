@@ -91,6 +91,7 @@ function door(s,visit,d,wet){
   label(g,x,2.505,z+.085,w-.03,.293,title,'#f7eac6',col,0,{size:56})
   label(g,x,2.505,z-.085,w-.03,.293,wet?'脱 衣 所':'出　口','#eee2be','#683321',PI,{size:39})
   const glass=unit(g,x,0,z,yaw)
+  glass.userData.moving=true
   b(glass,0,1.211,0,w-.018,2.148,.052,wet?0x97d3e0:0xebca94,windowGlass)
   b(glass,0,.412,0,w-.028,.565,.078,frame)
   for(const k of sides){

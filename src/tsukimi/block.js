@@ -8,6 +8,8 @@ import {plantPots} from './plants.js'
 import {createProfile} from '../runtime/storage/profile.js'
 import {surfaceMaterial} from '../render/surface.js'
 import {sunLayer} from '../render/sun.js'
+import {addContact,movingMaterial} from '../render/moving.js'
+import {windowGlass} from '../render/probes.js'
 import * as T from 'three'
 
 // The original corner occupies lot zero. Its shop interactions stay private to this module.
@@ -59,6 +61,11 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
       const k=n.y>.65?1.18:n.y<-.6?.41:n.x>.5?.63:n.z>.5?.94:n.x<-.5?.76:.57
       pos.push(p.x,p.y,p.z)
       const outside=parent===town && (p.y>4.45 || p.x>3.22 || p.x< -6.6 || p.z>1.25 || p.z< -6.5)
+      if(environment&&parent.userData.moving){
+        normals.push(n.x,n.y,n.z)
+        rgb.push(base.r,base.g,base.b)
+        continue
+      }
       if(environment&&parent===town){
         normals.push(n.x,n.y,n.z)
         unlit.push(base.r,base.g,base.b,outside||p.z>.74||p.x>3?1:0)
@@ -98,13 +105,15 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
     console.assert(pos.length===rgb.length && pos.every(Number.isFinite) && ink.every(Number.isFinite), "Invalid model geometry")
     const g=geo(pos)
     g.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
-    const material=normals.length?surfaceMaterial(environment,{corner:true}):new T.MeshBasicMaterial({vertexColors:true})
+    const material=unlit.length?surfaceMaterial(environment,{corner:true}):movingMaterial(normals.length?environment:null)
     Object.assign(material,{polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1})
     const batch=new T.Mesh(g,material)
     if(normals.length){
       g.setAttribute('normal',new T.Float32BufferAttribute(normals,3))
-      g.setAttribute('unlit',new T.Float32BufferAttribute(unlit,4))
-      batch.layers.enable(sunLayer)
+      if(unlit.length){
+        g.setAttribute('unlit',new T.Float32BufferAttribute(unlit,4))
+        batch.layers.enable(sunLayer)
+      }
       normals=[];unlit=[]
     }
     parent.add(batch)
@@ -367,7 +376,7 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
   }
   box(-1.85,3.385,-2.85,9.4,.126,6.7,ivory)
   // Glass, transoms and sliding door tracks
-  const glass=new T.MeshBasicMaterial({color:0x76def5,opacity:.083,transparent:true,depthWrite:false,side:T.DoubleSide})
+  const glass=windowGlass(environment)
   function windows(x,z,w,divs,a){
     local(x,0,z,a,()=>{
       mesh(new T.PlaneGeometry(w,3),glass,0,1.83,0)
@@ -395,6 +404,8 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
   flush()
   for(const sign of [-1,1]){
     const door=new T.Group()
+    door.userData.moving=true
+    addContact(door,environment,1.12,.28,.29,{clipX:[-1.825,.375]})
     town.add(door);parent=door
     mesh(new T.PlaneGeometry(1.084,2.362),glass,0,1.47,0)
     for(const x of [-.517,.517])box(x,1.47,0,.06,2.39,.066,dark,true)

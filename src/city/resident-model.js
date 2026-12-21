@@ -2,8 +2,9 @@ import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {disposeTree} from './shop.js'
+import {addContact,movingMaterial} from '../render/moving.js'
 
-// Bake the same soft street light into each articulated part and its reflection.
+// Preserve the baked colors in classic. Lit parts start from the raw pigment.
 function shapeBuilder(material) {
   const parts = []
   function add(geometry, color, x, y, z, angle = 0) {
@@ -15,10 +16,10 @@ function shapeBuilder(material) {
     const tint = new T.Color(color)
     const colors = new Float32Array(normals.count * 3)
     for (let i = 0; i < normals.count; i++) {
-      const shade = .76 + .27 * normals.getY(i) + .17 * normals.getZ(i) - .12 * normals.getX(i)
+      const shade = material.isShaderMaterial ? 1 : .76 + .27 * normals.getY(i) + .17 * normals.getZ(i) - .12 * normals.getX(i)
       colors[i * 3] = tint.r * shade
       colors[i * 3 + 1] = tint.g * shade
-      colors[i * 3 + 2] = tint.b * shade + .025
+      colors[i * 3 + 2] = tint.b * shade + (material.isShaderMaterial ? 0 : .025)
     }
     mesh.setAttribute('color', new T.BufferAttribute(colors, 3))
     parts.push(mesh)
@@ -62,12 +63,12 @@ function makeLabel(name) {
     new T.MeshBasicMaterial({map, transparent: true, depthWrite: false, side: T.DoubleSide}))
 }
 
-export function createResidentModel({id, name, coat}) {
+export function createResidentModel({id, name, coat}, environment) {
   const root = new T.Group()
   root.name = id
   const ink = 0x26203a, hair = 0x492e43, skin = 0xffd2ac, teal = 0x24716c
   const ivory = 0xffedc3, red = 0xc34b42, leather = 0x794138, brass = 0xffce69
-  const {add, box, oval, join} = shapeBuilder(new T.MeshBasicMaterial({vertexColors: true}))
+  const {add, box, oval, join} = shapeBuilder(movingMaterial(environment))
   for (const s of [-1, 1]) {
     const x = s * .119
     box(x, .425, 0, .144, .5, .16, ink)
@@ -123,6 +124,7 @@ export function createResidentModel({id, name, coat}) {
   const eyes = join(head, 0, -.012, .352)
   const parts = []
   root.traverse(node => { if (node.isMesh) parts.push(node) })
+  addContact(root,environment,.91,.63,.005)
   const label = makeLabel(name)
   if (label) {
     label.position.y = 2.08

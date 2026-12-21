@@ -34,7 +34,10 @@ export const depthEffects=`
       float sampleZ=-toEye(st).z;
       float w=z>uFocusMetres?smoothstep(.93,1.18,sampleZ/uFocusMetres):
         1.-smoothstep(.86,1.08,sampleZ/uFocusMetres);
-      sum+=textureLod(picture,st,lod).rgb*w;
+      // Avoid pulling a different depth layer back into a rejected tap via
+      // its mip footprint, even along the edge of a thin sign.
+      float sameLayer=1.-smoothstep(.015,.08,abs(sampleZ-z)/z);
+      sum+=textureLod(picture,st,lod*sameLayer).rgb*w;
       weight+=w;
     }
     return mix(sharp,sum/weight,coc);
@@ -61,7 +64,7 @@ export const depthEffects=`
     // each material. Leave the horizon, nearby shop interiors and sky alone.
     vec3 world=(eyeWorld*vec4(p,1.)).xyz;
     float bank=(1.-smoothstep(0.,3.6,world.y+2.6))*(1.-smoothstep(6.,17.,abs(world.z-29.1)));
-    float mist=bank*smoothstep(4.,32.,distanceZ)*(1.-smoothstep(65.,120.,distanceZ));
-    return mix(color,uHorizon*.88,mist*(.16+.15*uWet+.08*uDay));
+    float mist=bank*smoothstep(7.,36.,distanceZ)*(1.-smoothstep(65.,120.,distanceZ));
+    return mix(color,uHorizon*.88,mist*(.14+.13*uWet+.055*uDay));
   }
 `

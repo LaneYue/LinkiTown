@@ -56,3 +56,37 @@ test('投影失败时恢复场景材质和帧缓冲，关闭时不额外绘制',
   sun.bake()
   sun.dispose()
 })
+
+test('烘焙太阳投影时冻结 THREE.LOD 在近景 0 级并在结束或异常后恢复状态',()=>{
+  const u=createEnvironment('day').uniforms
+  const scene=new T.Scene()
+  const lod=new T.LOD()
+  const near=new T.Mesh(new T.BoxGeometry(2,4,2),new T.MeshBasicMaterial())
+  near.castShadow=true
+  near.layers.enable(sunLayer)
+  const far=new T.Mesh(new T.BoxGeometry(2,4,2),new T.MeshBasicMaterial())
+  lod.addLevel(near,0)
+  lod.addLevel(far,35)
+  // Simulate overview camera having switched the LOD to far before sun.bake()
+  near.visible=false
+  far.visible=true
+  lod.autoUpdate=true
+  scene.add(lod)
+  let checked=false
+  const sun=createSunMap({
+    getRenderTarget:()=>null,
+    setRenderTarget(){},
+    render(){
+      assert.equal(lod.autoUpdate,false)
+      assert.equal(near.visible,true)
+      assert.equal(far.visible,false)
+      checked=true
+    }
+  },scene,u)
+  sun.bake()
+  assert.ok(checked)
+  assert.equal(lod.autoUpdate,true)
+  assert.equal(near.visible,false)
+  assert.equal(far.visible,true)
+  sun.dispose()
+})

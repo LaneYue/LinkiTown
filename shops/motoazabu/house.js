@@ -295,6 +295,7 @@ export function house(ctx,settings) {
   const roomLayer=layer
   for(const [a,e] of [[1.85,4.61],[4.61,7.37]]){
     level('curtain'+drapes.length)
+    layer.userData.moving=true
     drapes.push(layer)
     curtain(a,e,.772,.504,2.8)
   }
@@ -463,6 +464,7 @@ export function house(ctx,settings) {
   const mainLayer=layer
   for(let i=0;i<4;i++){
     level('door'+i)
+    layer.userData.moving=true
     doors.push(layer)
     let x=7.21+i*.063
     panel(x,1.474,0,.012,2.80,.78,0x98acb5,true)
@@ -1003,6 +1005,7 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
     const g=mergeGeometries(geos,false)
     g.deleteAttribute('normal') // lighting is now baked into color
     const m=new T.Mesh(g,material(kind))
+    if(kind==='light'||kind==='paper'||kind==='rib')m.userData.townShadow={cast:false}
     m.name=kind
     parent.add(m)
     for(let x of geos)x.dispose()

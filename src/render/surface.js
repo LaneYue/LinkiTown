@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {sunShadow} from './sun.js'
+import {probeGLSL} from './probes.js'
 
 // Surface tags are per instance, not extra draw calls. Base color is the
 // instance pigment, never the legacy vertex brightness multiplied into it.
@@ -87,6 +88,7 @@ export const townLightingEvalGLSL=`
 export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal=false,parametric=false}={}){
   const defines={}
   if(environment.shadows)defines.TOWN_SHADOWS=1
+  if(environment.probes)defines.TOWN_PROBES=1
   if(corner)defines.CORNER=1
   if(canal)defines.CANAL_WALL=1
   if(wallMap)defines.STONE_WALL=1
@@ -133,7 +135,10 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         #ifdef USE_INSTANCING
           kind=surface;
           pigment=instanceColor;
-          if(kind==4.||kind==5.)objectNormal=mix(objectNormal,normalize(position),.7);
+          if(kind==4.||kind==5.){
+            vec3 cluster=normalize(position+vec3(0.,.12,0.));
+            objectNormal=mix(objectNormal,cluster,kind==4.?.72:.88);
+          }
           point=instanceMatrix*point;
           vec3 size=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
           localMetres=(.5-position)*size;
@@ -182,6 +187,7 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         varying vec4 original;
       #endif
       ${sunShadow}
+      ${probeGLSL}
       flat varying float kind;
       varying vec3 pigment,world,norm,localMetres;
       #ifdef STONE_WALL
@@ -280,13 +286,14 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         }else if(kind==4.||kind==5.){
           vec3 weight=n*n;
           float leaf=dot(weight,vec3(grain(world.zy*24.+vGrain*7.),grain(world.xz*20.+vGrain*11.),grain(world.xy*22.+vGrain*13.)));
-          float profile=smoothstep(.18,.74,leaf*.72+.28*mottle);
+          float detail=1.-smoothstep(.018,.085,max(length(dFdx(world)),length(dFdy(world))));
+          float profile=mix(.52,smoothstep(.18,.74,leaf*.72+.28*mottle),detail);
           float skyInit=clamp(n.y*.5+.5,0.,1.);
           albedo*=mix(.64,.99,skyInit)*mix(.73,1.25,profile);
           if(kind==4.)albedo*=mix(vec3(.72,.93,.93),vec3(1.38,1.,.43),skyInit*profile);
           else albedo=mix(albedo,vec3(.76,.59,.89),.24*profile);
           bumpH=leaf*.68+mottle*.32;
-          bumpStrength=.022;
+          bumpStrength=.022*detail;
         }else if(kind==6.){
           emitted=vec3(2.4,1.15,.38)*uLamps;
           albedo*=.44;
@@ -302,7 +309,7 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         float nl=dot(n,uSun);
         float nv=max(dot(n,v),0.);
         float sky=clamp(n.y*.5+.5,0.,1.);
-        vec3 fill=mix(uBounce,uSkyLight,sky)*vAo;
+        vec3 fill=indirectLight(mix(uBounce,uSkyLight,sky),townProbe(world),uDay)*vAo;
         if(kind==1.&&world.x>40.5&&world.x<44.5)
           fill*=mix(.55,1.,smoothstep(0.,.25,min(world.x-40.5,44.5-world.x)));
         float visibility=sunVisibility(world,n,nl);
@@ -313,7 +320,15 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         vec3 gloss=uSunColor*(shine/(1.+3.*shine))*visibility;
         float horizon=smoothstep(-.28,.48,reflect(-v,n).y);
         gloss+=mix(uBounce,uSkyLight,horizon)*(.016+.15*sheen)*(1.-rough);
-        if(kind==4.||kind==5.)key+=uSunColor*.18*max(-nl,0.);
+        if(kind==4.||kind==5.){
+          float through=max(-nl,0.);
+          if(through>0.){
+            // Advance along uSun past self-canopy depth so backlit foliage isn't self-occluded
+            // while remaining properly shadowed by buildings and walls along the same ray.
+            float light=sunVisibility(world+uSun*(kind==4.?1.8:.65),uSun,1.);
+            key+=uSunColor*(kind==4.?vec3(.14,.21,.082):vec3(.29,.19,.25))*light*through;
+          }
+        }
         if(kind==3.)gloss+=mix(uBounce,uSkyLight,horizon)*(.039+.14*sheen);
         if(kind==1.){
           gloss+=wet*vec3(.034,.091,.20)*(edge*.48+sheen)*(.54+grit);

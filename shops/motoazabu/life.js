@@ -38,7 +38,7 @@ export function living(ctx,settings,change,target,rest){
   function slider(x,y,z,w,side,name){
     const gate=ctx.gate(x,z,side ? .068 : w,side?w:.068)
     const panel=new T.Group()
-    panel.name="panels";root.add(panel)
+    panel.name="panels";panel.userData.moving=true;root.add(panel)
     panel.rotation.y=side?-Math.PI/2:0
     box(0,1.161,0,w,2.32,.048,0x926647,panel)
     for(let i=0;i<8;i++)box((i-3.5)*w/8,1.161,0,w/8-.006,2.29,.057,0xb78c63,panel)
@@ -76,6 +76,7 @@ export function living(ctx,settings,change,target,rest){
   const streams=[],flushes=[],lids=[]
   function cover(x,y,z,s){
     const hinge=new T.Group()
+    hinge.userData.moving=true
     root.add(hinge);hinge.position.set(x,y+.502,z-s*.199)
     const top=mesh(new RoundedBoxGeometry(.416,.044,.477,3,.022),0xe5dccf,0,0,s*.232,hinge)
     for(const k of [-1,1])box(k*.126,-.025,s*.373,.034,.013,.044,0xb6b8b4,hinge)
@@ -85,8 +86,10 @@ export function living(ctx,settings,change,target,rest){
     lids.push(lid)
   }
   const fill=mesh(new T.CylinderGeometry(1,1,.011,44),0x7ba4a7,20.618,.47,-1.008)
+  fill.userData.moving=true
   fill.scale.set(.481,1,.875)
   const pour=cyl(20.357,.638,-1.729,.013,.44,0x9dd4d6)
+  pour.userData.moving=true
   pour.visible=false
   let filling=true,level=1
   target(20.357,.875,-1.838,.233,.186,.295,()=>{
@@ -96,6 +99,7 @@ export function living(ctx,settings,change,target,rest){
 
   function tap(x,y,z,h){
     const water=cyl(x,y-h*.5,z,.007,h,0x9ec4cf)
+    water.userData.moving=true
     water.visible=false
     const flow={water,time:0};streams.push(flow)
     target(x,y-.04,z,.224,.29,.311,()=>{
@@ -111,6 +115,7 @@ export function living(ctx,settings,change,target,rest){
   function flush(x,y,z,s){
     cover(x,y,z,s)
     const ring=mesh(new T.TorusGeometry(.076,.006,5,26),0xc4e8ef,x,y+.238,z)
+    ring.userData.moving=true
     ring.rotation.x=-Math.PI/2;ring.visible=false
     const ripple={ring,time:0};flushes.push(ripple)
     box(x+.308,y+.926,z-s*.347,.157,.113,.032,0x543e2c)
@@ -125,7 +130,7 @@ export function living(ctx,settings,change,target,rest){
   flush(-1.57,3.336,.4,-1)
   const droplets=[]
   for(const [x,y,z] of [[20.626,2.141,-1.893],[-.43,5.48,.36]]){
-    const jets=new T.Group();jets.name="spray";root.add(jets)
+    const jets=new T.Group();jets.name="spray";jets.userData.moving=true;root.add(jets)
     jets.position.set(x,y,z);jets.visible=false
     for(let j=0;j<12;j++){
       const a=j*2.4,r=.024+.006*j
@@ -145,6 +150,7 @@ export function living(ctx,settings,change,target,rest){
   for(const [index,z] of [-3.86,-3.03].entries()){
     const indicator=box(20.374,.904,z+.11,.008,.024,.157,0x687471)
     const drum=new T.Group()
+    drum.userData.moving=true
     root.add(drum);drum.position.set(20.337,.503,z)
     for(let i=0;i<3;i++){
       const a=i*2.094
@@ -159,7 +165,7 @@ export function living(ctx,settings,change,target,rest){
     })
   }
   // Undercounter fridge: the tambour screen retracts inside the cabinet.
-  const shutter=new T.Group();shutter.name="shutter";root.add(shutter)
+  const shutter=new T.Group();shutter.name="shutter";shutter.userData.moving=true;root.add(shutter)
   shutter.position.set(2.982,.944,-4.796)
   box(0,-.384,0,.559,.768,.056,0x696e70,shutter)
   box(0,-.368,.037,.52,.663,.017,0x90948e,shutter)
@@ -180,7 +186,7 @@ export function living(ctx,settings,change,target,rest){
   const drink=cyl(0,.047,0,.047,.003,0x572c18,mug)
   mesh(new T.TorusGeometry(.035,.007,8,22),white,.053,.001,0,mug)
   ctx.onDispose(()=>mug.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose()}}))
-  const steam=new T.Group();root.add(steam);steam.visible=false
+  const steam=new T.Group();steam.userData.moving=true;root.add(steam);steam.visible=false
   for(let j=0;j<6;j++){
     const cloud=mesh(new T.SphereGeometry(.023,8,5),0xfff8e2,3.2,1.276,-5.06,steam)
     cloud.material.transparent=true;cloud.material.depthWrite=false
@@ -206,7 +212,7 @@ export function living(ctx,settings,change,target,rest){
   const stations=[]
   function coaster(x,y,z){
     cyl(x,y+.008,z,.103,.015,0x795237)
-    const cup=new T.Group();root.add(cup);cup.position.set(x,y+.018,z)
+    const cup=new T.Group();cup.userData.moving=true;root.add(cup);cup.position.set(x,y+.018,z)
     cyl(0,.05,0,.052,.098,white,cup)
     const top=cyl(0,.101,0,.047,.004,0x643b21,cup)
     mesh(new T.TorusGeometry(.033,.007,6,18),white,.054,.056,0,cup)

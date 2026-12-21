@@ -1,4 +1,5 @@
 import {Color,Vector3,Matrix4} from 'three'
+import {createProbes} from './probes.js'
 
 // Fixed development conditions, independent of the economy clock.
 // Keep rainfall, persisted moisture, skylight and artificial light separate.
@@ -17,7 +18,7 @@ export const presets={
     sky:[.16,.28,.53],bounce:[.071,.099,.178],key:[.11,.20,.41]}
 }
 
-export function createEnvironment(id,{shadows=false}={}){
+export function createEnvironment(id,{shadows=false,layout}={}){
   if(!Object.hasOwn(presets,id))return null
   // Uniform objects are shared by surfaces, water and sky. Changing a preset
   // doesn't rebuild meshes, restart the simulation, or recompile programs.
@@ -31,6 +32,10 @@ export function createEnvironment(id,{shadows=false}={}){
     uDay:{value:0},uLamps:{value:0},uWet:{value:0},
     uZenith:{value:new Color()},uHorizon:{value:new Color()}
   }
+  const probes=shadows&&layout?createProbes(layout):null
+  if(probes)Object.assign(uniforms,{
+    uProbeGrid:{value:probes.grid},uProbeArea:{value:probes.area},uIndirect:{value:1}
+  })
   let current
   function select(name){
     if(!Object.hasOwn(presets,name))return
@@ -55,5 +60,8 @@ export function createEnvironment(id,{shadows=false}={}){
     get wetness(){return uniforms.uWet.value},
     get rain(){return uniforms.uPrecipitation.value}
   })
-  return {uniforms,weather,shadows,select,turnSun,get id(){return current},get profile(){return presets[current]}}
+  function dispose(){
+    probes?.dispose()
+  }
+  return {uniforms,weather,shadows,probes,select,turnSun,dispose,get id(){return current},get profile(){return presets[current]}}
 }

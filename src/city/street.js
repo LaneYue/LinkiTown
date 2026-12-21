@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {mountShop, disposeTree, RADIUS, SIDE} from './shop.js'
 import {makeScenery,makeVacantLand} from './scenery.js'
+import {registerBuilding} from '../render/buildings.js'
 import {makeStreetFabric} from './street-fabric.js'
 import {createTerrain} from './terrain.js'
 import {createCanal} from './canal.js'
@@ -11,7 +12,6 @@ import {createWorldRain} from './rain.js'
 import {createSignposts} from './signposts.js'
 import {cellAt,createLayout,toLocal} from './layout.js'
 import {createWorld} from '../runtime/world/index.js'
-import {invalidateSunMap} from '../render/sun.js'
 
 // Legacy single-row API. Use layout.atWorld(x,z) to resolve an actual address.
 export {cellAt as lotAt} from './layout.js'
@@ -43,14 +43,15 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   let train,trainGround,infill,infillGround,horizon,horizonGround,worldRain,worldRainRoot,signposts
   let lastRainTime=-1,throttledCount=0
   function removeTenant(tile){
-    const hadShop=Boolean(tile.shop)
     trackCarrier(tile,false)
+    tile.shadows?.dispose()
+    tile.shadows=null
     try{tile.shop?.dispose()}catch(e){console.error(tile.meta.id,e)}
     tile.shop=null
-    if(hadShop&&home.environment?.shadows)invalidateSunMap(home.environment)
   }
   function failed(tile,error){
     console.error('店铺暂停运行',tile.meta.id,error)
+    home.environment?.probes?.remove(tile.plot.lot)
     removeTenant(tile)
   }
   function load(plot,scope){
@@ -78,6 +79,7 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
         openMenu:home.openMenu && ((config,signal)=>lot===current.lot && home.openMenu(config,signal))
       })
       objects.add(tile.shop.root)
+      tile.shadows=registerBuilding(tile.shop.root,home.environment)
       const bounds=new T.Box3().setFromObject(tile.shop.root)
       if(Number.isFinite(bounds.max.y))tile.measuredTopY=bounds.max.y
     }catch(error){failed(tile,error)}
@@ -156,6 +158,9 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   }
   function setLot(lot){
     if(!world.closed)current=layout.lookup(lot)??current
+  }
+  function refreshBuilding(lot){
+    loaded.get(lot)?.shadows?.refresh()
   }
   function canWalk(x,z){
     if(!Number.isFinite(x) || !Number.isFinite(z))return false
@@ -340,6 +345,7 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     canal?.setReflectionMode(mode)
   }
   return {frame,prepare,updateShops,pick,action,useHeld,canWalk,setLot,mirrorPass,groundHeightAt,loadTerrainColliders,setReflectionMode,updateWorldRain,preloadNeighborhood,dispose:world.dispose,
+    refreshBuilding,
     get layout(){return layout},
     get train(){return train},
     get infill(){return infill},

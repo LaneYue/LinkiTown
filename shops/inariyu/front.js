@@ -242,6 +242,7 @@ export function pavement(s,visit){
     rod(umbrella,[.1,.831,0],[.1,.782,0],.013,oak,wood)
   }
   const borrowed=unit(rack,.273,.142,0)
+  borrowed.userData.moving=true
   cyl(borrowed,0,.311,0,.014,.623,0xd4a768,cloth,.061)
   rod(borrowed,[0,.061,0],[0,.822,0],.014,steel)
   ball(borrowed,0,.841,0,.029,.043,.029,oak,wood)

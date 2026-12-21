@@ -4,6 +4,7 @@ import {setNprSpecularEnabled} from '../shop-lighting.js'
 import {createMaterialLab} from './material-lab.js'
 import css from './study.css'
 import {referenceOverlay} from './reference.js'
+import {benchmark} from './benchmark.js'
 
 export function walkStart(params,layout=null){
   const id=params.get('view')
@@ -36,9 +37,13 @@ export function startStudy({renderer,scene,mirror,environment,layout=null,hdr,se
   }
 
   const params=new URLSearchParams(location.search)
+  if(params.get('bench')==='1'){
+    window.townBenchmark=benchmark({renderer,scene,environment,draw,hdr,params})
+    return
+  }
   if(params.get('capture')==='1'){
-    window.captureStudy=id=>{
-      const stats=draw(id)
+    window.captureStudy=(id,seconds=0)=>{
+      const stats=draw(id,seconds)
       const gl=renderer.getContext()
       const error=gl.getError()
       if(error!==gl.NO_ERROR)throw Error('WebGL '+id+' 绘制错误 '+error)
@@ -221,7 +226,7 @@ export function startStudy({renderer,scene,mirror,environment,layout=null,hdr,se
 
   let animation=0,elapsed=0,last=0,intervals=[]
   function refresh(cut=true){
-    const {calls,mirrored,shadowCalls}=draw(view.value,elapsed,cut)
+    const {calls,mirrored,shadowCalls}=draw(view.value,view.value==='crossing'?22.22:elapsed,cut)
     const {samples,p50,p95}=frameTimes(intervals)
     get('stats').textContent=(hdr?'HDR':'SDR')+'　绘制 '+calls+'　镜面 '+mirrored+(shadowCalls?'　投影 '+shadowCalls:'')+
       (samples?'　帧间隔 P50 / P95　'+p50+' / '+p95+' ms':'')

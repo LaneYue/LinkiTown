@@ -105,6 +105,8 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
     dom?.removeEventListener?.('webglcontextrestored',onContextRestored)
     output.dispose()
     sun?.dispose()
+    if(environment?.dispose)environment.dispose()
+    else environment?.probes?.dispose()
     city.geometry.dispose()
     if(environment)city.material.uniforms.windows.value.dispose()
     else city.material.map?.dispose()
