@@ -120,7 +120,9 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
       #endif
       flat varying float kind;
       varying vec3 pigment,world,norm,localMetres;
-      varying vec2 wallUV;
+      #ifdef STONE_WALL
+        varying vec2 wallUV;
+      #endif
       varying float vAo,vGrain;
       void main(){
         vec4 point=vec4(position,1.);
@@ -154,7 +156,9 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         #endif
         #include <defaultnormal_vertex>
         norm=inverseTransformDirection(transformedNormal,viewMatrix);
-        wallUV=uv;
+        #ifdef STONE_WALL
+          wallUV=uv;
+        #endif
         world=(modelMatrix*point).xyz;
         if(swayWeight>.001&&uWind>.001){
           float sway=swayWeight*uWind;
@@ -180,7 +184,9 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
       ${sunShadow}
       flat varying float kind;
       varying vec3 pigment,world,norm,localMetres;
-      varying vec2 wallUV;
+      #ifdef STONE_WALL
+        varying vec2 wallUV;
+      #endif
       varying float vAo,vGrain;
 
       float hash(vec2 p){
@@ -206,7 +212,11 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         float det=dot(dpdx,r1);
         if(abs(det)<1.e-10)return n;
         vec3 surfGrad=sign(det)*(dhdx*r1+dhdy*r2);
-        return normalize(abs(det)*n-strength*surfGrad);
+        vec3 offset=strength*surfGrad;
+        float maxOff=abs(det)*.85;
+        float offLen=length(offset);
+        if(offLen>maxOff)offset*=maxOff/offLen;
+        return normalize(abs(det)*n-offset);
       }
       ${broadLightGLSL}
       ${specularGLSL}

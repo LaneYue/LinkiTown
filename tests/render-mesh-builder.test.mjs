@@ -89,11 +89,34 @@ test('参数化原语生成单位外法线、合理属性编码与有效倒角�
   const curbGeo=createBeveledCurbGeometry()
   assertGeometryHealthy(stepGeo,'beveled-step')
   assertGeometryHealthy(curbGeo,'beveled-curb')
+  assert.ok(stepGeo.getAttribute('uv'),'step geometry retains uv')
+  assert.ok(curbGeo.getAttribute('uv'),'curb geometry retains uv')
+  assert.equal(mesh.geometry.getAttribute('uv'),undefined,'merged parametric cell omits unused uv buffer by default')
   assert.ok(Math.abs(stepGeo.boundingBox.max.y-.5)<.01)
   assert.ok(Math.abs(stepGeo.boundingBox.min.y-(-.5))<.01)
   stepGeo.dispose()
   curbGeo.dispose()
   disposeTree(parent)
+
+  // Verify arch() generates watertight end caps with positive signed volume on both X and Z axes
+  for(const axis of ['x','z']){
+    const p=new T.Group()
+    const ab=createMeshBuilder(p,env,{cellSize:32})
+    ab.arch({axis,span:4,width:.4,thickness:.2,lift:.3,segs:8,color:0xd44638,surface:finishes.lacquer})
+    const {meshes:[m]}=ab.finish()
+    assertGeometryHealthy(m.geometry,'arch-'+axis)
+    const pos=m.geometry.getAttribute('position'),idx=m.geometry.getIndex()
+    let vol6=0
+    for(let t=0;t<idx.count;t+=3){
+      const a=idx.getX(t),b=idx.getX(t+1),c=idx.getX(t+2)
+      const ax=pos.getX(a),ay=pos.getY(a),az=pos.getZ(a)
+      const bx=pos.getX(b),by=pos.getY(b),bz=pos.getZ(b)
+      const cx=pos.getX(c),cy=pos.getY(c),cz=pos.getZ(c)
+      vol6+=ax*(by*cz-bz*cy)+ay*(bz*cx-bx*cz)+az*(bx*cy-by*cx)
+    }
+    assert.ok(vol6/6>.28,`arch-${axis} closed positive volume: ${(vol6/6).toFixed(4)}`)
+    disposeTree(p)
+  }
 })
 
 test('空间分块合批与双段索引 setDrawRange LOD 在主视图、远距、低画质、镜面与投影相机下正确切换',()=>{

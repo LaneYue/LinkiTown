@@ -84,6 +84,12 @@ async function connectCdp(wsUrl){
   let nextId=1
   const pending=new Map()
   const listeners=new Map()
+  const failPending=err=>{
+    for(const {reject} of pending.values())reject(err)
+    pending.clear()
+  }
+  ws.addEventListener('close',()=>failPending(new Error('CDP WebSocket 已关闭')))
+  ws.addEventListener('error',()=>failPending(new Error('CDP WebSocket 发生错误')))
   ws.addEventListener('message',event=>{
     const msg=JSON.parse(String(event.data))
     if(msg.id&&pending.has(msg.id)){
@@ -129,7 +135,10 @@ async function launchHeadlessChrome(binary,userDataDir){
   const proc=spawn(binary,args,{stdio:['ignore','ignore','pipe']})
   const wsUrl=await new Promise((resolve,reject)=>{
     let buf=''
-    const timer=setTimeout(()=>reject(new Error('Chrome DevTools 启动超时: '+buf)),20000)
+    const timer=setTimeout(()=>{
+      try{proc.kill('SIGKILL')}catch{}
+      reject(new Error('Chrome DevTools 启动超时: '+buf))
+    },20000)
     proc.stderr.on('data',chunk=>{
       buf+=chunk.toString('utf8')
       const m=buf.match(/DevTools listening on (ws:\/\/[^\r\n]+)/)
@@ -146,7 +155,7 @@ async function launchHeadlessChrome(binary,userDataDir){
   return {proc,wsUrl}
 }
 
-test('浏览器实机 WebGL 上下文丢失与恢复回归：经典与雨夜两档在恢复后均可继续正常绘制',async t=>{
+test('浏览器实机 WebGL 上下文丢失与恢复回归：经典与雨夜两档在恢复后均可继续正常绘制',{timeout:120_000},async t=>{
   const chromeBinary=findChromeBinary()
   if(!chromeBinary){
     t.skip('当前环境未检测到 Chrome/Chromium 可执行文件')
@@ -278,9 +287,17 @@ test('浏览器实机 WebGL 上下文丢失与恢复回归：经典与雨夜两�
     }
   }finally{
     cdp?.close()
-    if(chrome?.proc&&!chrome.proc.killed){
-      chrome.proc.kill()
-      await new Promise(r=>chrome.proc.once('exit',r))
+    if(chrome?.proc&&chrome.proc.exitCode===null&&chrome.proc.signalCode===null){
+      try{chrome.proc.kill()}catch{}
+      await Promise.race([
+        new Promise(r=>chrome.proc.once('exit',r)),
+        new Promise(r=>setTimeout(()=>{
+          if(chrome.proc.exitCode===null&&chrome.proc.signalCode===null){
+            try{chrome.proc.kill('SIGKILL')}catch{}
+          }
+          r()
+        },3000))
+      ])
     }
     await new Promise(resolve=>server.close(resolve))
     await rm(profileDir,{recursive:true,force:true}).catch(()=>{})

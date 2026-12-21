@@ -8,9 +8,7 @@ const TAU=PI*2
 
 const tmpColor=new T.Color()
 const tmpVec=new T.Vector3()
-const tmpNorm=new T.Vector3()
 const tmpMat=new T.Matrix4()
-const tmpNormMat=new T.Matrix3()
 const tmpPos=new T.Vector3()
 const tmpQuat=new T.Quaternion()
 const tmpScale=new T.Vector3()
@@ -88,6 +86,7 @@ export function createMeshBuilder(parent,environment,{
   tags=null,
   lanterns=null,
   casts=true,
+  includeUv=false,
   clock=null,
   wind=null,
   legacy=[1.2,.42,.92,.64],
@@ -190,7 +189,8 @@ export function createMeshBuilder(parent,environment,{
     const wrapV=Boolean(opts?.wrapV)
 
     const mat=currentMatrix()
-    tmpNormMat.getNormalMatrix(mat)
+    const mirrored=mat.determinant()<0
+    const effectiveFlip=mirrored?!flip:flip
 
     const px=new Float32Array(vCount)
     const py=new Float32Array(vCount)
@@ -203,8 +203,8 @@ export function createMeshBuilder(parent,environment,{
     const cb=new Float32Array(vCount)
     const aoArr=new Float32Array(vCount)
     const motArr=new Float32Array(vCount)
-    const uArr=new Float32Array(vCount)
-    const vArr=new Float32Array(vCount)
+    const uArr=includeUv?new Float32Array(vCount):null
+    const vArr=includeUv?new Float32Array(vCount):null
 
     const pt={x:0,y:0,z:0,ao:1,motion:baseMotion,color:null,u:0,v:0}
     const colTmp=[0,0,0]
@@ -235,8 +235,10 @@ export function createMeshBuilder(parent,environment,{
         }
         aoArr[idx]=T.MathUtils.clamp(baseAo*pt.ao,.25,1)
         motArr[idx]=T.MathUtils.clamp(pt.motion,0,1)
-        uArr[idx]=pt.u
-        vArr[idx]=pt.v
+        if(includeUv){
+          uArr[idx]=pt.u
+          vArr[idx]=pt.v
+        }
       }
     }
 
@@ -247,7 +249,7 @@ export function createMeshBuilder(parent,environment,{
         const b=a+1
         const c=b+cols
         const d=a+cols
-        if(flip){
+        if(effectiveFlip){
           triIndices.push(a,c,b,a,d,c)
         }else{
           triIndices.push(a,b,c,a,c,d)
@@ -306,7 +308,7 @@ export function createMeshBuilder(parent,environment,{
         cell.color.push(cr[i],cg[i],cb[i])
         cell.surface.push(surfaceId)
         cell.meta.push(aoArr[i],grainSeed,motArr[i],0)
-        cell.uv.push(uArr[i],vArr[i])
+        if(includeUv)cell.uv.push(uArr[i],vArr[i])
       }
       if(!invert){
         for(let t=0;t<triIndices.length;t++){
@@ -338,13 +340,6 @@ export function createMeshBuilder(parent,environment,{
       const insetFlags=[true,false,false,true]
       const aoLevels=[aoBottom,aoBottom+(aoTop-aoBottom)*.28,aoBottom+(aoTop-aoBottom)*.86,aoTop]
 
-      // Closed perimeter loop with 8 chamfer corners (16 vertices around XZ)
-      const ring=(rx,rz)=>[
-        [-rx,rz],[rx,rz],[rx+b,rz],[rx+b,rz-b],
-        [rx+b,-rz+b],[rx+b,-rz],[rx,-rz],[-rx,-rz],
-        [-rx-b,-rz],[-rx-b,-rz+b],[-rx-b,rz-b],[-rx-b,rz]
-      ]
-      const innerRing=ring(iw,id).map(([px,pz])=>[T.MathUtils.clamp(px,-iw,iw),T.MathUtils.clamp(pz,-id,id)])
       const outerRing=[
         [-iw,hd],[iw,hd],[hw,id],[hw,-id],
         [iw,-hd],[-iw,-hd],[-hw,-id],[-hw,id],
@@ -381,7 +376,6 @@ export function createMeshBuilder(parent,environment,{
           o.ao=aoBottom
         })
       }
-      void innerRing
     })
   }
 
@@ -550,7 +544,7 @@ export function createMeshBuilder(parent,environment,{
   function arch(opts){
     const {
       span=6,width=3,thickness=.24,lift=.6,segs=14,
-      axis='z',aoBottom=.72,aoTop=1,...rest
+      axis='z',aoBottom=.72,aoTop=1,capEnds=true,...rest
     }=opts
     const halfSpan=span/2,halfW=width/2
     const profileAt=opts.profileAt??(t=>{
@@ -587,6 +581,22 @@ export function createMeshBuilder(parent,environment,{
         o.ao=T.MathUtils.lerp(aoBottom,aoTop,u)
       })
     }
+    // End caps closing t = 0 and t = 1 cross-sections (essential for suspended beams like torii kasagi)
+    if(capEnds){
+      for(const endT of [0,1]){
+        const [aPos,yPos]=profileAt(endT)
+        grid(1,1,{...baseOpts,flip:axis==='z'?(endT===0):(endT===1)},(u,v,o)=>{
+          const across=(u*2-1)*halfW
+          const dy=(v-.5)*thickness
+          if(axis==='z'){
+            o.x=across;o.y=yPos+dy;o.z=aPos
+          }else{
+            o.x=aPos;o.y=yPos+dy;o.z=across
+          }
+          o.ao=T.MathUtils.lerp(aoBottom,aoTop,v)
+        })
+      }
+    }
   }
 
   function finish(){
@@ -619,7 +629,6 @@ export function createMeshBuilder(parent,environment,{
       const colAttr=new T.BufferAttribute(new Float32Array(cell.color),3)
       const surfAttr=new T.BufferAttribute(new Float32Array(cell.surface),1)
       const metaAttr=new T.BufferAttribute(new Float32Array(cell.meta),4)
-      const uvAttr=new T.BufferAttribute(new Float32Array(cell.uv),2)
       const idxAttr=new T.BufferAttribute(indices,1)
 
       geometry.setAttribute('position',posAttr)
@@ -627,7 +636,9 @@ export function createMeshBuilder(parent,environment,{
       geometry.setAttribute('aColor',colAttr)
       geometry.setAttribute('aSurface',surfAttr)
       geometry.setAttribute('aMeta',metaAttr)
-      geometry.setAttribute('uv',uvAttr)
+      if(includeUv){
+        geometry.setAttribute('uv',new T.BufferAttribute(new Float32Array(cell.uv),2))
+      }
       geometry.setIndex(idxAttr)
       geometry.computeBoundingBox()
       geometry.computeBoundingSphere()
@@ -695,7 +706,7 @@ const identityMatrix=new T.Matrix4()
 // Reusable beveled unit-box BufferGeometry for stair treads (1x1x1 centered at origin,
 // chamfered top-front +Z/+Y lip + soft side edges so InstancedMesh steps catch rain highlights).
 export function createBeveledStepGeometry({bevelZ=.065,bevelY=.08,bevelX=.018}={}){
-  const b=createMeshBuilder(new T.Group(),null,{cellSize:100})
+  const b=createMeshBuilder(new T.Group(),null,{cellSize:100,includeUv:true})
   const bx=bevelX,by=bevelY,bz=bevelZ
   // Build custom chamfered tread prism: flat bottom (-0.5), gentle crowned top (+0.5),
   // chamfered front nosing at +Z/+Y where players and rain light hit directly.
@@ -749,7 +760,7 @@ export function createBeveledStepGeometry({bevelZ=.065,bevelY=.08,bevelX=.018}={
 
 // Reusable chamfered curb-stone unit geometry (1x1x1 centered at origin, beveled top edges).
 export function createBeveledCurbGeometry({bevel=.12}={}){
-  const b=createMeshBuilder(new T.Group(),null,{cellSize:100})
+  const b=createMeshBuilder(new T.Group(),null,{cellSize:100,includeUv:true})
   b.bevelBox(0,0,0,1,1,1,{bevel,skipBottom:true})
   const {meshes}=b.finish()
   const src=meshes[0].geometry
