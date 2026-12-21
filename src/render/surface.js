@@ -85,7 +85,7 @@ export const townLightingEvalGLSL=`
   }
 `
 
-export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal=false}={}){
+export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal=false,parametric=false}={}){
   const defines={}
   if(environment.shadows)defines.TOWN_SHADOWS=1
   if(environment.probes)defines.TOWN_PROBES=1
@@ -93,19 +93,27 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
   if(canal)defines.CANAL_WALL=1
   if(wallMap)defines.STONE_WALL=1
   if(lanterns)defines.LANTERNS=1
+  if(parametric)defines.PARAMETRIC=1
   const material=new T.ShaderMaterial({
     fog:true,clipping:true,
     defines,
     uniforms:{
-      ...T.UniformsUtils.clone(T.UniformsLib.fog),...environment.uniforms,
+      ...T.UniformsUtils.clone(T.UniformsLib.fog),
+      uTime:{value:0},uWind:{value:1},
+      ...environment.uniforms,
       lanterns:{value:lanterns},wallMap:{value:wallMap??null}
     },
     vertexShader:`
       #include <common>
       #include <fog_pars_vertex>
       #include <clipping_planes_pars_vertex>
+      uniform float uTime,uWind;
       #ifdef USE_INSTANCING
         attribute float surface;
+      #elif defined(PARAMETRIC)
+        attribute vec3 aColor;
+        attribute float aSurface;
+        attribute vec4 aMeta;
       #endif
       #ifdef CORNER
         attribute vec4 unlit;
@@ -114,10 +122,16 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
       #endif
       flat varying float kind;
       varying vec3 pigment,world,norm,localMetres;
-      varying vec2 wallUV;
+      #ifdef STONE_WALL
+        varying vec2 wallUV;
+      #endif
+      varying float vAo,vGrain;
       void main(){
         vec4 point=vec4(position,1.);
         #include <beginnormal_vertex>
+        vAo=1.;
+        vGrain=0.;
+        float swayWeight=0.;
         #ifdef USE_INSTANCING
           kind=surface;
           pigment=instanceColor;
@@ -128,6 +142,13 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
           point=instanceMatrix*point;
           vec3 size=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
           localMetres=(.5-position)*size;
+        #elif defined(PARAMETRIC)
+          kind=aSurface;
+          pigment=aColor;
+          vAo=clamp(aMeta.x,.25,1.);
+          vGrain=aMeta.y;
+          swayWeight=aMeta.z;
+          localMetres=vec3(0.);
         #elif defined(CORNER)
           kind=9.;
           pigment=unlit.rgb;
@@ -140,8 +161,17 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         #endif
         #include <defaultnormal_vertex>
         norm=inverseTransformDirection(transformedNormal,viewMatrix);
-        wallUV=uv;
+        #ifdef STONE_WALL
+          wallUV=uv;
+        #endif
         world=(modelMatrix*point).xyz;
+        if(swayWeight>.001&&uWind>.001){
+          float sway=swayWeight*uWind;
+          float phase=uTime*(1.7+fract(vGrain*13.7)*.9)+world.x*.45+world.z*.38;
+          world.x+=sin(phase)*.055*sway+cos(phase*2.13)*.018*sway;
+          world.z+=cos(phase*.87+1.1)*.042*sway;
+          world.y-=abs(sin(phase))*.014*sway;
+        }
         vec4 mvPosition=viewMatrix*vec4(world,1.);
         gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
@@ -160,7 +190,10 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
       ${probeGLSL}
       flat varying float kind;
       varying vec3 pigment,world,norm,localMetres;
-      varying vec2 wallUV;
+      #ifdef STONE_WALL
+        varying vec2 wallUV;
+      #endif
+      varying float vAo,vGrain;
 
       float hash(vec2 p){
         vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
@@ -173,58 +206,94 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         return mix(mix(hash(i),hash(i+vec2(1.,0.)),s.x),
                    mix(hash(i+vec2(0.,1.)),hash(i+1.),s.x),s.y);
       }
+      // Mikkelsen screen-space derivative micro-bump (zero normal maps or tangents).
+      vec3 bumpNormal(vec3 n,vec3 pos,float h,float strength){
+        if(strength<=.0004)return n;
+        vec3 dpdx=dFdx(pos);
+        vec3 dpdy=dFdy(pos);
+        float dhdx=dFdx(h);
+        float dhdy=dFdy(h);
+        vec3 r1=cross(dpdy,n);
+        vec3 r2=cross(n,dpdx);
+        float det=dot(dpdx,r1);
+        if(abs(det)<1.e-10)return n;
+        vec3 surfGrad=sign(det)*(dhdx*r1+dhdy*r2);
+        vec3 offset=strength*surfGrad;
+        float maxOff=abs(det)*.85;
+        float offLen=length(offset);
+        if(offLen>maxOff)offset*=maxOff/offLen;
+        return normalize(abs(det)*n-offset);
+      }
       ${broadLightGLSL}
       ${specularGLSL}
       void main(){
         #include <clipping_planes_fragment>
         vec3 n=normalize(norm);
-        vec3 v=normalize(cameraPosition-world);
+        vec3 toCam=cameraPosition-world;
+        float dist=length(toCam);
+        vec3 v=toCam/max(dist,.0001);
         vec3 albedo=pigment;
         #ifdef STONE_WALL
           albedo=texture2D(wallMap,wallUV).rgb;
         #endif
-        vec2 p=abs(n.y)>.64?world.xz:vec2(abs(n.x)>.65?world.z:world.x,world.y);
+        vec2 p=(abs(n.y)>.64?world.xz:vec2(abs(n.x)>.65?world.z:world.x,world.y))+vec2(vGrain*19.3,vGrain*31.7);
         float grit=grain(p*61.);
         float mottle=grain(p*4.2)*.75+grain(p*19.)*.25;
-        float nl=dot(n,uSun);
-        float nv=max(dot(n,v),0.);
-        float sky=clamp(n.y*.5+.5,0.,1.);
         float wet=uWet*smoothstep(-.1,.85,n.y);
-        float rough=.76,edge=0.;
+        float rough=.76,edge=0.,bumpH=0.,bumpStrength=0.;
         vec3 emitted=vec3(0.);
         if(kind<=1.){
+          #ifdef STONE_WALL
+            bumpH=dot(albedo,vec3(.3,.5,.2))*.75+grit*.25;
+            bumpStrength=.028;
+          #endif
           // Desaturate the original night stone pigments before relighting.
           float l=dot(albedo,vec3(.2126,.7152,.0722));
           albedo=mix(albedo,l*vec3(1.17,1.04,1.),.68)*2.55;
           albedo*=.74+.37*mottle+.15*grit;
           rough=mix(.81,.29+.15*grit,wet);
+          #ifndef STONE_WALL
+            bumpH=mottle*.55+grit*.25;
+            bumpStrength=.020;
+          #endif
           if(kind==1.){
             // Keep slab joints continuous from the tread over the front bevel.
             float tile=world.x*1.24+floor((world.y+localMetres.y)*5.238+.5)*.42;
             float width=clamp(fwidth(tile)*.55,.001,.08);
             float joint=abs(fract(tile+.5)-.5);
-            albedo*=.49+.51*smoothstep(.005,.011+width,joint);
+            float seam=smoothstep(.005,.011+width,joint);
+            albedo*=.49+.51*seam;
             albedo*=.90+.18*hash(vec2(floor(tile+.5),floor((world.y+localMetres.y)*5.24+.5)));
             float lip=n.y>.6?localMetres.z:localMetres.y;
             edge=1.-smoothstep(.002,.019+width,lip);
             if(n.y>.6)albedo*=1.-.27*smoothstep(.54,.733,localMetres.z);
             else albedo*=mix(.48,1.,smoothstep(.01,.18,localMetres.y));
             albedo*=1.+edge*.36;
+            bumpH=mix(bumpH-.45,bumpH,seam);
+            bumpStrength=.026;
           }
         }else if(kind==2.||kind==8.){
           rough=kind==2.?.59:.34;
-          albedo*=kind==2.?1.85*(.84+.28*grain(p*vec2(4.,68.))):.79;
+          float fiber=grain(p*vec2(4.,68.));
+          albedo*=kind==2.?1.85*(.84+.28*fiber):.79;
+          bumpH=kind==2.?fiber*.72+grit*.28:grit;
+          bumpStrength=kind==2.?.018:.004;
         }else if(kind==3.){
           rough=.32;
           albedo*=1.64;
+          bumpH=grit;
+          bumpStrength=.004;
         }else if(kind==4.||kind==5.){
           vec3 weight=n*n;
-          float leaf=dot(weight,vec3(grain(world.zy*24.),grain(world.xz*20.),grain(world.xy*22.)));
+          float leaf=dot(weight,vec3(grain(world.zy*24.+vGrain*7.),grain(world.xz*20.+vGrain*11.),grain(world.xy*22.+vGrain*13.)));
           float detail=1.-smoothstep(.018,.085,max(length(dFdx(world)),length(dFdy(world))));
           float profile=mix(.52,smoothstep(.18,.74,leaf*.72+.28*mottle),detail);
-          albedo*=mix(.64,.99,sky)*mix(.73,1.25,profile);
-          if(kind==4.)albedo*=mix(vec3(.72,.93,.93),vec3(1.38,1.,.43),sky*profile);
+          float skyInit=clamp(n.y*.5+.5,0.,1.);
+          albedo*=mix(.64,.99,skyInit)*mix(.73,1.25,profile);
+          if(kind==4.)albedo*=mix(vec3(.72,.93,.93),vec3(1.38,1.,.43),skyInit*profile);
           else albedo=mix(albedo,vec3(.76,.59,.89),.24*profile);
+          bumpH=leaf*.68+mottle*.32;
+          bumpStrength=.022*detail;
         }else if(kind==6.){
           emitted=vec3(2.4,1.15,.38)*uLamps;
           albedo*=.44;
@@ -235,7 +304,12 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         }else{
           albedo*=mix(1.63,.68,uDay);
         }
-        vec3 fill=indirectLight(mix(uBounce,uSkyLight,sky),townProbe(world),uDay);
+        float bumpFade=1.-smoothstep(18.,38.,dist);
+        n=bumpNormal(n,world,bumpH,bumpStrength*bumpFade);
+        float nl=dot(n,uSun);
+        float nv=max(dot(n,v),0.);
+        float sky=clamp(n.y*.5+.5,0.,1.);
+        vec3 fill=indirectLight(mix(uBounce,uSkyLight,sky),townProbe(world),uDay)*vAo;
         if(kind==1.&&world.x>40.5&&world.x<44.5)
           fill*=mix(.55,1.,smoothstep(0.,.25,min(world.x-40.5,44.5-world.x)));
         float visibility=sunVisibility(world,n,nl);
@@ -249,7 +323,9 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         if(kind==4.||kind==5.){
           float through=max(-nl,0.);
           if(through>0.){
-            float light=sunVisibility(world,-n,through);
+            // Advance along uSun past self-canopy depth so backlit foliage isn't self-occluded
+            // while remaining properly shadowed by buildings and walls along the same ray.
+            float light=sunVisibility(world+uSun*(kind==4.?1.8:.65),uSun,1.);
             key+=uSunColor*(kind==4.?vec3(.14,.21,.082):vec3(.29,.19,.25))*light*through;
           }
         }
@@ -258,6 +334,7 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
           gloss+=wet*vec3(.034,.091,.20)*(edge*.48+sheen)*(.54+grit);
           albedo*=1.-.22*wet;
         }
+        gloss*=.45+.55*vAo;
         vec3 localLight=vec3(0.);
         #ifdef LANTERNS
         if(abs(world.x-42.5)<8.&&world.z> -29.&&world.z< -3.){
@@ -268,7 +345,7 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
             l*=inversesqrt(max(d2,.001));
             vec3 lamp=vec3(2.6,1.15,.44)*uLamps*fade/(.5+d2);
             localLight+=lamp*(max(dot(n,l),0.)+.042);
-            gloss+=lamp*min(.26,specular(n,v,l,rough,.04))*(.6+wet);
+            gloss+=lamp*min(.26,specular(n,v,l,rough,.04))*(.6+wet)*(.45+.55*vAo);
           }
         }
         #endif
@@ -278,6 +355,7 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
           localLight+=vec3(2.,.84,.26)*uLamps*exp(-3.7*length(strip));
           fill*=mix(.56,1.,smoothstep(-3.42,-2.97,world.y));
         #endif
+        localLight*=.35+.65*vAo;
         vec3 color=albedo*(fill+key+localLight)+gloss+emitted;
         #ifdef CORNER
           // Retain the convenience store's private interior shading. Outside,

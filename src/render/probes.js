@@ -32,10 +32,12 @@ export function createProbes(layout){
         const edge=Math.max(x0-p.x,p.x-x1,z0-p.z,p.z-z1)
         const sky=.77*(1-T.MathUtils.smoothstep(edge,-1.4,2.4))
         const spill=Math.exp(-.24*p.x*p.x-.43*(p.z-z1)**2)
+        const skyByte=Math.round(255*sky)
+        const spillByte=Math.round(255*spill)
         const k=(j*width+i)*4
-        if(sky*255<data[k]||sky+spill<.002)continue
-        data[k]=Math.round(255*sky)
-        data[k+1]=Math.round(255*spill)
+        if(sky+spill<.002||skyByte<data[k]||(skyByte===data[k]&&spillByte<=data[k+1]))continue
+        data[k]=skyByte
+        data[k+1]=spillByte
         data[k+2]=metres(plot.y)
         data[k+3]=metres(plot.y+(shop.lot===0?3.45:Math.min(4.5,plot.maxHeight)))
       }
@@ -55,6 +57,7 @@ export const probeGLSL=`
   vec2 townProbe(vec3 ws){
     #ifdef TOWN_PROBES
       vec2 uv=(ws.xz-uProbeArea.xy)*uProbeArea.zw;
+      if(uv.x<=0.||uv.x>=1.||uv.y<=0.||uv.y>=1.)return vec2(0.);
       vec4 probe=texture2D(uProbeGrid,uv);
       vec2 heights=probe.ba*(255./8.)-8.;
       float inside=smoothstep(-.7,.1,ws.y-heights.x)*(1.-smoothstep(-.6,.3,ws.y-heights.y));

@@ -405,7 +405,7 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
   for(const sign of [-1,1]){
     const door=new T.Group()
     door.userData.moving=true
-    addContact(door,environment,1.24,.31,.29)
+    addContact(door,environment,1.12,.28,.29,{clipX:[-1.825,.375]})
     town.add(door);parent=door
     mesh(new T.PlaneGeometry(1.084,2.362),glass,0,1.47,0)
     for(const x of [-.517,.517])box(x,1.47,0,.06,2.39,.066,dark,true)

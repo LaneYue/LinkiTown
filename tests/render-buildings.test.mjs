@@ -8,6 +8,14 @@ import {createStreet} from '../src/city/street.js'
 import {mountShop} from '../src/city/shop.js'
 import {createShop as inariyu} from '../shops/inariyu/index.js'
 import inariyuMeta from '../shops/inariyu/shop.json' with {type:'json'}
+import {createShop as tsukimidori} from '../shops/tsukimidori/index.js'
+import tsukimidoriMeta from '../shops/tsukimidori/shop.json' with {type:'json'}
+import {createShop as komorebi} from '../shops/komorebi/index.js'
+import komorebiMeta from '../shops/komorebi/shop.json' with {type:'json'}
+import {createShop as motoazabu} from '../shops/motoazabu/index.js'
+import motoazabuMeta from '../shops/motoazabu/shop.json' with {type:'json'}
+import {createShop as xiaochao} from '../shops/riverside-xiaochao/index.js'
+import xiaochaoMeta from '../shops/riverside-xiaochao/shop.json' with {type:'json'}
 
 const wall=()=>new T.Mesh(new T.BoxGeometry(4,3,.2),new T.MeshBasicMaterial())
 const casts=m=>m.layers.isEnabled(sunLayer)
@@ -127,4 +135,66 @@ test('稲荷湯从街上或店内首次烘焙，进出休息区、浴室和借�
   visit(-1)
   assert.equal(bakes.length,2)
   assert.deepEqual(bakes[1],bakes[0])
+})
+
+test('祖先缩放参与尺寸判断，增删非投影道具不触发重烘，重挂不覆盖原始快照',()=>{
+  const env=createEnvironment('day',{shadows:true})
+  const scene=new T.Scene()
+  const root=new T.Group()
+  const enlarged=new T.Group();enlarged.scale.setScalar(2)
+  const shrunk=new T.Group();shrunk.scale.setScalar(.5)
+  const smallExpanded=new T.Mesh(new T.BoxGeometry(.4,.4,.4),new T.MeshBasicMaterial())
+  const bigShrunk=new T.Mesh(new T.BoxGeometry(1,1,1),new T.MeshBasicMaterial())
+  enlarged.add(smallExpanded)
+  shrunk.add(bigShrunk)
+  root.add(enlarged,shrunk)
+  scene.add(root)
+  const binding=registerBuilding(root,env)
+  let count=0
+  const sun=createSunMap({getRenderTarget(){},setRenderTarget(){},render(){count++}},scene,env.uniforms)
+  sun.bake()
+  assert.equal(count,1)
+  assert.equal(casts(smallExpanded),true)
+  assert.equal(casts(bigShrunk),false)
+  // Adding and removing a tiny prop does not invalidate the sun map
+  const cup=new T.Mesh(new T.BoxGeometry(.1,.1,.1),new T.MeshBasicMaterial())
+  root.add(cup)
+  sun.bake()
+  assert.equal(count,1)
+  root.remove(cup)
+  sun.bake()
+  assert.equal(count,1)
+  // Reparenting an already-managed caster directly onto root preserves its original snapshot
+  root.add(smallExpanded)
+  binding.dispose()
+  assert.equal(smallExpanded.castShadow,false)
+  assert.equal(casts(smallExpanded),false)
+  sun.dispose()
+})
+
+test('月見文庫、Sonder、元麻布与湘味小炒的动态部件不进入静态投影层',()=>{
+  const env=createEnvironment('day',{shadows:true})
+  const checks=[
+    [tsukimidoriMeta,tsukimidori,['月見文庫 · 摊开的漫画']],
+    [komorebiMeta,komorebi,['dispenser lift','soft-serve thread','sonder-fill','sonder-fill-2']],
+    [motoazabuMeta,motoazabu,['panels','shutter','spray']],
+    [xiaochaoMeta,xiaochao,['Chef','Tossing wok','Long-handled wok spatula','Rolled sleeve','Forearm']]
+  ]
+  for(const [meta,factory,dynamicNames] of checks){
+    const shop=mountShop(meta,factory,()=>{},{},undefined,{environment:env})
+    const binding=registerBuilding(shop.root,env)
+    let matched=0
+    for(const name of dynamicNames){
+      shop.root.traverse(node=>{
+        if(node.name!==name)return
+        matched++
+        node.traverse(part=>{
+          if(part.isMesh)assert.equal(casts(part),false,`${meta.id}:${name} should not cast static shadow`)
+        })
+      })
+    }
+    assert.ok(matched>=dynamicNames.length,`${meta.id} missing dynamic targets`)
+    binding.dispose()
+    shop.dispose()
+  }
 })

@@ -6,7 +6,7 @@ import {createTrain} from '../src/city/train.js'
 import {disposeTree} from '../src/city/shop.js'
 import {createEnvironment} from '../src/render/environment.js'
 import {sunLayer} from '../src/render/sun.js'
-import {movingMaterial} from '../src/render/moving.js'
+import {movingMaterial,addContact} from '../src/render/moving.js'
 
 test('动态受光不绑定低画质阴影，经典模式保留预着色',()=>{
   const classic=movingMaterial(null)
@@ -48,4 +48,12 @@ test('小澪、列车共用主光与投影，移动时带走接触影，不参�
   person.root.position.set(24,4.359,-32)
   person.update(1,true,false)
   assert.equal(contact.getWorldPosition(new T.Vector3()).x,24)
+  assert.equal(contact.material.fog,true)
+  assert.ok('fogDensity' in contact.material.uniforms)
+  const host=new T.Group()
+  const clipped=addContact(host,environment,1.12,.28,.29,{clipX:[-1.825,.375]})
+  assert.equal(clipped.material.defines.CLIP_X,1)
+  assert.deepEqual(clipped.material.uniforms.uClipX.value.toArray(),[-1.825,.375])
+  clipped.geometry.dispose()
+  clipped.material.dispose()
 })

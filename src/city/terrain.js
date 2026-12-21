@@ -1,4 +1,6 @@
 import {createBatches,palette} from '../render/instances.js'
+import {createMeshBuilder,createBeveledStepGeometry} from '../render/mesh-builder.js'
+import {buildOrganicTree,buildHydrangeaBush,buildStoneLantern,buildToriiGate} from './craft.js'
 import * as T from 'three'
 import {ALLEY_EDGE, CURB, SIDE} from './layout.js'
 import {SIDEWALK} from './shop.js'
@@ -69,6 +71,7 @@ const tags=palette({
 function shapes(parent,environment,lanterns) {
   const {add,finish}=createBatches(parent,environment,{tags,lanterns})
   const addBox = add(new T.BoxGeometry())
+  const addStep = add(createBeveledStepGeometry({bevelZ: .065, bevelY: .16, bevelX: .012}))
   const addCyl = add(new T.CylinderGeometry(1, 1, 1, 10))
   const addLeaf = add(new T.IcosahedronGeometry(1, 0))
   function spanBox(x0, x1, y, z, h, d, rgb, rx = 0) {
@@ -91,6 +94,7 @@ function shapes(parent,environment,lanterns) {
   }
   return {
     box: addBox,
+    step: addStep,
     spanBox,
     spanZBox,
     cyl: (x, y, z, r, h, rgb, rx = 0, ry = 0, rz = 0) => addCyl(x, y, z, r, h, r, rgb, rx, ry, rz),
@@ -179,87 +183,109 @@ function addRetainingSideFace(objects, wallFaceMat, x, z0, z1, y0, y1, normalSig
   objects.add(mesh)
 }
 
-function addHydrangeaBush(obj, x, y, z, radius = .65, seed = 1) {
-  let s = seed * 4391 + 29
-  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647)
-  // Lush dark leafy base
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * PI * 2 + rand() * .4
-    const r = radius * (.35 + rand() * .45)
-    obj.leaf(x + cos(a) * r, y + radius * .32, z + sin(a) * r,
-      radius * .46, radius * .38, radius * .46, foliageColors[i % foliageColors.length], rand(), a)
-  }
-  // Vibrant Kamakura blue/violet/periwinkle hydrangea flower clusters (紫阳花)
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * PI * 2 + rand() * .5
-    const r = radius * (.22 + rand() * .58)
-    const fy = y + radius * (.52 + rand() * .35)
-    const fs = .16 + rand() * .11
-    obj.leaf(x + cos(a) * r, fy, z + sin(a) * r,
-      fs, fs * .92, fs, hydrangeaColors[(i + seed) % hydrangeaColors.length], rand(), a)
-  }
+function addHydrangeaBush(craft, x, y, z, radius = .65, seed = 1) {
+  buildHydrangeaBush(craft, x, y, z, {
+    radius,
+    seed,
+    foliageColors,
+    flowerColors: hydrangeaColors
+  })
 }
 
-function addHillsideTree(obj, x, y, z, h = 4.2, seed = 1) {
-  let s = seed * 7919 + 11
-  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647)
-  obj.cyl(x, y + h * .42, z, .15, h * .85, 0x4f3641)
-  for (let i = 0; i < 16; i++) {
-    const a = i * 2.4
-    const r = .3 + rand() * .85
-    const cy = y + h * .72 + (rand() - .25) * 1.1
-    const sz = .42 + rand() * .32
-    obj.leaf(x + cos(a) * r, cy, z + sin(a) * r, sz, sz * 1.05, sz, foliageColors[i % foliageColors.length], rand(), a)
-  }
+function addHillsideTree(craft, x, y, z, h = 4.2, seed = 1) {
+  buildOrganicTree(craft, x, y, z, {
+    height: h,
+    seed,
+    trunkRadius: .15,
+    barkColor: 0x4f3641,
+    foliageColors
+  })
 }
 
-function addStoneLantern(obj, objects, home, x, y, z) {
-  // Traditional carved stone toro lantern (石灯笼)
-  obj.box(x, y + .12, z, .66, .24, .66, stoneDark)
-  obj.cyl(x, y + .68, z, .14, .92, stoneMid)
-  obj.box(x, y + 1.2, z, .52, .12, .52, stoneLight)
-  obj.box(x, y + 1.44, z, .42, .38, .42, stoneDark)
-  obj.box(x, y + 1.44, z, .3, .26, .3, warmBulb)
-  obj.box(x, y + 1.72, z, .76, .14, .76, stoneMid)
-  obj.box(x, y + 1.84, z, .42, .12, .42, stoneLight)
-  obj.cyl(x, y + 1.96, z, .08, .12, stoneLight)
+function addStoneLantern(craft, objects, home, x, y, z) {
+  buildStoneLantern(craft, x, y, z, {
+    stoneDark,
+    stoneMid,
+    stoneLight,
+    bulbColor: warmBulb
+  })
   objects.add(makeGlowSprite(home, 0xffb354, x, y + 1.44, z, 2.4, .56))
 }
 
-function addToriiGate(obj, x, y, z) {
-  const halfSpan = 2.15
-  const pillarH = 3.75
-  for (const s of [-1, 1]) {
-    const px = x + s * halfSpan
-    // Black stone kamebara base + vermilion column
-    obj.cyl(px, y + .22, z, .23, .44, ink)
-    obj.cyl(px, y + pillarH / 2 + .2, z, .16, pillarH, vermilion)
-    obj.cyl(px, y + pillarH - .02, z, .19, .14, ink)
-  }
-  // Lower nuki tie beam & dark wedges (kusabi)
-  obj.box(x, y + pillarH - .62, z, 4.95, .24, .22, vermilion)
-  for (const s of [-1, 1]) {
-    obj.box(x + s * halfSpan, y + pillarH - .62, z, .34, .32, .28, ink)
-  }
-  // Central gakuzuka tablet
-  obj.box(x, y + pillarH - .28, z, .38, .54, .18, ink)
-  obj.box(x, y + pillarH - .28, z, .28, .42, .2, 0xe8bc66)
-  // Upper kasagi lintel with subtle upturned Kamakura wing tips + dark cap
-  obj.box(x, y + pillarH + .12, z, 5.25, .26, .34, vermilion)
-  obj.box(x, y + pillarH + .28, z, 5.45, .11, .42, ink)
-  for (const s of [-1, 1]) {
-    obj.box(x + s * 2.75, y + pillarH + .24, z, .55, .22, .34, vermilion, 0, 0, s * .24)
-    obj.box(x + s * 2.78, y + pillarH + .38, z, .62, .1, .42, ink, 0, 0, s * .24)
-  }
+function addToriiGate(craft, x, y, z) {
+  buildToriiGate(craft, x, y, z, {
+    halfSpan: 2.15,
+    pillarH: 3.75,
+    vermilion,
+    ink,
+    gold: 0xe8bc66
+  })
 }
 
-function addKamakuraLamp(obj, objects, home, x, y, z) {
-  obj.box(x, y + .12, z, .32, .24, .32, stoneDark)
-  obj.box(x, y + 1.85, z, .14, 3.3, .14, cedarDark)
-  obj.box(x, y + 3.55, z, .42, .08, .42, ink)
-  obj.box(x, y + 3.26, z, .28, .38, .28, dark)
-  obj.box(x, y + 3.26, z, .2, .28, .2, warmBulb)
+function addKamakuraLamp(craft, objects, home, x, y, z) {
+  // Beveled stone plinth + chamfered cedar timber post + curved Japanese lantern cap
+  craft.bevelBox(x, y + .13, z, .34, .26, .34, {
+    color: stoneDark, surface: finishes.stone, bevel: .03, aoBottom: .58, aoTop: .95
+  })
+  craft.bevelBox(x, y + 1.85, z, .14, 3.28, .14, {
+    color: cedarDark, surface: finishes.wood, bevel: .018, aoBottom: .78, aoTop: .98
+  })
+  craft.bevelBox(x, y + 3.26, z, .20, .28, .20, {
+    color: warmBulb, surface: finishes.bulb, bevel: .02, aoBottom: 1, aoTop: 1
+  })
+  for (const sx of [-.125, .125]) {
+    for (const sz of [-.125, .125]) {
+      craft.bevelBox(x + sx, y + 3.26, z + sz, .042, .38, .042, {
+        color: dark, surface: finishes.iron, bevel: .008, fine: true
+      })
+    }
+  }
+  craft.withFrame({x, y: y + 3.45, z}, () => {
+    craft.grid(8, 2, {color: ink, surface: finishes.iron, wrapU: true}, (u, v, o) => {
+      const a = u * PI * 2 + PI / 4
+      const corner = 1 / max(abs(cos(a)), abs(sin(a)))
+      const r = (.25 * (1 - v * .76)) * corner
+      o.x = sin(a) * r
+      o.y = v * .16 + (1 - v) * (1 - v) * .025 * (corner - 1)
+      o.z = cos(a) * r
+      o.ao = .76 + .24 * v
+    })
+  })
   objects.add(makeGlowSprite(home, 0xffb65e, x, y + 3.26, z, 2.8, .52))
+}
+
+function addCascadingIvy(craft, x, y, z, width, length, seed) {
+  const col1 = foliageColors[seed % foliageColors.length]
+  const col2 = foliageColors[(seed + 2) % foliageColors.length]
+  craft.withFrame({x, y, z}, () => {
+    // Organic draping foliage cluster + swaying trailing vines (fine LOD)
+    craft.displacedDome(width * .55, length * .36, .16, 6, 3, {
+      color: col1,
+      surface: finishes.leaf,
+      wobble: .22,
+      phase: seed * 1.7,
+      aoBottom: .56,
+      aoTop: .96,
+      motion: .22
+    })
+    for (let k = -1; k <= 1; k++) {
+      const vx = k * width * .26
+      const vLen = length * (.75 + ((seed + k + 3) % 3) * .16)
+      craft.grid(1, 3, {
+        color: k === 0 ? col2 : col1,
+        surface: finishes.leaf,
+        doubleSided: true,
+        fine: true
+      }, (u, v, o) => {
+        const w = .14 * (1 - v * .55)
+        o.x = vx + (u - .5) * 2 * w + sin(v * PI + seed + k) * .04
+        o.y = -v * vLen
+        o.z = .07 + sin(v * PI * .7) * .08
+        o.ao = .62 + .34 * (1 - v * .35)
+        o.motion = .15 + .55 * v * v
+      })
+    }
+  })
 }
 
 function addUtilityPole(obj, x, baseY, z, h = 7.4, yaw = 0) {
@@ -280,6 +306,16 @@ export function createTerrain({ground, objects, home, layout}) {
   const westMinX = -SIDE / 2
   const lanterns=[]
   const obj = shapes(objects,home?.environment,lanterns)
+  const craft = createMeshBuilder(objects, home?.environment, {
+    cellSize: 24,
+    farDist: 28,
+    tags,
+    lanterns,
+    casts: true,
+    clock: home?.clock,
+    wind: home?.wind,
+    seed: 503
+  })
   const stoneLightTex = makeAshlarFlagstoneTexture({tone: 'hill'})
   const stoneDarkTex = makeAshlarFlagstoneTexture({tone: 'hill-lane'})
   const waterfrontTex = makeAshlarFlagstoneTexture({tone: 'waterfront'})
@@ -294,8 +330,8 @@ export function createTerrain({ground, objects, home, layout}) {
   // =========================================================================
   // Upper street warm Kamakura wooden streetlamps (placed cleanly along Z = -44.15 / -35.85)
   for (let lx = -4.0; lx < eastMaxX - 2.0; lx += 16.0) {
-    addKamakuraLamp(obj, objects, home, lx, HILL_Y, -44.15)
-    if (lx > 4.0) addKamakuraLamp(obj, objects, home, lx + 6.0, HILL_Y, -35.85)
+    addKamakuraLamp(craft, objects, home, lx, HILL_Y, -44.15)
+    if (lx > 4.0) addKamakuraLamp(craft, objects, home, lx + 6.0, HILL_Y, -35.85)
   }
 
   // Per-column T+1 street halves & unclaimed hill pads (yields cleanly to occupied shops with zero Z-fighting)
@@ -331,10 +367,17 @@ export function createTerrain({ground, objects, home, layout}) {
   obj.box(0, (HILL_Y - .8) / 2, -29.82, SIDE, HILL_Y + .8, 11.64, stoneDark)
   addTiledWetPlane(ground, home, -8.0, 8.0, -35.64, -24.0, HILL_Y + .005, stoneLightTex, 5.8, true)
   for (const bz of [-33.2, -30.0, -26.8]) {
-    obj.cyl(-7.15, HILL_Y + .36, bz, .16, .72, stoneMid)
-    obj.cyl(-7.15, HILL_Y + .74, bz, .18, .06, stoneLight)
+    craft.withFrame({x: -7.15, y: HILL_Y, z: bz}, () => {
+      craft.lathe([
+        [.19, 0, .62],
+        [.16, .66, .92],
+        [.19, .72, 1],
+        [.14, .78, 1],
+        [0, .80, 1]
+      ], 10, {color: stoneMid, surface: finishes.stone})
+    })
   }
-  addStoneLantern(obj, objects, home, -5.2, HILL_Y, -26.0)
+  addStoneLantern(craft, objects, home, -5.2, HILL_Y, -26.0)
 
   // West Hillside Garden (X in [-8.0, 2.95], Z in [-24.0, -12.0], y = +4.2m) directly behind 月見マート
   obj.box((-8.0 + 2.95) / 2, (HILL_Y - .8) / 2, -18.0, 10.95, HILL_Y + .8, 12.0, stoneDark)
@@ -343,13 +386,13 @@ export function createTerrain({ground, objects, home, layout}) {
   obj.spanZBox(2.92, HILL_Y - .02, -24.0, CLIFF_Z, .22, .12, stoneLight)
   addRailSegment(obj, westMinX + .15, 2.95, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
   addZRailSegment(obj, 2.95, -24.0, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
-  addHillsideTree(obj, -6.2, HILL_Y, -16.2, 4.3, 11)
-  addHillsideTree(obj, -5.6, HILL_Y, -21.2, 3.9, 12)
-  addHydrangeaBush(obj, -3.5, HILL_Y, -12.9, .78, 13)
-  addHydrangeaBush(obj, .4, HILL_Y, -12.85, .82, 14)
-  addHydrangeaBush(obj, 2.1, HILL_Y, -15.2, .72, 15)
-  addHydrangeaBush(obj, 2.1, HILL_Y, -19.2, .68, 16)
-  addStoneLantern(obj, objects, home, -1.6, HILL_Y, -14.2)
+  addHillsideTree(craft, -6.2, HILL_Y, -16.2, 4.3, 11)
+  addHillsideTree(craft, -5.6, HILL_Y, -21.2, 3.9, 12)
+  addHydrangeaBush(craft, -3.5, HILL_Y, -12.9, .78, 13)
+  addHydrangeaBush(craft, .4, HILL_Y, -12.85, .82, 14)
+  addHydrangeaBush(craft, 2.1, HILL_Y, -15.2, .72, 15)
+  addHydrangeaBush(craft, 2.1, HILL_Y, -19.2, .68, 16)
+  addStoneLantern(craft, objects, home, -1.6, HILL_Y, -14.2)
 
   // (1, -2) + Extended Center Overlook Terrace「月见展望台」(X in [9.4, 24.4], Z in [-35.64, -12.0], y = +4.2m)
   obj.box(16, (HILL_Y - .8) / 2, -29.82, SIDE, HILL_Y + .8, 11.64, stoneDark)
@@ -371,18 +414,28 @@ export function createTerrain({ground, objects, home, layout}) {
   // Sleek dark wood & iron cliff safety railings along front edge Z = -12.05 & west edge X = 9.48
   addRailSegment(obj, 9.48, 24.45, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
   addZRailSegment(obj, 9.48, -24.0, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
-  // Two cozy south-facing Kamakura wooden benches overlooking Sonder & the Scramble crossing (leaving Z in [-15.4, -12.4] clear)
+  // Two cozy south-facing Kamakura beveled cedar benches overlooking Sonder & the Scramble crossing
   for (const bx of [13.8, 19.6]) {
-    obj.box(bx, HILL_Y + .44, -16.2, 2.35, .08, .54, cedar)
-    obj.box(bx, HILL_Y + .78, -16.46, 2.35, .42, .07, cedar)
+    craft.bevelBox(bx, HILL_Y + .44, -16.2, 2.35, .085, .54, {
+      color: cedar, surface: finishes.wood, bevel: .018, aoBottom: .72, aoTop: 1
+    })
+    craft.bevelBox(bx, HILL_Y + .78, -16.46, 2.35, .42, .075, {
+      color: cedar, surface: finishes.wood, bevel: .016, rx: -.12, aoBottom: .78, aoTop: 1
+    })
     for (const sx of [-.92, .92]) {
-      obj.box(bx + sx, HILL_Y + .24, -16.2, .1, .44, .48, ink)
+      craft.bevelBox(bx + sx, HILL_Y + .24, -16.2, .10, .44, .48, {
+        color: ink, surface: finishes.iron, bevel: .012, aoBottom: .58, aoTop: .92
+      })
     }
   }
-  // Warm ground deck lanterns framing the cliff overlook
+  // Warm beveled cedar ground deck lanterns framing the cliff overlook
   for (const [lx, lz] of [[10.1, -12.55], [23.7, -12.55], [10.1, -23.5]]) {
-    obj.box(lx, HILL_Y + .28, lz, .28, .52, .28, cedarDark)
-    obj.box(lx, HILL_Y + .34, lz, .2, .26, .2, warmBulb)
+    craft.bevelBox(lx, HILL_Y + .28, lz, .28, .52, .28, {
+      color: cedarDark, surface: finishes.wood, bevel: .022, aoBottom: .60, aoTop: .96
+    })
+    craft.bevelBox(lx, HILL_Y + .34, lz, .20, .26, .20, {
+      color: warmBulb, surface: finishes.bulb, bevel: .015, aoBottom: 1, aoTop: 1
+    })
     objects.add(makeGlowSprite(home, 0xffb357, lx, HILL_Y + .38, lz, 2.1, .48))
   }
 
@@ -393,21 +446,25 @@ export function createTerrain({ground, objects, home, layout}) {
   obj.spanZBox(40.2, HILL_Y - .02, -24.0, CLIFF_Z, .22, .12, stoneLight)
   addRailSegment(obj, 24.45, 40.25, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
   addZRailSegment(obj, 40.25, -24.0, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
-  // Stone stepping path linking 月见展望台 smoothly east toward hill-s2 & 小稻荷鸟居
+  // Beveled stepping stone path linking 月见展望台 smoothly east toward hill-s2 & 小稻荷鸟居
   for (let sx = 25.4; sx <= 38.2; sx += 1.6) {
-    obj.box(sx, HILL_Y + .02, -19.8, .92, .03, 1.35, stoneMid)
+    craft.bevelBox(sx, HILL_Y + .022, -19.8, .92, .045, 1.35, {
+      color: stoneMid, surface: finishes.stone, bevel: .025, aoBottom: .62, aoTop: 1, skipBottom: true
+    })
   }
   for (let sz = -21.2; sz >= -23.4; sz -= 1.35) {
-    obj.box(38.0, HILL_Y + .02, sz, 1.35, .03, .85, stoneMid)
+    craft.bevelBox(38.0, HILL_Y + .022, sz, 1.35, .045, .85, {
+      color: stoneMid, surface: finishes.stone, bevel: .025, aoBottom: .62, aoTop: 1, skipBottom: true
+    })
   }
-  addHillsideTree(obj, 28.6, HILL_Y, -15.2, 4.4, 21)
-  addHillsideTree(obj, 35.8, HILL_Y, -14.8, 4.1, 22)
-  addHydrangeaBush(obj, 26.2, HILL_Y, -12.9, .78, 23)
-  addHydrangeaBush(obj, 30.2, HILL_Y, -12.85, .84, 24)
-  addHydrangeaBush(obj, 34.4, HILL_Y, -12.9, .76, 25)
-  addHydrangeaBush(obj, 38.6, HILL_Y, -13.1, .8, 26)
-  addHydrangeaBush(obj, 39.3, HILL_Y, -17.0, .68, 27)
-  addStoneLantern(obj, objects, home, 32.2, HILL_Y, -14.4)
+  addHillsideTree(craft, 28.6, HILL_Y, -15.2, 4.4, 21)
+  addHillsideTree(craft, 35.8, HILL_Y, -14.8, 4.1, 22)
+  addHydrangeaBush(craft, 26.2, HILL_Y, -12.9, .78, 23)
+  addHydrangeaBush(craft, 30.2, HILL_Y, -12.85, .84, 24)
+  addHydrangeaBush(craft, 34.4, HILL_Y, -12.9, .76, 25)
+  addHydrangeaBush(craft, 38.6, HILL_Y, -13.1, .8, 26)
+  addHydrangeaBush(craft, 39.3, HILL_Y, -17.0, .68, 27)
+  addStoneLantern(craft, objects, home, 32.2, HILL_Y, -14.4)
 
   // (3, -2) 小稻荷鸟居出口 (X in [40, 56], Z in [-35.64, -24.0]) + Far East Terrace (X in [44.75, eastMaxX], Z in [-24.0, -12.0])
   obj.box(48, (HILL_Y - .8) / 2, -29.82, SIDE, HILL_Y + .8, 11.64, stoneDark)
@@ -419,28 +476,30 @@ export function createTerrain({ground, objects, home, layout}) {
   obj.spanZBox(44.8, HILL_Y - .02, -24.0, CLIFF_Z, .22, .12, stoneLight)
   addRailSegment(obj, 44.75, eastMaxX - .15, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
   addZRailSegment(obj, 44.75, -24.0, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
-  addStoneLantern(obj, objects, home, 47.2, HILL_Y, -14.2)
+  addStoneLantern(craft, objects, home, 47.2, HILL_Y, -14.2)
   for (let fx = 46.8; fx < eastMaxX - 1.5; fx += 4.2) {
-    addHydrangeaBush(obj, fx, HILL_Y, -12.9, .78, 30 + Math.round(fx))
+    addHydrangeaBush(craft, fx, HILL_Y, -12.9, .78, 30 + Math.round(fx))
   }
   for (let fx = 52.2; fx < eastMaxX - 2.0; fx += 10.0) {
-    addHillsideTree(obj, fx, HILL_Y, -15.8, 4.1, 35 + Math.round(fx))
+    addHillsideTree(craft, fx, HILL_Y, -15.8, 4.1, 35 + Math.round(fx))
   }
 
   // Iconic Vermilion Inari Torii Gates brought into immediate sightline:
   // Torii Gate #1 straddles upper-mid 石阶横丁 steps at Z = -18.5 (y ≈ +2.76m)
   // Torii Gate #2 crowns the top landing at Z = -24.5 (y = +4.2m) flanked by twin carved stone lanterns
-  addToriiGate(obj, 42.5, HILL_Y * (10.5 / 16.0), -18.5)
-  addToriiGate(obj, 42.5, HILL_Y, -24.5)
-  addStoneLantern(obj, objects, home, 39.2, HILL_Y, -24.2)
-  addStoneLantern(obj, objects, home, 45.8, HILL_Y, -24.2)
-  // Stepping stone accents leading north to the Upper Stone Street & lush rockery east
+  addToriiGate(craft, 42.5, HILL_Y * (10.5 / 16.0), -18.5)
+  addToriiGate(craft, 42.5, HILL_Y, -24.5)
+  addStoneLantern(craft, objects, home, 39.2, HILL_Y, -24.2)
+  addStoneLantern(craft, objects, home, 45.8, HILL_Y, -24.2)
+  // Beveled stepping stone accents leading north to the Upper Stone Street & lush rockery east
   for (let sz = -25.4; sz >= -35.0; sz -= 1.55) {
-    obj.box(42.5, HILL_Y + .02, sz, 2.2, .03, .72, stoneMid)
+    craft.bevelBox(42.5, HILL_Y + .022, sz, 2.2, .045, .72, {
+      color: stoneMid, surface: finishes.stone, bevel: .022, aoBottom: .64, aoTop: 1, skipBottom: true
+    })
   }
-  addHydrangeaBush(obj, 49.5, HILL_Y, -26.4, .82, 31)
-  addHydrangeaBush(obj, 52.8, HILL_Y, -28.0, .75, 32)
-  addHillsideTree(obj, 53.4, HILL_Y, -25.6, 3.9, 33)
+  addHydrangeaBush(craft, 49.5, HILL_Y, -26.4, .82, 31)
+  addHydrangeaBush(craft, 52.8, HILL_Y, -28.0, .75, 32)
+  addHillsideTree(craft, 53.4, HILL_Y, -25.6, 3.9, 33)
 
   // =========================================================================
   // 2. z = -1 北坡过渡带 (Z in [-24, -8], rising 0.0m -> +4.2m, grade = 14.7 deg)
@@ -479,7 +538,7 @@ export function createTerrain({ground, objects, home, layout}) {
   obj.box(SLOPE_ROAD_X1 + .1, HILL_Y / 2 + .1, -16.0, .2, .22, slopeLen, stoneLight, slopeAngle, 0, 0)
   for (const lz of [-12.5, -20.5]) {
     const ly = HILL_Y * ((-8.0 - lz) / 16.0)
-    addKamakuraLamp(obj, objects, home, SLOPE_ROAD_X1 + .08, ly, lz)
+    addKamakuraLamp(craft, objects, home, SLOPE_ROAD_X1 + .08, ly, lz)
   }
 
   // Two uphill utility poles + sagging catenary wires rising smoothly from Lot 0 onto Tsukimi Hill (y = +4.2m)
@@ -508,8 +567,10 @@ export function createTerrain({ground, objects, home, layout}) {
   for (let i = 0; i < sideSteps; i++) {
     const cz = sideZ0 - (i + .5) * sideTread
     const topY = (i + 1) * sideRise
-    const h = topY + .6
-    obj.box(sideCX, -.6 + h / 2, cz, sideW, h, sideTread + .02, i % 2 ? stoneMid : stoneLight,0,0,0,finishes.step)
+    const treadH = .21
+    const baseH = max(.1, topY - treadH + .64)
+    obj.box(sideCX, -.6 + baseH / 2, cz, sideW - .02, baseH, sideTread + .01, stoneDark)
+    obj.step(sideCX, topY - treadH / 2, cz, sideW, treadH, sideTread + .02, i % 2 ? stoneMid : stoneLight, 0, 0, 0, finishes.step)
     // Recessed warm amber LED step riser strip
     obj.box(sideCX, topY - .038, cz + sideTread / 2 + .01, sideW - .24, .042, .035, warmLed)
   }
@@ -530,23 +591,27 @@ export function createTerrain({ground, objects, home, layout}) {
   for (let i = 0; i < alleySteps; i++) {
     const cz = -8.0 - (i + .5) * alleyTread
     const topY = (i + 1) * alleyRise
-    const h = topY + .6
+    const treadH = .21
+    const baseH = max(.1, topY - treadH + .64)
     // Mid-landing (踊り場) stone highlight on steps 10-11
     const stepColor = (i === 10 || i === 11) ? stoneLight : (i % 2 ? stoneMid : mossStone)
-    obj.box(alleyCX, -.6 + h / 2, cz, alleyW, h, alleyTread + .02, stepColor,0,0,0,finishes.step)
+    obj.box(alleyCX, -.6 + baseH / 2, cz, alleyW - .02, baseH, alleyTread + .01, stoneDark)
+    obj.step(alleyCX, topY - treadH / 2, cz, alleyW, treadH, alleyTread + .02, stepColor, 0, 0, 0, finishes.step)
     obj.box(alleyCX, topY - .038, cz + alleyTread / 2 + .01, alleyW - .45, .038, .035, warmLed)
   }
-  // Mossy cut-stone cheek walls + dark metal side handrails on both sides of 石阶横丁
+  // Mossy cut-stone cheek walls + beveled coping + dark metal side handrails on both sides of 石阶横丁
   for (const [cx, hx] of [[STAIR_ALLEY_X0 - .18, STAIR_ALLEY_X0 + .08], [STAIR_ALLEY_X1 + .18, STAIR_ALLEY_X1 - .08]]) {
     obj.box(cx, HILL_Y / 2 + .28, -16.0, .36, .95, slopeLen, stoneDark, slopeAngle, 0, 0)
-    obj.box(cx, HILL_Y / 2 + .78, -16.0, .42, .09, slopeLen, stoneLight, slopeAngle, 0, 0)
+    craft.bevelBox(cx, HILL_Y / 2 + .78, -16.0, .44, .10, slopeLen, {
+      color: stoneLight, surface: finishes.stone, rx: slopeAngle, bevel: .022, aoBottom: .74, aoTop: 1
+    })
     obj.box(hx, HILL_Y / 2 + .92, -16.0, .06, .06, slopeLen, ink, slopeAngle, 0, 0)
     for (let i = 0; i <= 6; i++) {
       const t = i / 6
       obj.box(hx, HILL_Y * t + .46, -8.0 - 16.0 * t, .05, .92, .05, ink)
     }
   }
-  // 4 warm hanging Japanese paper lanterns (提灯) + lush hydrangeas spilling over cheek walls
+  // 4 warm hanging Japanese paper lanterns (提灯) with lathe oval globes + lush hydrangeas spilling over cheek walls
   for (const [idx, [lx, lz]] of [
     [STAIR_ALLEY_X0 - .12, -10.4],
     [STAIR_ALLEY_X1 + .12, -14.2],
@@ -557,14 +622,34 @@ export function createTerrain({ground, objects, home, layout}) {
     const dir = lx < alleyCX ? 1 : -1
     obj.cyl(lx, baseY + 1.45, lz, .045, 2.75, ink)
     obj.box(lx + dir * .24, baseY + 2.74, lz, .52, .05, .05, ink)
-    // Hanging glowing chochin lantern
-    lanterns.push(new T.Vector3(lx+dir*.44,baseY+2.46,lz))
-    obj.cyl(lx + dir * .44, baseY + 2.46, lz, .15, .38, 0xffd584)
-    obj.cyl(lx + dir * .44, baseY + 2.66, lz, .11, .05, vermilionDark)
-    obj.cyl(lx + dir * .44, baseY + 2.26, lz, .11, .05, vermilionDark)
-    objects.add(makeGlowSprite(home, 0xffa648, lx + dir * .44, baseY + 2.46, lz, 2.5, .56))
-    // Hydrangea spilling over cheek wall from upper terrace
-    addHydrangeaBush(obj, lx - dir * .55, max(baseY + .55, HILL_Y - .35), lz, .68, 50 + idx)
+    // Hanging glowing chochin lantern (authentic curved lathe globe with subtle wind sway)
+    const cx = lx + dir * .44, cy = baseY + 2.46
+    lanterns.push(new T.Vector3(cx, cy, lz))
+    craft.withFrame({x: cx, y: cy, z: lz}, () => {
+      craft.lathe([
+        [.09, -.21, .92, .22],
+        [.155, -.13, .98, .18],
+        [.175, 0, 1, .14],
+        [.155, .13, .98, .10],
+        [.09, .21, .92, .06]
+      ], 12, {color: 0xffd584, surface: finishes.bulb})
+      craft.lathe([
+        [.10, .19, .78, .05],
+        [.125, .21, .92, .04],
+        [.11, .25, .96, .02],
+        [0, .26, .96, .01]
+      ], 10, {color: vermilionDark, surface: finishes.lacquer, fine: true})
+      craft.lathe([
+        [0, -.25, .74, .24],
+        [.11, -.24, .82, .24],
+        [.12, -.20, .88, .22],
+        [.095, -.19, .86, .22]
+      ], 10, {color: vermilionDark, surface: finishes.lacquer, fine: true})
+    })
+    objects.add(makeGlowSprite(home, 0xffa648, cx, cy, lz, 2.5, .56))
+    // Hydrangea perched cleanly on upper terrace / mid-ledge without clipping the side retaining face
+    const bushY = lz <= CLIFF_Z ? HILL_Y + .02 : max(baseY + .55, 2.15)
+    addHydrangeaBush(craft, lx - dir * .96, bushY, lz, .62, 50 + idx)
   }
 
   // 2D. Close, Dramatic 2-Tier Cut-Stone Retaining Wall (切石石垣) Right Behind z = 0 Shops (Z in [-12.0, -8.3], y: -0.8 -> +4.2m)
@@ -601,21 +686,30 @@ export function createTerrain({ground, objects, home, layout}) {
     upperFace.rotation.x = -.08
     objects.add(upperFace)
 
-    // Dense, lush continuous hedge of vibrant blue/violet/periwinkle hydrangeas (紫阳花) & cascading ivy on y = +2.1m ledge
+    // Subtle chamfered stone masonry buttress pilaster blocks breaking up long battered retaining faces
+    for (let bx = x0 + 2.4; bx < x1 - 1.8; bx += 7.2) {
+      craft.bevelBox(bx, .98, -8.32, .56, 2.2, .18, {
+        color: stoneMid, surface: finishes.stone, rx: -.08, bevel: .035, aoBottom: .58, aoTop: .94
+      })
+      craft.bevelBox(bx, 3.12, -10.02, .52, 2.1, .16, {
+        color: stoneMid, surface: finishes.stone, rx: -.08, bevel: .032, aoBottom: .64, aoTop: .96
+      })
+    }
+
+    // Dense, lush continuous hedge of vibrant blue/violet/periwinkle hydrangeas (紫阳花) & organic cascading ivy on y = +2.1m ledge
     let plantIdx = 0
     for (let px = x0 + .85; px < x1 - .65; px += 1.75) {
       plantIdx++
       const seed = spanIdx * 200 + plantIdx
-      addHydrangeaBush(obj, px, 2.15, -9.45 - (plantIdx % 2) * .28, .64 + (plantIdx % 3) * .09, seed)
-      // Cascading green ivy draping down the lower battered cut-stone masonry
+      addHydrangeaBush(craft, px, 2.15, -9.45 - (plantIdx % 2) * .28, .64 + (plantIdx % 3) * .09, seed)
+      // Organic cascading green ivy draping down the lower battered cut-stone masonry
       if (plantIdx % 2 === 0) {
-        obj.box(px + .25, 1.62, -8.34, .64, .98, .15, foliageColors[plantIdx % foliageColors.length])
-        obj.box(px + .42, 1.08, -8.28, .4, .74, .12, foliageColors[(plantIdx + 2) % foliageColors.length])
+        addCascadingIvy(craft, px + .25, 2.02, -8.32, .72, 1.15, seed)
       }
       // Upper crown hydrangea accents & ivy peeking below the +4.2m cliff railing
       if (plantIdx % 2 === 1) {
-        addHydrangeaBush(obj, px + .3, HILL_Y - .05, -11.35, .56 + (plantIdx % 2) * .08, seed + 53)
-        obj.box(px - .15, 3.68, -10.0, .55, .82, .14, foliageColors[(plantIdx + 1) % foliageColors.length])
+        addHydrangeaBush(craft, px + .3, HILL_Y - .05, -11.35, .56 + (plantIdx % 2) * .08, seed + 53)
+        addCascadingIvy(craft, px - .15, 4.02, -10.0, .60, .88, seed + 19)
       }
     }
   }
@@ -686,6 +780,7 @@ export function createTerrain({ground, objects, home, layout}) {
   }
 
   obj.finish()
+  craft.finish()
   stoneLightTex.dispose()
   stoneDarkTex.dispose()
   waterfrontTex.dispose()

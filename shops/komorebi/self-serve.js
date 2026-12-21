@@ -261,11 +261,13 @@ function softServe(station,flavor,x){
   })
   const pilot=mesh(port,'Sonder / status '+flavor,new T.CircleGeometry(.006,16),{color:0x79e7ad},0,1.691,.109)
   const cradle=group(port,'sonder-cradle-'+flavor,0,.965,.145)
+  cradle.userData.moving=true
   const m=joinery(cradle)
   m.ring(0,.055,0,.028,.004,steel);m.cyl(0,.008,0,.057,.012,rim)
   for(const d of [-1,1])m.box(.025*d,.031,0,.005,.043,.006,steel)
   m.finish('Sonder / cone stand')
   const lever=group(port,'soft-serve handle',0,1.41,.195)
+  lever.userData.moving=true
   const b=joinery(lever)
   b.cyl(0,.033,.018,.007,.065,steel,[.49,0,0])
   b.box(0,.068,.038,.123,.033,.036,original?cream:pink,.012)
@@ -273,6 +275,7 @@ function softServe(station,flavor,x){
   for(const side of [-1,1])b.cyl(.061*side,.068,.038,.014,.006,steel,[0,0,PI/2])
   const handle=b.finish('sonder-handle-'+flavor)
   const cone=group(port,'Sonder / waffle cone',0,.965,.145)
+  cone.userData.moving=true
   const target=coneModel(cone,flavor)
   const fill=swirl(cone,flavor)
   const base=mesh(cone,'milk heart',new T.CylinderGeometry(.045,.046,.028,22),{color:original?cream:pink},0,.157,0)
@@ -282,11 +285,13 @@ function softServe(station,flavor,x){
     heart.scale.y=Math.max(.001,u);heart.position.y=.164+.053*u
   }
   const stem=mesh(port,'dispenser lift',new T.CylinderGeometry(.014,.016,1,10),{color:0x958372},0,.964,.145)
+  stem.userData.moving=true
   function support(){
     const h=cradle.position.y-.959
     stem.position.copy(cradle.position);stem.position.y-=h*.5;stem.scale.y=h
   }
   const strand=mesh(port,'soft-serve thread',new T.CylinderGeometry(.014,.015,1,10),{color:original?cream:pink},0,1.2,.145)
+  strand.userData.moving=true
   const label=original?'原味':'草莓味'
   return {
     port,select,handle,target,vessel:cone,nozzle,top:cone.getObjectByName('sonder-swirl-'+flavor),
@@ -372,6 +377,7 @@ function waterStation(parent,suffix,x,y,z,yaw){
     {color:0xe9cd77,transparent:true,opacity:.32,depthWrite:false},0,.296,0)
   water.renderOrder=1;select.renderOrder=2
   const knob=group(port,'Sonder / spigot handle',0,.28,.201)
+  knob.userData.moving=true
   const brass=joinery(knob)
   brass.box(0,.009,.002,.088,.02,.036,green,.006)
   brass.box(0,.02,.004,.052,.002,.011,steel)
@@ -384,6 +390,7 @@ function waterStation(parent,suffix,x,y,z,yaw){
   cups.ring(sx,.062,sz,.041,.002,0xd7a878)
   const stack=cups.finish('sonder-stack'+suffix)
   const cup=group(port,'Sonder / loose paper cup'+suffix,sx,.101,sz)
+  cup.userData.moving=true
   const paper=joinery(cup)
   paper.turned(0,0,0,[[0,0],[.031,0],[.043,.102],[.04,.102],[.029,.003],[0,.003]],0xfff3d9)
   paper.ring(0,.101,0,.0425,.0024,0xffeed1)
@@ -393,6 +400,7 @@ function waterStation(parent,suffix,x,y,z,yaw){
   const liquid=mesh(cup,'sonder-fill'+suffix,new T.CylinderGeometry(.039,.029,1,24),{color:0xf2d27c},0,.04,0)
   const stream=mesh(port,'sonder-stream'+suffix,new T.CylinderGeometry(.004,.005,1,8),
     {color:0xd9f3f4,transparent:true,opacity:.84,depthWrite:false},0,.15,.223)
+  stream.userData.moving=true
   function volume(h){
     liquid.visible=h>.003;liquid.position.y=.003+h*.5
     liquid.scale.set(.73+.27*h/.089,Math.max(.001,h),.73+.27*h/.089)

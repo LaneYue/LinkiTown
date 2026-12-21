@@ -26,7 +26,7 @@ export function createEnvironment(id,{shadows=false,layout}={}){
     uSun:{value:new Vector3(-.62,.86,.35).normalize()},
     uSunDepth:{value:null},uSunMatrix:{value:new Matrix4()},uShadowTexel:{value:0},
     uContact:{value:1},uCast:{value:1},uPrecipitation:{value:0},
-    uWaves:{value:1},
+    uWaves:{value:1},uTime:{value:0},uWind:{value:1},
     uEV:{value:0},uGrade:{value:1},uBloom:{value:1},uFocusMetres:{value:0},
     uSunColor:{value:new Vector3()},uSkyLight:{value:new Vector3()},uBounce:{value:new Vector3()},
     uDay:{value:0},uLamps:{value:0},uWet:{value:0},
@@ -60,5 +60,8 @@ export function createEnvironment(id,{shadows=false,layout}={}){
     get wetness(){return uniforms.uWet.value},
     get rain(){return uniforms.uPrecipitation.value}
   })
-  return {uniforms,weather,shadows,probes,select,turnSun,get id(){return current},get profile(){return presets[current]}}
+  function dispose(){
+    probes?.dispose()
+  }
+  return {uniforms,weather,shadows,probes,select,turnSun,dispose,get id(){return current},get profile(){return presets[current]}}
 }

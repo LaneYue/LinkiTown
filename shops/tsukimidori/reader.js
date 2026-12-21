@@ -87,6 +87,7 @@ export function makeReader(h,ctx,z){
   // The side guards start at x=2.088. Keep the page buttons in front at every scale.
   const root=group(shop,'月見文庫 · 摊开的漫画',2.06,1.38,z)
   root.rotation.y=-PI/2
+  root.userData.moving=true
   let book=null,page=0,sheet,near=false
   const covers=[]
   function close(){

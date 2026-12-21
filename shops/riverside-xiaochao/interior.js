@@ -816,6 +816,7 @@ export function buildInterior(ctx) {
   // define the jaw, skull, cloth folds and cuffs; the glasses, rolled collar,
   // apron ties and dish towel remain individual pieces in a single skin batch.
   const cook=group(room,'Chef',X,0,-4.186), shirt=0xffefdc,skin=0xefaf7d,apron=0x253844
+  cook.userData.moving=true
   const hair=0x302329, rose=0xbf654c, piping=0x48606a
   function profile(points,s=16){
     const mesh=spin(points,s)
@@ -829,6 +830,7 @@ export function buildInterior(ctx) {
     shoes.push(flush(cook,'Cotton trousers'))
   }
   const lid=group(room,'Rice cooker • domed lid',riceX,1.236,riceZ)
+  lid.userData.moving=true
   cy(0,.003,0,.46,.025,.46,dim)
   cy(0,-.011,0,.406,.008,.406,shine)
   add(dish,0,.036,0,.451,.049,.451,shine,PI)
@@ -910,6 +912,7 @@ export function buildInterior(ctx) {
   }
   flush(eyes,'Eyes')
   const pan=group(room,'Tossing wok',X,1,Z)
+  pan.userData.moving=true
   const bowl=new T.LatheGeometry([[.0001,0],[.107,.009],[.184,.034],[.252,.079],[.297,.139],[.314,.179],[.314,.189],[.299,.189],[.285,.151],[.238,.091],[.181,.054],[.102,.022],[.0001,.014]].map(([x,y])=>new T.Vector2(x,y)),28)
   add(bowl,0,0,0,1,1,1,0x403944,0,0,0,false,STEEL)
   add(rim,0,.188,0,.63,.676,.63,steel)
@@ -921,6 +924,7 @@ export function buildInterior(ctx) {
   line(.37,.197,.016,.296,.161,.007,.033,iron)
   flush(pan,'Seasoned steel wok and wood grip')
   const effects=group(room,'Wok heat, ingredients and steam',X,1,Z)
+  effects.userData.moving=true
   const food=group(pan,'Hunan peppers in the pan')
   // A thin swirl of hot oil under irregular pork slices, diagonal chilli
   // sections and garlic. All visible ingredients move in the wok's frame.
@@ -984,6 +988,7 @@ export function buildInterior(ctx) {
   }
   const fire=flush(effects,'Blue gas jets • licking flames')
   const spoon=group(room,'Long-handled wok spatula')
+  spoon.userData.moving=true
   cy(0,.52,0,.019,.907,.019,steel)
   cy(0,.887,0,.037,.33,.037,oak)
   oval(0,.06,0,.104,.19,.03,shine)
@@ -993,15 +998,18 @@ export function buildInterior(ctx) {
   const arms=[]
   for(const s of [-1,1]){
     const upper=group(room,'Rolled sleeve')
+    upper.userData.moving=true
     add(sleeve,0,0,0,1,1,.961,shirt,0,0,0,false,LIME)
     add(band,0,.84,0,.17,.061,.162,0xdfd1c2)
     add(band,0,.89,0,.169,.051,.163,shirt)
     add(band,0,.932,0,.167,.032,.163,red)
     flush(upper,'Cuffed cotton sleeve')
     const lower=group(room,'Forearm')
+    lower.userData.moving=true
     add(forearm,0,0,0,1,1,.981,skin)
     flush(lower,'Tapered forearm')
     const palm=group(room,'Grip')
+    palm.userData.moving=true
     if(s<0){
       // Left grip follows the wood handle in the pan's frame.
       add(bean,0,.013,-.013,.109,.083,.095,skin,.22)
@@ -1040,6 +1048,7 @@ export function buildInterior(ctx) {
     effects.add(puff);steam.push(puff)
   }
   const riceSteam=group(room,'Fresh rice steam',riceX,1.21,riceZ)
+  riceSteam.userData.moving=true
   for(let i=0;i<5;i++){
     const puff=new T.Mesh(haze,hazeMat)
     puff.rotation.y=-.43+.35*sin(i)

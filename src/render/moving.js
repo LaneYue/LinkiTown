@@ -62,29 +62,61 @@ export function movingMaterial(environment){
 
 // The receiver moves with its parent. One feathered footprint on the known
 // ground plane avoids a second shadow map and is never part of picking.
-export function addContact(parent,environment,width,length,height){
+export function addContact(parent,environment,width,length,height,{clipX}={}){
   if(!environment)return
+  const defines=clipX?{CLIP_X:1}:{}
+  const uniforms={
+    ...T.UniformsUtils.clone(T.UniformsLib.fog),
+    uContact:environment.uniforms.uContact
+  }
+  if(clipX)uniforms.uClipX={value:new T.Vector2(clipX[0],clipX[1])}
   const contact=new T.Mesh(new T.PlaneGeometry(width,length),new T.ShaderMaterial({
     name:'ground-contact',
-    uniforms:{uContact:environment.uniforms.uContact},
-    transparent:true,depthWrite:false,clipping:true,
+    defines,uniforms,
+    transparent:true,depthWrite:false,fog:true,clipping:true,
     vertexShader:`
+      #include <common>
+      #include <fog_pars_vertex>
       #include <clipping_planes_pars_vertex>
       varying vec2 p;
+      #ifdef CLIP_X
+        varying float worldX;
+      #endif
       void main(){
         p=uv*2.-1.;
+        #ifdef CLIP_X
+          worldX=(modelMatrix*vec4(position,1.)).x;
+        #endif
         vec4 mvPosition=modelViewMatrix*vec4(position,1.);
         gl_Position=projectionMatrix*mvPosition;
+        #include <fog_vertex>
         #include <clipping_planes_vertex>
       }`,
     fragmentShader:`
+      #include <fog_pars_fragment>
       #include <clipping_planes_pars_fragment>
       varying vec2 p;
       uniform float uContact;
+      #ifdef CLIP_X
+        varying float worldX;
+        uniform vec2 uClipX;
+      #endif
       void main(){
         #include <clipping_planes_fragment>
         vec2 fade=1.-smoothstep(vec2(.32),vec2(1.),abs(p));
-        gl_FragColor=vec4(.006,.008,.015,.49*uContact*fade.x*fade.y);
+        float alpha=.49*uContact*fade.x*fade.y;
+        #ifdef CLIP_X
+          alpha*=smoothstep(uClipX.x,uClipX.x+.04,worldX)*(1.-smoothstep(uClipX.y-.04,uClipX.y,worldX));
+        #endif
+        #ifdef USE_FOG
+          #ifdef FOG_EXP2
+            float fogFactor=1.-exp(-fogDensity*fogDensity*vFogDepth*vFogDepth);
+          #else
+            float fogFactor=smoothstep(fogNear,fogFar,vFogDepth);
+          #endif
+          alpha*=1.-clamp(fogFactor,0.,1.);
+        #endif
+        gl_FragColor=vec4(.006,.008,.015,alpha);
       }`
   }))
   contact.name='ground-contact'
