@@ -194,3 +194,31 @@ test('低画质镜面只剔除远处细小零件，异常后恢复可见性与�
   pipeline.resize(1920,1080,2)
   assert.deepEqual([home.reflection.width,home.reflection.height],[576,324])
 })
+
+test('webglcontextrestored 触发镜面缓存失效并在 dispose 时解绑监听器',()=>{
+  const listeners=new Map()
+  const domElement={
+    addEventListener(type,fn){listeners.set(type,fn)},
+    removeEventListener(type,fn){if(listeners.get(type)===fn)listeners.delete(type)}
+  }
+  const env=createEnvironment('rain')
+  const {renderer,scene,home,frame,events}=fixture(env)
+  home.city.material={uniforms:{windows:{value:new T.Texture()}},dispose(){}}
+  renderer.domElement=domElement
+  const pipeline=createPipeline({renderer,scene,home,street:{
+    mirrorPass:enabled=>events.push(enabled?'hide':'restore'),
+    setReflectionMode:m=>events.push(m.mirrorY)
+  }})
+  assert.ok(listeners.has('webglcontextrestored'))
+  pipeline.render(frame)
+  events.length=0
+  // Within 84ms and static camera -> throttled
+  pipeline.render({...frame,ms:20})
+  assert.ok(!events.includes('street'))
+  // After webglcontextrestored -> immediately re-renders mirror even within 84ms
+  listeners.get('webglcontextrestored')()
+  pipeline.render({...frame,ms:30})
+  assert.ok(events.includes('street'))
+  pipeline.dispose()
+  assert.equal(listeners.has('webglcontextrestored'),false)
+})

@@ -23,6 +23,7 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     viewCamera=null
   }
   const world=createWorld(scene)
+  if(home&&!home.wind)home.wind={value:1}
   const tenants=new Map(catalog.map(shop=>[shop.meta.lot,shop]))
   const {minX,maxX,minZ,maxZ}=layout
   const emptyWalls=[]
@@ -201,6 +202,12 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   function updateShops(time,dt,walker,rainLevel){
     if(walker)current=layout.atWorld(walker.position.x,walker.position.z)??current
     const rm=Boolean(reducedMotion?.matches)
+    const windLevel=rm?0:.35+.65*T.MathUtils.clamp(rainLevel??0,0,1)
+    if(home?.environment?.uniforms){
+      home.environment.uniforms.uTime.value=time
+      home.environment.uniforms.uWind.value=windLevel
+    }
+    if(home?.wind)home.wind.value=windLevel
     canal?.update(time,rainLevel)
     horizon?.update(time,{reducedMotion:rm})
     if(worldRain && walker?.position && lastRainTime!==time){

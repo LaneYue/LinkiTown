@@ -1,4 +1,7 @@
 import {createBatches,palette} from '../render/instances.js'
+import {createMeshBuilder} from '../render/mesh-builder.js'
+import {finishes} from '../render/surface.js'
+import {buildOrganicTree,buildHydrangeaBush,buildStoneLantern,buildWeepingWillow,buildBambooCulm,buildTsukubaiBasin} from './craft.js'
 import * as T from 'three'
 import {SIDE, toWorld} from './layout.js'
 import {slotAt} from './town-plan.js'
@@ -185,7 +188,7 @@ function makeVendingTexture() {
   })
 }
 
-function makeLocalBuilder(plot, obj, objects, home, registerBox) {
+function makeLocalBuilder(plot, obj, craft, objects, home, registerBox) {
   const baseY = (plot.y ?? 0) + SIDEWALK
   const yaw = plot.yaw
   const cellKey = plot.col + ',' + plot.row
@@ -195,6 +198,13 @@ function makeLocalBuilder(plot, obj, objects, home, registerBox) {
   function lBox(lx, ly, lz, w, h, d, rgb, rx = 0, ry = 0, rz = 0) {
     const p = worldPt(lx, lz)
     obj.box(p.x, baseY + ly, p.z, w, h, d, rgb, rx, yaw + ry, rz)
+  }
+  function lBevel(lx, ly, lz, w, h, d, opts = {}) {
+    const p = worldPt(lx, lz)
+    craft.bevelBox(p.x, baseY + ly, p.z, w, h, d, {
+      ...opts,
+      ry: yaw + (opts.ry ?? 0)
+    })
   }
   function lCyl(lx, ly, lz, r, h, rgb, rx = 0, ry = 0, rz = 0) {
     const p = worldPt(lx, lz)
@@ -222,67 +232,78 @@ function makeLocalBuilder(plot, obj, objects, home, registerBox) {
       y1: baseY + h
     })
   }
-  return {baseY, yaw, worldPt, lBox, lCyl, lLeaf, lGlow, lSolid}
+  function lFrame(lx, ly, lz, fn, ry = 0) {
+    const p = worldPt(lx, lz)
+    craft.withFrame({x: p.x, y: baseY + ly, z: p.z, ry: yaw + ry}, fn)
+  }
+  return {baseY, yaw, craft, worldPt, lBox, lBevel, lCyl, lLeaf, lGlow, lSolid, lFrame}
 }
 
 function addHydrangea(b, lx, lz, radius = .64, seed = 1) {
-  let s = seed * 4391 + 29
-  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647)
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * PI * 2 + rand() * .4
-    const r = radius * (.34 + rand() * .4)
-    b.lLeaf(lx + cos(a) * r, radius * .32, lz + sin(a) * r, radius * .44, radius * .36, radius * .44, foliageColors[i % foliageColors.length], rand(), a)
-  }
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * PI * 2 + rand() * .5
-    const r = radius * (.22 + rand() * .52)
-    const fs = .15 + rand() * .1
-    b.lLeaf(lx + cos(a) * r, radius * (.52 + rand() * .32), lz + sin(a) * r, fs, fs * .9, fs, hydrangeaColors[(i + seed) % hydrangeaColors.length], rand(), a)
-  }
+  const p = b.worldPt(lx, lz)
+  buildHydrangeaBush(b.craft, p.x, b.baseY, p.z, {
+    radius,
+    seed,
+    foliageColors,
+    flowerColors: hydrangeaColors
+  })
 }
 
 function addGardenTree(b, lx, lz, h = 3.9, seed = 1) {
-  let s = seed * 7919 + 13
-  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647)
-  b.lCyl(lx, h * .4, lz, .13, h * .82, 0x4d3540)
-  for (let i = 0; i < 12; i++) {
-    const a = i * 2.4
-    const r = .26 + rand() * .74
-    const cy = h * .72 + (rand() - .25) * 1.0
-    const sz = .38 + rand() * .28
-    b.lLeaf(lx + cos(a) * r, cy, lz + sin(a) * r, sz, sz * 1.06, sz, foliageColors[i % foliageColors.length], rand(), a)
-  }
+  const p = b.worldPt(lx, lz)
+  buildOrganicTree(b.craft, p.x, b.baseY, p.z, {
+    height: h,
+    seed,
+    trunkRadius: .13,
+    barkColor: 0x4d3540,
+    foliageColors
+  })
 }
 
 function addStoneLantern(b, lx, lz) {
-  b.lBox(lx, .12, lz, .62, .24, .62, stoneDark)
-  b.lCyl(lx, .66, lz, .13, .88, stoneMid)
-  b.lBox(lx, 1.16, lz, .48, .11, .48, stoneLight)
-  b.lBox(lx, 1.39, lz, .38, .35, .38, stoneDark)
-  b.lBox(lx, 1.39, lz, .27, .24, .27, warmBulb)
-  b.lBox(lx, 1.66, lz, .72, .13, .72, stoneMid)
-  b.lBox(lx, 1.78, lz, .38, .11, .38, stoneLight)
+  const p = b.worldPt(lx, lz)
+  buildStoneLantern(b.craft, p.x, b.baseY, p.z, {
+    scale: .94,
+    stoneDark,
+    stoneMid,
+    stoneLight,
+    bulbColor: warmBulb
+  })
   b.lGlow(0xffb456, lx, 1.39, lz, 2.3, .55)
   b.lSolid(lx, lz, .66, .66, 1.8)
 }
 
 function addWeepingWillow(b, lx, lz, seed = 1) {
-  let s = seed * 9973 + 17
-  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647)
-  b.lCyl(lx, .16, lz, .44, .32, stoneMid)
-  b.lCyl(lx, 1.48, lz, .13, 2.75, 0x4b3b3c)
-  const greens = [0x1c5659, 0x246b62, 0x2f7d68, 0x3b8c6e]
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * PI * 2 + rand() * .3
-    const r = .45 + rand() * .9
-    const gx = lx + cos(a) * r
-    const gz = lz + sin(a) * r
-    const gy = 3.05 + (rand() - .35) * .6
-    b.lLeaf(gx, gy, gz, .36 + rand() * .18, .28 + rand() * .14, .36 + rand() * .18, greens[i % greens.length], rand(), a)
-    const fLen = 1.4 + rand() * 1.1
-    b.lBox(gx, gy - fLen * .5, gz, .055, fLen, .055, greens[(i + 1) % greens.length])
-  }
+  const p = b.worldPt(lx, lz)
+  buildWeepingWillow(b.craft, p.x, b.baseY, p.z, {
+    leanZ: 0,
+    seed,
+    barkColor: 0x4b3b3c,
+    planterColor: stoneMid
+  })
   b.lSolid(lx, lz, .9, .9, 2.2)
+}
+
+function addBollardLamp(b, lx, lz) {
+  b.lFrame(lx, 0, lz, () => {
+    b.craft.lathe([
+      [.14, 0, .58],
+      [.115, .50, .88],
+      [.125, .52, .94]
+    ], 10, {color: dark, surface: finishes.iron})
+    b.craft.lathe([
+      [.09, .52, 1],
+      [.09, .70, 1]
+    ], 10, {color: warmBulb, surface: finishes.bulb})
+    b.craft.lathe([
+      [.12, .70, .78],
+      [.135, .74, .96],
+      [.05, .79, 1],
+      [0, .81, 1]
+    ], 10, {color: dark, surface: finishes.iron, fine: true})
+  })
+  b.lGlow(0xffb456, lx, .62, lz, 1.85, .45)
+  b.lSolid(lx, lz, .32, .32, .8)
 }
 
 function buildHoarding(plot, slot, b, objects, home, pickTargets) {
@@ -295,9 +316,13 @@ function buildHoarding(plot, slot, b, objects, home, pickTargets) {
   // Left & right cedar plank walls
   b.lBox(-w / 2, h / 2, cz, .14, h, d, cedar)
   b.lBox(w / 2, h / 2, cz, .14, h, d, cedar)
-  // Horizontal dark timber rails & corner string-light posts
+  // Horizontal dark timber rails, vertical plank battens & corner string-light posts
   for (const ry of [.42, 1.48, h + .04]) {
     b.lBox(0, ry, cz + d / 2 + .06, w + .1, .08, .08, cedarDark)
+  }
+  for (let bx = -w / 2 + .65; bx <= w / 2 - .6; bx += 1.3) {
+    if (abs(bx) < 1.4) continue
+    b.lBox(bx, h / 2, cz + d / 2 + .08, .065, h - .06, .04, cedarDark)
   }
   const corners = [[-w / 2, cz + d / 2], [w / 2, cz + d / 2], [-w / 2, cz - d / 2], [w / 2, cz - d / 2]]
   for (const [px, pz] of corners) {
@@ -495,35 +520,53 @@ function buildHillBambooGarden(plot, b, ground, home, bambooStoneTex, seed) {
   b.lBox(0, h / 2, -5.6, 11.4, h, .12, cedarDark)
   b.lBox(-5.6, h / 2, -1.8, .12, h, 7.6, cedarDark)
   b.lBox(5.6, h / 2, -1.8, .12, h, 7.6, cedarDark)
-  // Front wing fences leaving central 4.2m stone garden entrance wide open
+  // Front wing fences leaving central 4.2m stone garden entrance wide open + bamboo fence verticals
   b.lBox(-3.9, h / 2, 1.9, 3.4, h, .12, cedar)
   b.lBox(3.9, h / 2, 1.9, 3.4, h, .12, cedar)
+  b.lBox(-3.9, h + .03, 1.9, 3.5, .07, .16, cedarDark)
+  b.lBox(3.9, h + .03, 1.9, 3.5, .07, .16, cedarDark)
   for (const fx of [-5.6, -2.2, 2.2, 5.6]) b.lCyl(fx, .6, 1.9, .08, 1.2, cedarDark)
+  for (let bx = -5.2; bx <= 5.2; bx += 1.3) {
+    b.lCyl(bx, h / 2, -5.52, .045, h + .04, cedar)
+  }
+  for (let bz = -4.8; bz <= 1.2; bz += 1.5) {
+    b.lCyl(-5.52, h / 2, bz, .045, h + .04, cedar)
+    b.lCyl(5.52, h / 2, bz, .045, h + .04, cedar)
+  }
   b.lSolid(0, -5.6, 11.4, .25, 1.2)
   b.lSolid(-5.6, -1.8, .25, 7.6, 1.2)
   b.lSolid(5.6, -1.8, .25, 7.6, 1.2)
   b.lSolid(-3.9, 1.9, 3.4, .25, 1.2)
   b.lSolid(3.9, 1.9, 3.4, .25, 1.2)
 
-  // Irregular wet stepping stones (飛び石) winding gently into the bamboo court
-  for (const [sx, sz, sw, sd] of [
+  // Irregular beveled wet stepping stones (飛び石) winding gently into the bamboo court
+  for (const [idx, [sx, sz, sw, sd]] of [
     [0, 2.2, 1.1, .68], [-.35, 1.15, .95, .64], [.28, .1, 1.05, .66],
     [-.22, -.95, .92, .62], [.4, -1.95, 1.02, .68], [-.1, -3.0, 1.12, .72]
-  ]) {
-    b.lBox(sx, .025, sz, sw, .04, sd, stoneMid)
+  ].entries()) {
+    b.lBevel(sx, .025, sz, sw, .048, sd, {
+      color: stoneMid, surface: finishes.stone, bevel: .028, ry: ((idx % 3) - 1) * .08, aoBottom: .60, aoTop: 1, skipBottom: true
+    })
   }
 
-  // Clustered slender green bamboo stalks (竹林) along rear & flanks
+  // Clustered nodal slender green bamboo culms (竹林) with swaying leaf sprays along rear & flanks
   let s = seed * 6151 + 41
   const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647)
   const clusters = [[-4.1, -4.2], [-2.8, -4.6], [2.8, -4.4], [4.2, -3.6], [3.8, -.8], [-4.2, -.4]]
+  let bambooIdx = 0
   for (const [cx, cz] of clusters) {
     for (let k = 0; k < 3; k++) {
+      bambooIdx++
       const bx = cx + (rand() - .5) * 1.15
       const bz = cz + (rand() - .5) * 1.15
       const bh = 3.6 + rand() * 2.1
-      b.lCyl(bx, bh / 2, bz, .065, bh, k % 2 === 0 ? bambooGreen : bambooBright)
-      b.lLeaf(bx, bh - .3, bz, .55, .36, .55, foliageColors[k % foliageColors.length], rand(), k)
+      const wp = b.worldPt(bx, bz)
+      buildBambooCulm(b.craft, wp.x, b.baseY, wp.z, {
+        height: bh,
+        seed: seed * 29 + bambooIdx * 7,
+        stalkColor: k % 2 === 0 ? bambooGreen : bambooBright,
+        foliageColors
+      })
     }
   }
   b.lSolid(-3.6, -4.2, 2.4, 2.0, 3.0)
@@ -538,27 +581,31 @@ function buildHillBambooGarden(plot, b, ground, home, bambooStoneTex, seed) {
 }
 
 function buildHillPocketPark(plot, b, seed) {
-  // Open Kamakura stone pocket park with cedar benches, stone water basin (つくばい), bollards & evergreens
-  // Two warm cedar park benches facing inward
+  // Open Kamakura stone pocket park with beveled cedar benches, carved stone tsukubai basin, bollards & evergreens
   for (const [bx, rot] of [[-3.4, PI / 2], [3.4, -PI / 2]]) {
-    b.lBox(bx, .44, -.8, 2.3, .08, .54, cedar, 0, rot)
-    b.lBox(bx, .76, -.8, 2.3, .38, .07, cedar, 0, rot)
+    b.lBevel(bx, .44, -.8, 2.3, .085, .54, {
+      color: cedar, surface: finishes.wood, ry: rot, bevel: .018, aoBottom: .72, aoTop: 1
+    })
+    b.lBevel(bx, .76, -.8, 2.3, .38, .075, {
+      color: cedar, surface: finishes.wood, ry: rot, bevel: .016, aoBottom: .78, aoTop: 1
+    })
     b.lSolid(bx, -.8, .72, 2.35, 1.0)
   }
-  // Carved stone water basin (つくばい) + bamboo water spout at center-rear
-  b.lCyl(0, .38, -3.8, .58, .76, stoneDark)
-  b.lCyl(0, .77, -3.8, .44, .06, 0x265475)
-  b.lCyl(0, .82, -4.4, .055, .95, bambooGreen)
-  b.lBox(0, 1.12, -4.12, .07, .07, .62, bambooBright)
+  // Carved stone water basin (つくばい) + nodal bamboo spout at center-rear
+  b.lFrame(0, 0, -3.8, () => {
+    buildTsukubaiBasin(b.craft, 0, 0, 0, {
+      stoneDark,
+      waterColor: 0x265475,
+      bambooGreen,
+      bambooBright
+    })
+  })
   b.lSolid(0, -3.9, 1.25, 1.35, 1.2)
 
-  // Stone lantern + low warm path bollards
+  // Stone lantern + low warm lathe-capped path bollards
   addStoneLantern(b, 1.8, -3.6)
   for (const bx of [-4.4, 4.4]) {
-    b.lCyl(bx, .36, 2.2, .11, .72, dark)
-    b.lCyl(bx, .6, 2.2, .08, .18, warmBulb)
-    b.lGlow(0xffb456, bx, .62, 2.2, 1.8, .44)
-    b.lSolid(bx, 2.2, .32, .32, .8)
+    addBollardLamp(b, bx, 2.2)
   }
   // Misty evergreens & rear hydrangeas
   addGardenTree(b, -4.2, -4.4, 4.1, seed * 11 + 1)
@@ -586,40 +633,58 @@ function buildRiverWillowPlaza(plot, b, ground, home, timberTex, seed) {
   deckMesh.rotation.x = -PI / 2
   ground.add(deckMesh)
 
-  // Two wooden benches facing the illuminated canal (+Z local = north toward water)
+  // Two beveled wooden benches facing the illuminated canal (+Z local = north toward water)
   for (const bx of [-2.4, 1.6]) {
-    b.lBox(bx, .44, .45, 2.2, .08, .54, cedar)
-    b.lBox(bx, .76, .18, 2.2, .38, .07, cedar)
+    b.lBevel(bx, .44, .45, 2.2, .085, .54, {
+      color: cedar, surface: finishes.wood, bevel: .018, aoBottom: .72, aoTop: 1
+    })
+    b.lBevel(bx, .76, .18, 2.2, .38, .075, {
+      color: cedar, surface: finishes.wood, bevel: .016, rx: -.10, aoBottom: .78, aoTop: 1
+    })
     for (const sx of [-.86, .86]) b.lBox(bx + sx, .24, .45, .1, .42, .48, ink)
     b.lSolid(bx, .4, 2.26, .66, .9)
   }
 
-  // Small timber pergola / canopy shelter with warm hanging lantern at rear-left
+  // Small timber pergola / canopy shelter with beveled eaves & swaying chochin lantern at rear-left
   const px0 = -4.6, px1 = -.6, pcx = (px0 + px1) / 2
   const pz0 = -4.8, pz1 = -1.8, pcz = (pz0 + pz1) / 2
   for (const px of [px0, px1]) {
     for (const pz of [pz0, pz1]) {
-      b.lBox(px, 1.42, pz, .16, 2.84, .16, cedarDark)
+      b.lBevel(px, 1.42, pz, .17, 2.84, .17, {
+        color: cedarDark, surface: finishes.wood, bevel: .018, aoBottom: .62, aoTop: .96
+      })
     }
   }
-  b.lBox(pcx, 2.88, pcz, 4.4, .14, 3.4, cedarDark)
+  b.lBevel(pcx, 2.88, pcz, 4.4, .15, 3.4, {
+    color: cedarDark, surface: finishes.wood, bevel: .024, aoBottom: .68, aoTop: .98
+  })
   for (let i = 0; i < 5; i++) {
-    b.lBox(pcx, 2.98, pz0 + .3 + i * .6, 4.6, .08, .12, cedar)
+    b.lBevel(pcx, 2.99, pz0 + .3 + i * .6, 4.65, .085, .13, {
+      color: cedar, surface: finishes.wood, bevel: .015, aoBottom: .78, aoTop: 1, fine: true
+    })
   }
-  // Hanging glowing chochin lantern under pergola
-  b.lCyl(pcx, 2.48, pcz, .16, .38, warmBulb)
+  // Hanging curved oval chochin lantern under pergola
+  b.lFrame(pcx, 2.48, pcz, () => {
+    b.craft.lathe([
+      [.09, -.20, .92, .22],
+      [.16, -.12, .98, .18],
+      [.18, 0, 1, .14],
+      [.16, .12, .98, .10],
+      [.09, .20, .92, .06]
+    ], 12, {color: warmBulb, surface: finishes.bulb})
+    b.craft.lathe([[.10, .18, .78, .05], [.12, .22, .94, .03], [0, .24, .96, .01]], 10, {
+      color: cedarDark, surface: finishes.wood, fine: true
+    })
+  })
   b.lGlow(0xffb456, pcx, 2.45, pcz, 2.9, .54)
   b.lSolid(px0, pz0, .35, .35, 2.8)
   b.lSolid(px1, pz0, .35, .35, 2.8)
   b.lSolid(px0, pz1, .35, .35, 2.8)
   b.lSolid(px1, pz1, .35, .35, 2.8)
 
-  // Low amber waterside bollard lamps at frontage corners
+  // Low amber lathe-capped waterside bollard lamps at frontage corners
   for (const bx of [-5.2, 5.2]) {
-    b.lCyl(bx, .36, 2.45, .11, .72, dark)
-    b.lCyl(bx, .6, 2.45, .085, .2, warmBulb)
-    b.lGlow(0xffb354, bx, .62, 2.45, 1.9, .46)
-    b.lSolid(bx, 2.45, .32, .32, .8)
+    addBollardLamp(b, bx, 2.45)
   }
 
   // Stone planters with hydrangeas + cascading weeping willow at rear-right
@@ -630,6 +695,15 @@ function buildRiverWillowPlaza(plot, b, ground, home, timberTex, seed) {
 
 export function createInfill({ground, objects, home, layout}) {
   const obj = shapes(objects,home?.environment)
+  const craft = createMeshBuilder(objects, home?.environment, {
+    cellSize: 24,
+    farDist: 28,
+    tags,
+    casts: true,
+    clock: home?.clock,
+    wind: home?.wind,
+    seed: 907
+  })
   const timberTex = makeWetCedarDeckTexture()
   const bambooStoneTex = makeAshlarFlagstoneTexture({tone: 'hill-lane'})
   const cellColliders = new Map() // 'col,row' -> array of {minX, maxX, minZ, maxZ, y0, y1}
@@ -674,7 +748,7 @@ export function createInfill({ground, objects, home, layout}) {
   }
 
   for (const {slot, plot, col, row} of unclaimed) {
-    const b = makeLocalBuilder(plot, obj, objects, home, registerBox)
+    const b = makeLocalBuilder(plot, obj, craft, objects, home, registerBox)
     const seed = (col + 5) * 31 + (row + 7) * 17
     let category
     if (hoardingIds.has(slot.id)) {
@@ -707,6 +781,7 @@ export function createInfill({ground, objects, home, layout}) {
   }
 
   obj.finish()
+  craft.finish()
   timberTex.dispose()
   bambooStoneTex.dispose()
 

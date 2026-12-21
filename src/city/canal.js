@@ -1,5 +1,7 @@
 import {createBatches,palette} from '../render/instances.js'
-import {surfaceMaterial} from '../render/surface.js'
+import {createMeshBuilder,createBeveledStepGeometry} from '../render/mesh-builder.js'
+import {buildWeepingWillow} from './craft.js'
+import {surfaceMaterial,finishes} from '../render/surface.js'
 import {canalLight} from '../render/water.js'
 import * as T from 'three'
 import {SIDE} from './layout.js'
@@ -55,6 +57,7 @@ const tags=palette({
 function shapes(parent,environment) {
   const {add,finish}=createBatches(parent,environment,{tags})
   const addBox = add(new T.BoxGeometry())
+  const addStep = add(createBeveledStepGeometry({bevelZ: .065, bevelY: .16, bevelX: .012}))
   const addCyl = add(new T.CylinderGeometry(1, 1, 1, 10))
   const addLeaf = add(new T.IcosahedronGeometry(1, 0))
   // Split wide horizontal boxes so no InstancedMesh scale ever exceeds 15m.
@@ -69,6 +72,7 @@ function shapes(parent,environment) {
   }
   return {
     box: addBox,
+    step: addStep,
     spanBox,
     cyl: (x, y, z, r, h, rgb, rx = 0, ry = 0, rz = 0) => addCyl(x, y, z, r, h, r, rgb, rx, ry, rz),
     leaf: addLeaf,
@@ -253,25 +257,13 @@ function addZRailSegment(obj, x, z0, z1, baseY, height = .92, postColor = iron, 
   }
 }
 
-function addWeepingWillow(obj, x, y, z, leanZ = 0, seed = 1) {
-  let s = seed * 9973 + 17
-  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647)
-  // Low stone planter collar + gnarled trunk
-  obj.cyl(x, y + .16, z, .42, .32, stoneMid)
-  obj.cyl(x, y + 1.45, z + leanZ * .25, .13, 2.75, 0x4b3b3c, leanZ * .16, 0, 0)
-  const crownX = x, crownY = y + 3.05, crownZ = z + leanZ * .75
-  const greens = [0x1c5659, 0x246b62, 0x2f7d68, 0x3b8c6e]
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * PI * 2 + rand() * .3
-    const r = .45 + rand() * .95
-    const gx = crownX + cos(a) * r
-    const gz = crownZ + sin(a) * r
-    const gy = crownY + (rand() - .35) * .65
-    obj.leaf(gx, gy, gz, .36 + rand() * .2, .28 + rand() * .16, .36 + rand() * .2, greens[i % greens.length], rand(), a)
-    // Cascading slender willow fronds draping toward the water
-    const frondLen = 1.5 + rand() * 1.2
-    obj.box(gx, gy - frondLen * .52, gz, .055, frondLen, .055, greens[(i + 1) % greens.length])
-  }
+function addWeepingWillow(craft, x, y, z, leanZ = 0, seed = 1) {
+  buildWeepingWillow(craft, x, y, z, {
+    leanZ,
+    seed,
+    barkColor: 0x4b3b3c,
+    planterColor: stoneMid
+  })
 }
 
 function bridgeHeight(z, archLift) {
@@ -288,6 +280,15 @@ export function createCanal({ground, water, objects, home, layout}) {
   const railWestX = -24.0
   const contLen = 68.0
   const obj = shapes(objects,home?.environment)
+  const craft = createMeshBuilder(objects, home?.environment, {
+    cellSize: 24,
+    farDist: 28,
+    tags,
+    casts: true,
+    clock: home?.clock,
+    wind: home?.wind,
+    seed: 709
+  })
   const stoneTex = makeAshlarFlagstoneTexture({tone: 'waterfront'})
   const wallTex = makeWeatheredStoneWallTexture({mossTop: false})
   const timberTex = makeWetCedarDeckTexture()
@@ -387,16 +388,48 @@ export function createCanal({ground, water, objects, home, layout}) {
   ]) {
     addRailSegment(obj, x0, x1, 33.75, RIVER_Y, .92, iron, iron)
   }
+  // Cut-stone coping & periodic waterline ashlar buttress blocks along canal walls
+  for (let ax = westMinX + 4.0; ax < eastMaxX - 2.0; ax += 8.0) {
+    const inOpenN = ax < WEST_PIER_X0 - .6 || (ax > WEST_LANDING_X1 + .8 && ax < EAST_LANDING_X0 - .8) || ax > EAST_PIER_X1 + .6
+    if (inOpenN) {
+      craft.bevelBox(ax, WATER_Y + .55, CANAL_Z0 + .02, .68, 1.45, .18, {
+        color: stoneMid, surface: finishes.stone, bevel: .035, aoBottom: .52, aoTop: .92
+      })
+    }
+    const nearBridge = (ax > BRIDGE1_X0 - 1.2 && ax < BRIDGE1_X1 + 1.2) || (ax > BRIDGE2_X0 - 1.2 && ax < BRIDGE2_X1 + 1.2)
+    if (!nearBridge) {
+      craft.bevelBox(ax, RIVER_Y + .04, 33.72, 1.35, .13, .42, {
+        color: stoneLight, surface: finishes.stone, bevel: .022, aoBottom: .72, aoTop: 1
+      })
+    }
+  }
+
   // Lush drooping weeping willows overhanging the canal from the south waterfront promenade
   for (const [i, wx] of [4.8, 15.6, 26.8, 38.4, 46.8].entries()) {
-    addWeepingWillow(obj, wx, RIVER_Y, 34.18, -1, i + 1)
+    addWeepingWillow(craft, wx, RIVER_Y, 34.18, -1, i + 1)
   }
   // Warm low riverside post lamps along south bank (clear of promenade walking strip Z in [35.2, 43.5])
   for (let lx = .5; lx < eastMaxX - 3.5; lx += 11.0) {
     if ((lx > BRIDGE1_X0 - 1.2 && lx < BRIDGE1_X1 + 1.2) || (lx > BRIDGE2_X0 - 1.2 && lx < BRIDGE2_X1 + 1.2)) continue
-    obj.cyl(lx, RIVER_Y + 1.35, 34.05, .055, 2.7, iron)
-    obj.box(lx, RIVER_Y + 2.75, 34.05, .24, .32, .24, dark)
-    obj.box(lx, RIVER_Y + 2.74, 34.05, .17, .22, .17, warmBulb)
+    craft.withFrame({x: lx, y: RIVER_Y, z: 34.05}, () => {
+      craft.lathe([
+        [.14, 0, .58],
+        [.11, .28, .82],
+        [.062, .42, .90],
+        [.052, 2.52, .96],
+        [.095, 2.58, .92]
+      ], 10, {color: iron, surface: finishes.iron})
+      craft.bevelBox(0, 2.74, 0, .18, .23, .18, {
+        color: warmBulb, surface: finishes.bulb, bevel: .018, aoBottom: 1, aoTop: 1
+      })
+      craft.lathe([
+        [.19, 2.86, .74],
+        [.22, 2.90, .92],
+        [.12, 2.97, .98],
+        [.04, 3.04, 1],
+        [0, 3.07, 1]
+      ], 8, {color: dark, surface: finishes.iron, fine: true})
+    })
     objects.add(makeGlowSprite(home, 0xffb154, lx, RIVER_Y + 2.74, 34.05, 2.5, .5))
   }
 
@@ -416,8 +449,10 @@ export function createCanal({ground, water, objects, home, layout}) {
   for (let i = 0; i < westSteps; i++) {
     const sx0 = WEST_STAIR_X0 + i * westTread
     const topY = RIVER_Y + (i + 1) * westRise
-    const h = topY - BED_Y
-    obj.box(sx0 + westTread / 2, BED_Y + h / 2, 25.5, westTread + .02, h, 2.6, i % 2 ? stoneMid : stoneLight)
+    const treadH = .20
+    const baseH = max(.1, topY - treadH - BED_Y + .04)
+    obj.box(sx0 + westTread / 2, BED_Y + baseH / 2, 25.5, westTread + .01, baseH, 2.58, stoneDark)
+    obj.step(sx0 + westTread / 2, topY - treadH / 2, 25.5, 2.6, treadH, westTread + .02, i % 2 ? stoneMid : stoneLight, 0, -PI / 2, 0, finishes.stone)
     // Recessed warm amber LED step riser strip
     obj.box(sx0 + .01, topY - .04, 25.5, .035, .045, 2.25, warmLed)
   }
@@ -511,12 +546,15 @@ export function createCanal({ground, water, objects, home, layout}) {
     const len = hypot(dz, dy)
     const ang = atan2(-dy, dz)
     const mz = (z0 + z1) / 2, my = (y0 + y1) / 2
-    // Cut-stone bridge deck slab
+    // Cut-stone bridge deck slab + beveled stone parapets on west & east sides
     obj.box(b1CX, my - .13, mz, b1W, .26, len + .06, stoneMid, ang, 0, 0)
-    // Cut-stone parapets on west & east sides
     for (const px of [BRIDGE1_X0 + .12, BRIDGE1_X1 - .12]) {
-      obj.box(px, my + .42, mz, .24, .84, len + .06, stoneDark, ang, 0, 0)
-      obj.box(px, my + .86, mz, .3, .08, len + .08, stoneLight, ang, 0, 0)
+      craft.bevelBox(px, my + .42, mz, .24, .84, len + .06, {
+        color: stoneDark, surface: finishes.stone, rx: ang, bevel: .022, aoBottom: .64, aoTop: .94
+      })
+      craft.bevelBox(px, my + .865, mz, .32, .09, len + .08, {
+        color: stoneLight, surface: finishes.stone, rx: ang, bevel: .02, aoBottom: .78, aoTop: 1
+      })
     }
     // Wet cut-stone walking deck surface
     const deckGeo = new T.PlaneGeometry(b1W - .48, len)
@@ -531,10 +569,28 @@ export function createCanal({ground, water, objects, home, layout}) {
     ground.add(deckMesh)
   }
 
-  // True visible semicircular stone arch vault soaring ~1.5m clear above -3.4m water!
+  // Smooth continuous semicircular stone barrel vault + beveled voussoir rings & spandrels
   const archZC = 30.3, archHalfSpan = 3.25
   const archSpringY = -3.48, archCrownY = -1.98
-  const archSegs = 14
+  const archSegs = 16
+  craft.withFrame({x: b1CX, y: 0, z: 0}, () => {
+    craft.arch({
+      axis: 'z',
+      span: archHalfSpan * 2,
+      width: b1W - .06,
+      thickness: .24,
+      segs: archSegs,
+      profileAt: t => {
+        const a = t * PI
+        return [archZC - archHalfSpan * cos(a), archSpringY + (archCrownY - archSpringY) * sin(a)]
+      },
+      color: stoneDark,
+      surface: finishes.stone,
+      aoBottom: .52,
+      aoTop: .90
+    })
+  })
+  // Prominent beveled voussoir stones, central raised keystone & solid spandrel masonry walls
   for (let i = 0; i < archSegs; i++) {
     const t0 = (i / archSegs) * PI
     const t1 = ((i + 1) / archSegs) * PI
@@ -546,33 +602,51 @@ export function createCanal({ground, water, objects, home, layout}) {
     const dz = z1 - z0, dy = y1 - y0
     const segLen = hypot(dz, dy)
     const segAng = atan2(-dy, dz)
-    // Barrel vault stone underside spanning full bridge width
-    obj.box(b1CX, ym, zm, b1W - .06, .22, segLen + .06, stoneDark, segAng, 0, 0)
-    // Prominent cut-stone voussoir ring & central keystone on both east & west outer arch faces
-    const isKeystone = i === 6 || i === 7
+    const isKeystone = i === 7 || i === 8
     const vColor = isKeystone ? stoneLight : (i % 2 === 0 ? stoneMid : stoneLight)
     for (const fx of [BRIDGE1_X0 + .06, BRIDGE1_X1 - .06]) {
-      obj.box(fx, ym + .04, zm, .18, isKeystone ? .36 : .28, segLen + .04, vColor, segAng, 0, 0)
+      craft.bevelBox(fx, ym + .04, zm, isKeystone ? .22 : .18, isKeystone ? .38 : .28, segLen + .03, {
+        color: vColor, surface: finishes.stone, rx: segAng, bevel: .02, aoBottom: .72, aoTop: 1, fine: !isKeystone
+      })
     }
-    // Solid cut-stone spandrel wall fill between arch extrados & underside of bridge deck
     const deckY = bridgeHeight(zm, b1Lift) - .14
     const spandrelH = deckY - (ym + .08)
     if (spandrelH > .08) {
       obj.box(b1CX, (deckY + ym + .08) / 2, zm, b1W - .04, spandrelH, abs(dz) + .06, stoneDark)
     }
   }
-  // Stone arch abutments plunging into water + 4 warm bronze bridge lamps
+  // Carved beveled stone arch abutments + 4 lathe bronze bridge lamps
   for (const az of [26.88, 33.72]) {
-    obj.box(b1CX, (BED_Y + RIVER_Y) / 2, az, b1W + .24, RIVER_Y - BED_Y, .62, stoneDark)
+    craft.bevelBox(b1CX, (BED_Y + RIVER_Y) / 2, az, b1W + .28, RIVER_Y - BED_Y, .66, {
+      color: stoneDark, surface: finishes.stone, bevel: .04, aoBottom: .50, aoTop: .92
+    })
   }
   for (const lx of [BRIDGE1_X0 + .12, BRIDGE1_X1 - .12]) {
     for (const lz of [27.3, 33.3]) {
       const ly = bridgeHeight(lz, b1Lift)
-      obj.box(lx, ly + .96, lz, .34, .22, .34, stoneLight)
-      obj.cyl(lx, ly + 1.48, lz, .06, .88, bronze)
-      obj.box(lx, ly + 1.98, lz, .28, .34, .28, dark)
-      obj.box(lx, ly + 1.98, lz, .2, .24, .2, warmBulb)
-      obj.box(lx, ly + 2.2, lz, .36, .08, .36, bronze)
+      craft.bevelBox(lx, ly + .97, lz, .36, .24, .36, {
+        color: stoneLight, surface: finishes.stone, bevel: .028, aoBottom: .74, aoTop: 1
+      })
+      craft.withFrame({x: lx, y: ly + 1.08, z: lz}, () => {
+        craft.lathe([
+          [.12, 0, .72],
+          [.085, .14, .88],
+          [.058, .44, .94],
+          [.075, .52, .98],
+          [.055, .74, .94],
+          [.11, .82, .90]
+        ], 10, {color: bronze, surface: finishes.iron})
+        craft.bevelBox(0, .94, 0, .20, .24, .20, {
+          color: warmBulb, surface: finishes.bulb, bevel: .018, aoBottom: 1, aoTop: 1
+        })
+        craft.lathe([
+          [.20, 1.07, .74],
+          [.24, 1.11, .94],
+          [.14, 1.18, .98],
+          [.05, 1.25, 1],
+          [0, 1.29, 1]
+        ], 8, {color: bronze, surface: finishes.iron, fine: true})
+      })
       objects.add(makeGlowSprite(home, 0xffb352, lx, ly + 1.98, lz, 2.5, .52))
     }
   }
@@ -593,9 +667,11 @@ export function createCanal({ground, water, objects, home, layout}) {
     const mz = (z0 + z1) / 2, my = (y0 + y1) / 2
     // Steel & timber side girders + warm cedar deck slab
     obj.box(b2CX, my - .12, mz, b2W, .22, len + .04, iron, ang, 0, 0)
-    // Sleek dark-wood & iron railings with warm backlit amber handrail strip lights
+    // Sleek chamfered cedar & iron railings with warm backlit amber handrail strip lights
     for (const px of [BRIDGE2_X0 + .1, BRIDGE2_X1 - .1]) {
-      obj.box(px, my + .92, mz, .12, .08, len + .06, cedar, ang, 0, 0)
+      craft.bevelBox(px, my + .92, mz, .13, .085, len + .06, {
+        color: cedar, surface: finishes.wood, rx: ang, bevel: .018, aoBottom: .78, aoTop: 1
+      })
       obj.box(px, my + .86, mz, .06, .04, len, warmLed, ang, 0, 0)
       obj.box(px, my + .46, mz, .05, .045, len, iron, ang, 0, 0)
     }
@@ -610,14 +686,44 @@ export function createCanal({ground, water, objects, home, layout}) {
     deckMesh.rotation.x = -PI / 2 + ang
     ground.add(deckMesh)
   }
+  // Graceful twin curved under-deck steel/timber arch ribs spanning Bridge 2 above the water
+  for (const rx of [BRIDGE2_X0 + .22, BRIDGE2_X1 - .22]) {
+    craft.withFrame({x: rx, y: 0, z: 0}, () => {
+      craft.arch({
+        axis: 'z',
+        span: 6.4,
+        width: .14,
+        thickness: .16,
+        segs: 14,
+        profileAt: t => {
+          const z = 27.1 + t * 6.4
+          const y = -3.02 + sin(t * PI) * 1.06
+          return [z, y]
+        },
+        color: iron,
+        surface: finishes.iron,
+        aoBottom: .62,
+        aoTop: .96
+      })
+    })
+  }
   for (const az of [26.88, 33.72]) {
-    obj.box(b2CX, (BED_Y + RIVER_Y) / 2, az, b2W + .2, RIVER_Y - BED_Y, .52, stoneDark)
+    craft.bevelBox(b2CX, (BED_Y + RIVER_Y) / 2, az, b2W + .24, RIVER_Y - BED_Y, .56, {
+      color: stoneDark, surface: finishes.stone, bevel: .035, aoBottom: .52, aoTop: .92
+    })
   }
   for (const px of [BRIDGE2_X0 + .1, BRIDGE2_X1 - .1]) {
     for (let i = 0; i <= 5; i++) {
       const pz = 27.0 + (6.6 * i) / 5
       const py = bridgeHeight(pz, b2Lift)
       obj.box(px, py + .46, pz, .07, .92, .07, iron)
+      if (i === 0 || i === 5) {
+        craft.withFrame({x: px, y: py + .95, z: pz}, () => {
+          craft.lathe([[.065, 0, .82], [.075, .04, .96], [.045, .09, 1], [0, .12, 1]], 8, {
+            color: bronze, surface: finishes.iron, fine: true
+          })
+        })
+      }
     }
     for (const gz of [28.4, 32.2]) {
       const gy = bridgeHeight(gz, b2Lift)
@@ -635,6 +741,7 @@ export function createCanal({ground, water, objects, home, layout}) {
   water.add(waterMesh)
 
   obj.finish()
+  craft.finish()
   stoneTex.dispose()
   wallTex.dispose()
   timberTex.dispose()

@@ -1,4 +1,6 @@
 import {createBatches,palette} from '../render/instances.js'
+import {createMeshBuilder,createBeveledCurbGeometry} from '../render/mesh-builder.js'
+import {buildOrganicTree} from './craft.js'
 import * as T from 'three'
 import {ALLEY_EDGE, CURB as curb, SIDE} from './layout.js'
 import {resolveMaxHeight} from './town-plan.js'
@@ -37,7 +39,13 @@ const tags=palette({
 
 function shapes(parent,environment) {
   const {add,finish}=createBatches(parent,environment,{tags,legacy:[1.22,.4,.93,.65]})
-  return {box: add(new T.BoxGeometry()), cyl: add(new T.CylinderGeometry(1, 1, 1, 12)), leaf: add(new T.IcosahedronGeometry(1)), finish}
+  return {
+    box: add(new T.BoxGeometry()),
+    curb: add(createBeveledCurbGeometry({bevel: .12})),
+    cyl: add(new T.CylinderGeometry(1, 1, 1, 12)),
+    leaf: add(new T.IcosahedronGeometry(1)),
+    finish
+  }
 }
 
 function wetSurface(ground, material, plane, x, z, isWalk) {
@@ -110,7 +118,7 @@ function paving(ground, home, meta, plot, random, alleys) {
   const isStone = frontage === 'stone'
   const isWaterfront = frontage === 'waterfront'
 
-  const {box, cyl, finish} = shapes(ground,home?.environment)
+  const {box, curb: curbStone, cyl, finish} = shapes(ground,home?.environment)
   const skirtDepth = isStone ? 3.55 : isWaterfront ? .78 : .65
   const skirtCenterY = -skirtDepth / 2 - .035
   box(centerX, skirtCenterY, 0, totalW, skirtDepth, 16, isStone ? 0x222a3b : 0x171e2d)
@@ -273,7 +281,7 @@ function paving(ground, home, meta, plot, random, alleys) {
   const step = walkW / curbBlocks
   const curbColor = isStone ? 0x556278 : isWaterfront ? 0x505e75 : 0x728199
   for (let i = 0; i < curbBlocks; i++) {
-    box(walkMinX + (i + .5) * step, .125, 3.55, step * .96, .207, .18, curbColor)
+    curbStone(walkMinX + (i + .5) * step, .125, 3.55, step * .96, .207, .18, curbColor)
   }
   if (isStone) {
     // Warm cedar low curb trim along Kamakura hill lane
@@ -302,7 +310,17 @@ function paving(ground, home, meta, plot, random, alleys) {
 }
 
 function furniture(objects, home, meta, plot, block, random, alleys) {
-  const {box, cyl, leaf, finish} = shapes(objects,home?.environment)
+  const {box, cyl, finish} = shapes(objects,home?.environment)
+  const craft = createMeshBuilder(objects, home?.environment, {
+    cellSize: 24,
+    farDist: 28,
+    tags,
+    casts: true,
+    clock: home?.clock,
+    wind: home?.wind,
+    legacy: [1.22, .4, .93, .65],
+    seed: (meta.lot | 0) * 97 + 31
+  })
   const spanX = plot?.span?.[0] ?? 1
   const localMaxX = -SIDE / 2 + spanX * SIDE
   const leftEdge = plot?.edges?.left
@@ -315,23 +333,43 @@ function furniture(objects, home, meta, plot, block, random, alleys) {
 
   // All furniture stays in side/rear verges; keep front sidewalk & 4m same-side roji open.
   const leaves = [0x1d4956, 0x27595c, 0x267064, 0x417c69, 0x2c625c]
+  let treeIdx = 0
   function tree(x, z, h) {
+    treeIdx++
     const size = alleys ? .69 : 1.26
     block(x, z, size, size)
-    box(x, .34, z, size, .37, size, blue)
-    box(x, .545, z, size + .08, .07, size + .08, steel)
-    box(x, .59, z, size - .11, .03, size - .11, ink)
-    cyl(x, h / 2 + .24, z, .117, h, .117, 0x56384c)
-    for (let i = 0; i < 3; i++) {
-      const a = i * 2 * PI / 3
-      cyl(x + .2 * sin(a), h - .55, z + .2 * cos(a), .054, 1.42, .054, 0x684755, .32 * cos(a), 0, -.32 * sin(a))
+    // Chamfered stone planter with beveled coping & recessed soil bed
+    craft.bevelBox(x, .34, z, size, .37, size, {
+      color: blue, surface: 0, bevel: .035, aoBottom: .62, aoTop: .96
+    })
+    craft.bevelBox(x, .545, z, size + .08, .075, size + .08, {
+      color: steel, surface: 0, bevel: .022, aoBottom: .78, aoTop: 1
+    })
+    box(x, .585, z, size - .11, .03, size - .11, ink)
+    buildOrganicTree(craft, x, .54, z, {
+      height: h,
+      seed: (meta.lot | 0) * 131 + treeIdx * 19,
+      trunkRadius: .118,
+      barkColor: 0x56384c,
+      foliageColors: leaves
+    })
+    // Low organic planter-base shrub tufts
+    for (let i = 0; i < 4; i++) {
+      const a = i * PI / 2 + treeIdx * .7
+      const r = size * .30
+      craft.withFrame({x: x + sin(a) * r, y: .66, z: z + cos(a) * r, ry: a}, () => {
+        craft.displacedDome(.22, .16, .22, 6, 3, {
+          color: leaves[(i + treeIdx) % leaves.length],
+          surface: 4,
+          wobble: .18,
+          phase: a,
+          aoBottom: .58,
+          aoTop: .98,
+          motion: .18,
+          fine: true
+        })
+      })
     }
-    for (let i = 0; i < 62; i++) {
-      const a = i * 2.4, r = random() ** .5 * .53, y = h + .88 * random() - .68 * r
-      const s = .24 + .22 * random()
-      leaf(x + sin(a) * r, y, z + cos(a) * r, s, s * 1.1, s, leaves[i % 5], random(), a)
-    }
-    for (let i = 0; i < 14; i++) leaf(x + .42 * sin(i * 2.4), .65, z + .42 * cos(i * 2.4), .23, .22, .23, leaves[i % 5])
   }
 
   const verge = alleys ? ALLEY_EDGE - .4 : 7
@@ -387,6 +425,7 @@ function furniture(objects, home, meta, plot, block, random, alleys) {
   plaque.position.set(x, 2.65, z + .192)
   objects.add(plaque)
   finish()
+  craft.finish()
 }
 
 function weather(ground, meta, plot, random) {

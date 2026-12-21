@@ -16,6 +16,12 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
   let lastReflection=-Infinity,lastPreset
 
   function invalidate(){lastReflection=-Infinity}
+  function onContextRestored(){
+    invalidate()
+    sun?.invalidate()
+  }
+  const dom=renderer.domElement
+  dom?.addEventListener?.('webglcontextrestored',onContextRestored)
   function resize(w,h,pixelRatio){
     renderer.setPixelRatio(Math.min(lowMirror?1.4:2,pixelRatio,(lowMirror?1280:2070)/Math.max(w,h)))
     renderer.setSize(w,h)
@@ -26,6 +32,8 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
   }
   function renderMirror(view,target,planeY){
     mirror.copy(view)
+    mirror.userData.isMirror=true
+    mirror.userData.lowQuality=Boolean(lowMirror)
     mirror.position.y=2*planeY-view.position.y
     view.getWorldDirection(look).add(view.position)
     look.y=2*planeY-look.y
@@ -86,6 +94,7 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
       city.visible=city.material.opacity>.01
       city.position.set(view.position.x,-T.MathUtils.smoothstep(y,6,60)*14,view.position.z)
     }
+    view.userData.lowQuality=Boolean(lowMirror)
     view.updateMatrixWorld()
     sun?.bake()
     if(!inspecting)reflections(view,ms,dt,walking,groundY)
@@ -93,6 +102,7 @@ export function createPipeline({renderer,scene,home,street,hdr=false}){
     output(scene,view,inspecting,flash,inspecting?null:target?.obj)
   }
   function dispose(){
+    dom?.removeEventListener?.('webglcontextrestored',onContextRestored)
     output.dispose()
     sun?.dispose()
     city.geometry.dispose()

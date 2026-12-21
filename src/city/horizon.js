@@ -1,4 +1,6 @@
 import {createBatches,palette} from '../render/instances.js'
+import {createMeshBuilder} from '../render/mesh-builder.js'
+import {buildOrganicTree,buildHydrangeaBush,buildTsukimiMountains} from './craft.js'
 import * as T from 'three'
 import {SIDE} from './layout.js'
 import {GROUND_PALETTE} from './ground-textures.js'
@@ -222,21 +224,55 @@ function addFadeApron(parent, x0, x1, z0, z1, y, innerHex, outerHex, axis, rever
   return mesh
 }
 
-function addPerimeterCluster(obj, x, y, z, seed, tall = false, withHydrangea = false) {
-  const r1 = .62 + hash2D(seed, 3) * .52
-  const r2 = .5 + hash2D(seed, 7) * .42
-  obj.dome(x, y + r1 * .52, z, r1 * 1.05, r1 * .72, r1 * 1.05, hedgePalette[seed % hedgePalette.length], 0, seed)
-  obj.dome(x + (hash2D(seed, 11) - .5) * .9, y + r2 * .45, z + (hash2D(seed, 13) - .5) * .6, r2, r2 * .68, r2, hedgePalette[(seed + 1) % hedgePalette.length], 0, seed + 2)
+function addPerimeterCluster(craft, x, y, z, seed, tall = false, withHydrangea = false) {
+  const r1 = .66 + hash2D(seed, 3) * .50
+  const r2 = .54 + hash2D(seed, 7) * .40
+  craft.withFrame({x, y: y + r1 * .46, z, ry: seed * 1.1}, () => {
+    craft.displacedDome(r1 * 1.08, r1 * .68, r1 * 1.05, 7, 4, {
+      color: hedgePalette[seed % hedgePalette.length],
+      surface: 4,
+      wobble: .18,
+      phase: seed * 1.7,
+      aoBottom: .52,
+      aoTop: .98,
+      motion: .16
+    })
+  })
+  craft.withFrame({
+    x: x + (hash2D(seed, 11) - .5) * .9,
+    y: y + r2 * .42,
+    z: z + (hash2D(seed, 13) - .5) * .6,
+    ry: seed * 1.9
+  }, () => {
+    craft.displacedDome(r2 * 1.02, r2 * .64, r2 * .98, 6, 3, {
+      color: hedgePalette[(seed + 1) % hedgePalette.length],
+      surface: 4,
+      wobble: .18,
+      phase: seed * 2.3,
+      aoBottom: .55,
+      aoTop: .98,
+      motion: .20,
+      fine: true
+    })
+  })
   if (withHydrangea) {
-    for (let k = 0; k < 3; k++) {
-      const a = k * 2.1 + seed
-      obj.dome(x + cos(a) * r1 * .55, y + r1 * .72, z + sin(a) * r1 * .55, .22, .2, .22, hydrangeaPalette[(seed + k) % hydrangeaPalette.length], 0, k)
-    }
+    buildHydrangeaBush(craft, x, y + .02, z, {
+      radius: r1 * .74,
+      seed: seed + 17,
+      foliageColors: hedgePalette,
+      flowerColors: hydrangeaPalette
+    })
   }
   if (tall) {
-    const th = 2.6 + hash2D(seed, 19) * 2.2
-    obj.cyl(x, y + th * .38, z, .13, th * .76, 0x3b2c35)
-    obj.dome(x, y + th * .78, z, 1.05 + hash2D(seed, 23) * .55, 1.35 + hash2D(seed, 29) * .6, 1.05 + hash2D(seed, 31) * .55, treePalette[seed % treePalette.length], 0, seed)
+    const th = 2.9 + hash2D(seed, 19) * 2.2
+    buildOrganicTree(craft, x, y, z, {
+      height: th,
+      seed: seed + 91,
+      trunkRadius: .125,
+      barkColor: 0x3b2c35,
+      foliageColors: treePalette,
+      compact: true
+    })
   }
 }
 
@@ -280,6 +316,16 @@ export function createHorizon({ground, objects, home, layout}) {
   const eastBarrierX = eastMaxX - .55
 
   const obj = shapes(objects,home?.environment)
+  const craft = createMeshBuilder(objects, home?.environment, {
+    cellSize: 42,
+    farDist: 44,
+    tags,
+    casts: false,
+    clock: home?.clock,
+    wind: home?.wind,
+    legacy: [1.18, .42, .92, .64],
+    seed: 307
+  })
 
   // =========================================================================
   // 1. Seamless Dark Wet Indigo Ground Skirt (ZERO overlap with core [-24, eastMaxX] x [-56, 56]
@@ -388,9 +434,9 @@ export function createHorizon({ground, objects, home, layout}) {
   for (let px = westMinX + 1.0, idx = 1; px <= eastMaxX + 2.0; px += 2.9, idx++) {
     if (px > -20.6 && px < -13.8) continue // leave Enoden railway cut clear
     const zOff = northMinZ - 1.05 - hash2D(idx, 5) * 1.6
-    addPerimeterCluster(obj, px, HILL_Y, zOff, idx + 400, idx % 2 === 0, idx % 3 === 0)
+    addPerimeterCluster(craft, px, HILL_Y, zOff, idx + 400, idx % 2 === 0, idx % 3 === 0)
     if (idx % 2 === 1) {
-      addPerimeterCluster(obj, px + .9, HILL_Y, zOff - 2.6 - hash2D(idx, 13) * 2.0, idx + 450, true, false)
+      addPerimeterCluster(craft, px + .9, HILL_Y, zOff - 2.6 - hash2D(idx, 13) * 2.0, idx + 450, true, false)
     }
   }
 
@@ -400,9 +446,9 @@ export function createHorizon({ground, objects, home, layout}) {
   for (let px = westMinX + 1.2, idx = 1; px <= eastMaxX + 2.0; px += 3.1, idx++) {
     if (px > -20.6 && px < -13.8) continue // leave Enoden railway viaduct clear
     const zOff = southMaxZ + 1.05 + hash2D(idx, 17) * 1.4
-    addPerimeterCluster(obj, px, RIVER_Y, zOff, idx + 600, idx % 2 === 0, idx % 4 === 0)
+    addPerimeterCluster(craft, px, RIVER_Y, zOff, idx + 600, idx % 2 === 0, idx % 4 === 0)
     if (idx % 3 === 0) {
-      addPerimeterCluster(obj, px + 1.1, RIVER_Y, zOff + 2.8 + hash2D(idx, 23) * 1.8, idx + 650, true, false)
+      addPerimeterCluster(craft, px + 1.1, RIVER_Y, zOff + 2.8 + hash2D(idx, 23) * 1.8, idx + 650, true, false)
     }
   }
 
@@ -421,9 +467,9 @@ export function createHorizon({ground, objects, home, layout}) {
     for (let pz = z0 + 1.0; pz <= z1 - .6; pz += 3.0) {
       eastIdx++
       const xOff = eastMaxX + 1.1 + hash2D(eastIdx, 9) * 1.2
-      addPerimeterCluster(obj, xOff, ey, pz, eastIdx, eastIdx % 2 === 0, withHyd && eastIdx % 3 === 0)
+      addPerimeterCluster(craft, xOff, ey, pz, eastIdx, eastIdx % 2 === 0, withHyd && eastIdx % 3 === 0)
       if (eastIdx % 3 === 0) {
-        addPerimeterCluster(obj, xOff + 2.6 + hash2D(eastIdx, 19) * 1.6, ey, pz + .8, eastIdx + 50, true, false)
+        addPerimeterCluster(craft, xOff + 2.6 + hash2D(eastIdx, 19) * 1.6, ey, pz + .8, eastIdx + 50, true, false)
       }
     }
   }
@@ -440,7 +486,7 @@ export function createHorizon({ground, objects, home, layout}) {
     for (let pz = z0 + 1.4; pz <= z1 - 1.0; pz += 4.2) {
       westIdx++
       const xOff = westMinX - 1.35 - hash2D(westIdx, 21) * 1.2
-      addPerimeterCluster(obj, xOff, wy, pz, westIdx, westIdx % 2 === 1, withHyd && westIdx % 3 === 0)
+      addPerimeterCluster(craft, xOff, wy, pz, westIdx, westIdx % 2 === 1, withHyd && westIdx % 3 === 0)
     }
   }
 
@@ -501,29 +547,35 @@ export function createHorizon({ground, objects, home, layout}) {
   objects.add(makeGlowSprite(home, 0xffb456, endRailX - .25, RIVER_Y + .68, 38.8, 2.0, .44))
 
   // =========================================================================
-  // 4. Northern「月见山」(Tsukimi Mountain) Low-Poly Forested Hills (Z < -56)
+  // 4. Northern「月见山」(Tsukimi Mountain) Continuous Undulating Forested Ridge (Z < -64)
   // =========================================================================
-  // Keep every dome scale strictly < 60 (well below the 80m horizon scale guard)
-  const hillDefs = [
-    [-148, -112, 46, 17, 36], [-96, -104, 42, 16, 34], [-42, -98, 40, 15, 32],
-    [12, -96, 44, 17, 34], [64, -102, 42, 16, 32], [118, -108, 46, 18, 36],
-    [172, -116, 48, 17, 38], [-118, -148, 52, 22, 40], [-48, -146, 54, 24, 42],
-    [24, -144, 52, 25, 42], [96, -150, 54, 23, 40], [164, -156, 52, 21, 40]
-  ]
-  for (const [idx, [hx, hz, hw, hh, hd]] of hillDefs.entries()) {
-    obj.dome(hx, HILL_Y + hh * .22, hz, hw * .5, hh * .75, hd * .5, hillPalette[idx % hillPalette.length], 0, idx * .6)
-  }
-  // Hillside evergreens & sparse warm glowing hillside cabin windows on 月见山
-  for (let i = 0; i < 65; i++) {
-    const rx = -170 + hash2D(i, 11) * 380
-    const rz = -62 - hash2D(i, 23) * 98
-    const elev = HILL_Y + max(0, (-62 - rz) * .12)
-    const sz = 2.2 + hash2D(i, 37) * 2.8
-    obj.dome(rx, elev + sz * .75, rz, sz * .85, sz * 1.15, sz * .85, treePalette[i % treePalette.length], 0, i)
+  const {heightAt: mountainHeightAt} = buildTsukimiMountains(craft, {
+    hillY: HILL_Y,
+    minX: -235,
+    maxX: 245,
+    nearZ: -62,
+    farZ: -215
+  })
+  // Hillside evergreens & sparse warm glowing hillside cabin windows perched on 月见山
+  for (let i = 0; i < 56; i++) {
+    const rx = -165 + hash2D(i, 11) * 370
+    const rz = -65 - hash2D(i, 23) * 92
+    const elev = mountainHeightAt(rx, rz)
+    const treeH = 3.8 + hash2D(i, 37) * 3.4
+    buildOrganicTree(craft, rx, elev - .18, rz, {
+      height: treeH,
+      seed: 1200 + i,
+      trunkRadius: .15,
+      barkColor: 0x322634,
+      foliageColors: treePalette,
+      compact: true
+    })
     if (i % 5 === 0 && rz > -128) {
+      const cx = rx + 2.4, cz = rz + 3.2
+      const celev = mountainHeightAt(cx, cz) - .3
       // Sparse cozy hillside house silhouettes with tiny warm amber window specks
-      obj.box(rx + 2.4, elev + 1.8, rz + 3.2, 4.6, 3.6, 4.2, houseBodyPalette[i % houseBodyPalette.length])
-      obj.box(rx + 2.4, elev + 2.0, rz + 5.36, 1.1, .65, .08, 0xf5b562)
+      obj.box(cx, celev + 1.8, cz, 4.6, 3.6, 4.2, houseBodyPalette[i % houseBodyPalette.length])
+      obj.box(cx, celev + 2.0, cz + 2.16, 1.1, .65, .08, 0xf5b562)
     }
   }
 
@@ -611,6 +663,7 @@ export function createHorizon({ground, objects, home, layout}) {
   }
 
   obj.finish()
+  craft.finish()
 
   function update(time, {reducedMotion = false} = {}) {
     if (reducedMotion) {

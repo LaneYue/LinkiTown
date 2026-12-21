@@ -4,7 +4,7 @@ import {Vector3} from 'three'
 // below that footprint in the low preset only. Keep the main view, animated
 // skinning, grouped instances and the light sprites entirely independent.
 export function compactMirror(renderer,scene,camera){
-  const hidden=[],center=new Vector3()
+  const hidden=[],lodReduced=[],center=new Vector3()
   const prior=scene.onBeforeRender
   let height
   function prepare(...args){
@@ -12,6 +12,13 @@ export function compactMirror(renderer,scene,camera){
     const scale=camera.projectionMatrix.elements[5]*height
     scene.traverseVisible(node=>{
       if(!node.isMesh||node.isInstancedMesh||node.isSkinnedMesh||node.children.length||!node.frustumCulled)return
+      const lod=node.userData?.townLod
+      if(lod&&lod.farCount<lod.fullCount){
+        const {start,count}=node.geometry.drawRange
+        lodReduced.push([node.geometry,start,count])
+        node.geometry.setDrawRange(0,lod.farCount)
+        return
+      }
       const geometry=node.geometry
       if(geometry.isInstancedBufferGeometry)return
       if(!geometry.boundingSphere)geometry.computeBoundingSphere()
@@ -35,6 +42,8 @@ export function compactMirror(renderer,scene,camera){
       scene.onBeforeRender=prior
       for(const mesh of hidden)mesh.visible=true
       hidden.length=0
+      for(const [geo,start,count] of lodReduced)geo.setDrawRange(start,count)
+      lodReduced.length=0
     }
   }
 }
