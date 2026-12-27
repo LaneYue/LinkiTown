@@ -29,11 +29,11 @@ export function signage(Solid,Light,boxUnit,basic,palette) {
       offset+=w+space
     }
   }
-  lineText('KATAMEN',2.11,2.792,2.311,.103,.076,.028,.010)
-  lineText('RECORDS',2.11,2.704,2.311,.049,.036,.022,.005)
+  lineText('KATAMEN',2.11,2.782,2.388,.146,.100,.049,.014)
+  lineText('RECORDS',2.11,2.666,2.388,.063,.044,.040,.007)
   for(const x of [-2.21,2.15]){
     Solid.box(x,2.976,2.36,.20,.029,.069,palette.steel)
-    Light.box(x,2.960,2.36,.16,.008,.045,0xdedbe0,basic)
+    Light.box(x,2.956,2.396,1.37,.008,.024,0xffdcab,basic)
   }
 }
 
@@ -55,8 +55,16 @@ export function listeningWall(solid, light) {
       for(const [i,c] of [0xb39163,0x171719,0x484440,0x232226,0x141415].entries()){
         solid.cyl(x,y,-5.39+i*.006,r*[1,.955,.83,.74,.32][i],.008,c,Math.PI/2)
       }
+      for(let i=0;i<6;i++){
+        const t=Math.PI*i/3
+        solid.pipe(x+r*.975*Math.cos(t),y+r*.975*Math.sin(t),-5.384,.0038,.007,0x171819,Math.PI/2)
+      }
     }
-    light.box(x+.17,1.61,-5.39,.043,.011,.005,0xff9c47)
+    for(const dx of [-.166,.166]){
+      solid.pipe(x+dx,1.606,-5.392,.031,.011,0x635749,Math.PI/2)
+      solid.pipe(x+dx,1.606,-5.384,.024,.01,0x0b0b0b,Math.PI/2)
+    }
+    light.box(x,1.61,-5.39,.043,.011,.005,0xff9c47)
   }
   solid.box(0,1.99,-5.612,1.002,1.002,.104,0x222224)
   solid.box(0,1.99,-5.555,.933,.933,.013,0xe2ca9b)

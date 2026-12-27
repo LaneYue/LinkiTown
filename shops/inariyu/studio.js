@@ -16,7 +16,7 @@ export function workshop(ctx){
   let seed=77191
   function random(){seed=Math.imul(1664525,seed)+1013904223>>>0;return seed/4294967296}
   const pick=a=>a[Math.floor(random()*a.length)]
-  const {root}=ctx, paint=artwork(), light=surfaces(paint), jobs=[],targets=[]
+  const {root}=ctx, paint=artwork(), light=surfaces(paint,ctx.lighting), jobs=[],targets=[]
   const buckets=new Map(),cache=new Map()
   function unit(parent=root,x=0,y=0,z=0,yaw=0){
     const g=new T.Group()

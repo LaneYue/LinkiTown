@@ -65,11 +65,15 @@ export function buildInterior(ctx) {
   // The town uses unlit meshes. Bake soft pools of warm light and cooler
   // fluorescent light into vertex colours; batch all the non-moving detail.
   const basic=new T.MeshBasicMaterial({map:surfaces(),vertexColors:true,side:T.DoubleSide})
+  const f=ctx.lighting?.finishes
+  const finishes=f&&[f.paint,f.wood,f.paint,f.lacquer,f.iron,f.stone,f.fabric,f.lacquer]
+  ctx.lighting?.finish?.(basic,'mixed',[[-3.075,2.06,.35,1.32],[-3.075,2.06,-2.25,1.32],[2.56,2.15,-.55,1.42],[3.25,2.38,-3.57,-1.14]])
   const cube=new T.BoxGeometry()
   const disk=new T.CylinderGeometry(.5,.5,1,18)
   const rod=new T.CylinderGeometry(.5,.5,1,8)
   const ball=new T.SphereGeometry(.5,12,8)
   const rim=new T.TorusGeometry(.492,.009,5,24).rotateX(-PI/2)
+  const binding=new T.TorusGeometry(.492,.009,3,20).rotateX(-PI/2)
   const dish=new T.CylinderGeometry(.5,.35,1,16)
   const bean=new T.SphereGeometry(.5,7,5)
   // A unit box with true roundovers. Scale radius per axis rather than
@@ -106,11 +110,11 @@ export function buildInterior(ctx) {
   const bowlShape=spin([[.01,0],[.312,.02],[.329,.15],[.417,.39],[.474,.70],[.5,.96],[.485,1],[.45,.86],[.31,.39],[.08,.28],[.01,.28]],14)
   const lampShape=spin([[.035,.205],[.066,.198],[.095,.169],[.115,.127],[.242,.055],[.270,.023],[.272,.001],[.264,.001],[.229,.046],[.105,.109],[.055,.175]],24)
   const darkBottle=spin([[.01,.002],[.405,.002],[.48,.021],[.5,.084],[.499,.56],[.473,.603],[.33,.668],[.241,.701],[.2,.871],[.251,.884],[.251,.913],[.02,.913]],12)
-  const spare=[topShape,barShape,seatShape,backShape,steelShape,tile,paving,plaster,seatDisc,bowlShape,lampShape,darkBottle]
+  const spare=[topShape,barShape,seatShape,backShape,steelShape,tile,paving,plaster,seatDisc,bowlShape,lampShape,darkBottle,binding]
   const matrix=new T.Matrix4(), nm=new T.Matrix3(), q=new T.Quaternion()
   const pos=new T.Vector3(),scale=new T.Vector3(),v=new T.Vector3(),n=new T.Vector3()
   const euler=new T.Euler(), white=new T.Color(), up=new T.Vector3(0,1,0)
-  let xyz=[],rgb=[],uvs=[],idx=[], bakeLights=true
+  let xyz=[],rgb=[],uvs=[],idx=[],tags=[], bakeLights=true
   const origin=new T.Vector3()
   const woodTones=new Set([0x80432a,0x562b22,0x91472e,0x9c5434,0x85482e,0xa25331,0xcd844d,0xbc7543])
   const steelTones=new Set([0x98a8a8,0x48565c,0xd6e3db,0xd89c4f])
@@ -125,11 +129,13 @@ export function buildInterior(ctx) {
     kind??=woodTones.has(c)?WOOD:steelTones.has(c)?STEEL:FLAT
     const gain=kind===FLAT?1:kind===GLASS?1.53:1.33
     const rotateGrain=kind===WOOD&&(d>w||h>w&&h>d)
+    const tag=f&&(bright?f.bulb:finishes[kind]+(rotateGrain?16:0))
     const flip=sin(x*9.42+y*13.71+z*2.14)<0
     for(let i=0;i<position.count;i++){
       v.fromBufferAttribute(position,i).applyMatrix4(matrix)
       n.fromBufferAttribute(normal,i).applyNormalMatrix(nm)
       xyz.push(v.x,v.y,v.z)
+      if(tag!=null)tags.push(tag)
       const u=uv.getX(i),t=uv.getY(i)
       const a=rotateGrain?t:u,b=rotateGrain?u:t
       const u0=flip?1-a:a
@@ -172,14 +178,24 @@ export function buildInterior(ctx) {
     if(indices){for(let i=0;i<indices.length;i++)idx.push(indices[i]+offset)}
     else for(let i=0;i<position.count;i++)idx.push(i+offset)
   }
+  function flatVertex(x,y,z,tint,tag=f?.paint){
+    xyz.push(x,y,z)
+    rgb.push(tint.r,tint.g,tint.b)
+    uvs.push(.125,.25)
+    if(f)tags.push(tag)
+  }
   function flush(parent,name){
+    if(f&&(tags.length*3!==xyz.length||idx.some(i=>i<0||i>=tags.length))){
+      throw Error(name+' 的顶点、材质编号或索引不匹配')
+    }
     const geo=new T.BufferGeometry()
     geo.setAttribute('position',new T.Float32BufferAttribute(xyz,3))
     geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
     geo.setAttribute('uv',new T.Float32BufferAttribute(uvs,2))
+    if(f)geo.setAttribute('aFinish',new T.Uint8BufferAttribute(tags,1))
     geo.setIndex(idx);geo.computeBoundingBox();geo.computeBoundingSphere()
     const obj=new T.Mesh(geo,basic);obj.name=name;parent.add(obj)
-    xyz=[];rgb=[];uvs=[];idx=[]
+    xyz=[];rgb=[];uvs=[];idx=[];tags=[]
     return obj
   }
   const box=(...a)=>add(cube,...a)
@@ -187,7 +203,7 @@ export function buildInterior(ctx) {
   const cy=(...a)=>add(disk,...a)
   const line=(x1,y1,z1,x2,y2,z2,d,c)=>{
     const vec=new T.Vector3(x2-x1,y2-y1,z2-z1),len=vec.length()
-    add(rod,(x1+x2)/2,(y1+y2)/2,(z1+z2)/2,d,len,d,c,new T.Quaternion().setFromUnitVectors(up,vec.normalize()))
+    add(d<=.013?cube:rod,(x1+x2)/2,(y1+y2)/2,(z1+z2)/2,d,len,d,c,new T.Quaternion().setFromUnitVectors(up,vec.normalize()))
   }
   const lamp=(x,y,z,w,h,d,c)=>add(cube,x,y,z,w,h,d,c,0,0,0,true)
   const words=(text,x,y,z,w,h,bg,fg,yaw=0)=>ctx.sign?.(text,x,y,z,w,h,{bg,fg,yaw})
@@ -291,6 +307,20 @@ export function buildInterior(ctx) {
     cy(x,y+.006*s,z,.55*s,.019*s,.55*s,brass)
     add(ball,x,y+.006*s,z,.489*s,.139*s,.489*s,0xffe4a7,0,0,0,true)
     add(disk,x,y-.018*s,z,.474*s,.029*s,.474*s,0xffedc1,0,0,0,true)
+    // Split bamboo ribs around a rice-paper diffuser on the dining pendants.
+    if(x<0){
+      const woven=spin([[.251,0],[.291,.086],[.273,.202],[.146,.325],[.072,.337]],24)
+      add(woven,x,y-.064,z,1,1,1,0xffc16a,0,0,0,true,LIME)
+      for(let j=0;j<24;j++){
+        const a=j*tau/24,u=cos(a),v=sin(a)
+        line(x+u*.251,y-.064,z+v*.251,x+u*.296,y+.022,z+v*.296,.011,oak)
+        line(x+u*.296,y+.022,z+v*.296,x+u*.28,y+.139,z+v*.28,.011,oak)
+        line(x+u*.28,y+.139,z+v*.28,x+u*.139,y+.266,z+v*.139,.011,oak)
+      }
+      for(const [h,d] of [[-.066,.507],[-.039,.539],[.029,.592],[.105,.573],[.135,.56],[.261,.294]])
+        add(binding,x,y+h,z,d,1.19,d,edge)
+      woven.dispose()
+    }
     bloom(x,y-.054*s,z,.961*s,.928*s,.18)
     bloom(x,y-.021*s,z,.731*s,.301*s,.09,'front')
     bloom(x,y-.021*s,z,.731*s,.301*s,.09,'side')
@@ -316,13 +346,39 @@ export function buildInterior(ctx) {
   for(const y of [.09,1.01,1.105,2.64])box(-4.266,y,-1.95,.074,.058,6.89,edge)
   for(const z of [-4.9,-3.53,-.935,1.39])box(-4.276,1.41,z,.095,2.75,.115,oak)
   add(plaster,-2.04,1.411,-5.169,5.09,2.791,1,0xc89265,0,0,0,false,LIME)
+  // A hand-cut river panorama under the lattice. Each ridge lives just above
+  // the warm paper and behind the mortises, in the same static mesh.
+  function riverScreen(z){
+    const sun=z>0?.613:-.632
+    cy(-4.249,2.065,z+sun,.262,.002,.262,0xff7341,0,0,PI/2,true)
+    for(let layer=0;layer<3;layer++){
+      const tint=new T.Color([0xe69b62,0xbe7245,0x884232][layer])
+      const x=-4.247+.002*layer
+      for(let i=0;i<=72;i++){
+        const t=i/72,u=2.006*t-1.003,p=xyz.length/3
+        const h=1.849-.157*layer+.157*sin(7*t+layer+z)+.042*sin(31*t+2*z)+.026*sin(i*1.856)
+        flatVertex(x,1.246,z+u,tint)
+        flatVertex(x,h,z+u,tint)
+        if(i)idx.push(p-2,p-1,p,p-1,p,p+1)
+      }
+    }
+    for(let j=0;j<4;j++){
+      const u=z-sun*.855+j*.068,h=2.106-.057*j+.059*cos(j*1.3)
+      for(const d of [-1,1])line(-4.24,h,u,-4.24,h+.021,u+d*.045,.008,edge)
+    }
+  }
   for(const z of [.35,-2.25]){
     // Paper cuts and wood lattice around an unglazed amber inset.
     box(-4.292,1.85,z,.046,1.33,2.13,edge)
     add(plaster,-4.251,1.85,z,2.01,1.23,1,0xffbf68,0,PI/2,0,false,LIME)
+    riverScreen(z)
     for(let k=-5;k<=5;k++)box(-4.237,1.85,z+k*.191,.022,1.21,.023,oak)
     for(const y of [1.38,1.48,2.21,2.32])box(-4.226,y,z,.03,.028,2.01,oak)
     box(-4.203,1.85,z,.048,.557,.557,red,PI/4)
+    for(const a of [-1,1]){
+      box(-4.177,1.85+a*.181,z+a*.181,.006,.008,.513,brass,PI/4)
+      box(-4.177,1.85+a*.181,z-a*.181,.006,.513,.008,brass,PI/4)
+    }
     words('福',-4.173,1.85,z,.393,.393,'#b6251d','#ffdf87',PI/2)
     for(const s of [-1,1]){
       for(const y of [1.307,2.398])box(-4.228,y,z+s*.611,.029,.014,.706,brass)
@@ -343,12 +399,12 @@ export function buildInterior(ctx) {
   add(plaster,-4.221,1.872,artZ,.559,.829,1,0xe0ceab,0,PI/2,0,false,LIME)
   cy(-4.217,2.115,artZ+.111,.152,.008,.152,0xbc4933,0,0,-PI/2)
   for(let layer=0;layer<3;layer++){
+    const x=-4.207+layer*.004,tint=new T.Color([0x928d78,0x657468,0x304b45][layer])
     for(let i=0;i<=28;i++){
       const t=i/28,p=xyz.length/3
       const crest=1.953-.071*layer+.079*sin(6*t+1.3*layer)+.022*cos(21*t+layer*3)+rnd()*.015
-      xyz.push(-4.207+layer*.004,1.705,artZ+.277-.554*t,-4.207+layer*.004,crest,artZ+.277-.554*t)
-      const tint=new T.Color([0x928d78,0x657468,0x304b45][layer])
-      for(let j=0;j<2;j++){rgb.push(tint.r,tint.g,tint.b);uvs.push(.125,.25)}
+      flatVertex(x,1.705,artZ+.277-.554*t,tint)
+      flatVertex(x,crest,artZ+.277-.554*t,tint)
       if(i)idx.push(p-2,p-1,p,p-1,p,p+1)
     }
   }
@@ -457,14 +513,37 @@ export function buildInterior(ctx) {
   box(-.315,1.382,-5.127,1.324,.753,.017,jade)
   words('精品黑猪肉',-.315,1.556,-5.114,1.154,.286,'#2d6760','#fff1b2')
   words('专业大厨炒',-.315,1.216,-5.114,1.154,.286,'#2d6760','#fff1b2')
+  // Glazed pickling crocks, folded red covers, twine and a paper seal.
+  const crock=spin([[.093,0],[.109,.022],[.139,.149],[.134,.198],[.082,.24],[.09,.259]],14)
+  const cover=spin([[.115,.216],[.094,.244],[.098,.267],[.078,.281],[0,.282]],14)
+  spare.push(crock,cover)
+  function pickles(y,z,i){
+    const x=4.214
+    add(crock,x,y,z,1,1,1,i%2?0x6d3825:0x254b44,0,0,0,false,GLASS)
+    add(cover,x,y,z,1,1,1,0xcf3626,0,0,0,false,HIDE)
+    for(const h of [.239,.247])add(binding,x,y+h,z,.206,.6,.206,0xf9bb66)
+    box(x-.139,y+.136,z,.006,.109,.109,red,PI/4)
+    box(x-.143,y+.136,z,.004,.043,.043,brass,PI/4)
+  }
   // Guest eye-level shelving: matte steel with porcelain and soy/vinegar bottles.
   for(const h of [1.05,1.55,2.07]){
     box(4.314,h,-.528,.435,.055,3.135,dim)
     box(4.097,h+.019,-.528,.024,.058,3.144,shine)
+    box(4.092,h+.03,-.528,.024,.031,3.132,jade)
+    if(h>1.1)lamp(4.141,h-.035,-.528,.042,.012,3.086,0xffdc98)
     for(const z of [-1.895,-.52,.862])line(4.507,h-.186,z,4.133,h-.031,z,.024,steel)
     for(let j=0;j<9;j++){
       const z=-1.86+j*.332
-      if(h<1.5||j===6)stack(4.226,h+.03,z,3+j%4)
+      if(h>2&&j>=2&&j<=5)pickles(h+.03,z,j)
+      else if(h===1.55&&(j===1||j===2||j===7)){
+        for(let i=0;i<3+j%2;i++){
+          const y=h+.077+i*.093
+          cy(4.217,y,z,.272,.092,.272,0xd29552,0,0,0,false,WOOD)
+          for(const d of [-1,1])add(tinBand,4.217,y+d*.032,z,.276,.01,.276,0x805031)
+          box(4.078,y,z,.008,.047,.023,brass)
+        }
+      }
+      else if(h<1.5||j===6)stack(4.226,h+.03,z,3+j%4)
       else bottle(4.231,h+.03,z,.299+.06*rnd(),j%2?0x3a4d37:0x722e1d,brass,j%3?porcelain:0xbd4033,-PI/2)
     }
   }
@@ -518,6 +597,9 @@ export function buildInterior(ctx) {
     line(-4.068,.776,z,-4.033,.781,z,.009,iron)
     for(const s of [1,-1])for(const x of [-3.46,-2.73]){
       const zz=z+s*.72
+      // Indigo cloth sits below the place settings and the interactive dishes.
+      add(tile,x,.7704,z+s*.265,.526,.333,1,0x335b58,-PI/2,0,0,false,HIDE)
+      for(const side of [-1,1])box(x,.77065,z+s*.265+side*.146,.52,.0003,.006,0xe4b66e)
       for(const a of [-1,1])for(const b of [-1,1])
         line(x+a*.204,.02,zz+b*.195,x+a*.182,.420,zz+b*.171,.043,edge)
       add(seatShape,x,.385,zz,.448,.064,.416,oak)
@@ -537,6 +619,12 @@ export function buildInterior(ctx) {
         for(const a of [-1,1])cy(x+a*.146,.777,zz+s*.217+b*.035,.018,.007,.018,brass,PI/2)
       }
       add(backShape,x,.851,zz+s*.23,.437,.032,.062,edge)
+      box(x,.546,zz+s*.192,.351,.024,.025,edge)
+      for(let j=-3;j<=3;j++){
+        const u=x+j*.042
+        box(u,.628,zz+s*.201,.014,.158,.022,j%2?oak:edge,s*.115)
+        box(u,.588,zz+s*.197,.017,.012,.027,brass)
+      }
     }
     flush(room,'Twin pedestal • chairs • tablet power feed')
     for(const s of [1,-1])for(const x of [-3.46,-2.73])
@@ -551,6 +639,8 @@ export function buildInterior(ctx) {
   // Seasoning sets on a separate narrow raised back riser, not in the food footprint.
   box(2.942,.963,-.579,.189,.201,2.824,oak)
   for(const z of [.35,-.55,-1.45]){
+    add(tile,2.48,.9504,z,.413,.572,1,0x335b58,-PI/2,0,0,false,HIDE)
+    for(const d of [-1,1])box(2.48,.95065,z+d*.258,.408,.0003,.006,0xe4b66e)
     cy(2,.05,z,.44,.064,.44,iron)
     cy(2,.309,z,.082,.53,.082,dim)
     cy(2,.554,z,.228,.086,.228,iron)
@@ -977,8 +1067,7 @@ export function buildInterior(ctx) {
       white.set(c)
       for(let k=0;k<5;k++){
         const b=k*tau/5,v=r+w*cos(b),u=w*sin(b)+.008*sin(i+j)
-        xyz.push(v*cos(a)-u*sin(a),y,v*sin(a)+u*cos(a))
-        rgb.push(white.r,white.g,white.b);uvs.push(.125,.25)
+        flatVertex(v*cos(a)-u*sin(a),y,v*sin(a)+u*cos(a),white,f?.bulb)
         if(j){
           const m=start+j*5+k,n=start+j*5+(k+1)%5
           idx.push(m-5,m,n,m-5,n-5,n)

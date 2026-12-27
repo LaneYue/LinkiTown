@@ -177,7 +177,8 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
     })
   }
 },...packs])
-const pipeline=createPipeline({renderer,scene,home,street,hdr:quality==='hdr'||environment?.shadows})
+const pipeline=createPipeline({renderer,scene,home,street,hdr:quality==='hdr'||environment?.shadows,
+  classicContact:!environment&&shadows})
 function pick(view,x=0,y=0){
   // The original store keeps its own inventory, checkout and inspection modes.
   return store.pick(view,x,y)??street.pick(view,x,y)

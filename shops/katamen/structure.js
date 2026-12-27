@@ -59,16 +59,20 @@ function glassTexture() {
   return tex
 }
 
-export function structure(ctx) {
+export function structure(ctx,spots) {
   const shell=new THREE.Group()
   shell.name='katamen concrete pavilion'
   ctx.root.add(shell)
   const boxUnit=new THREE.BoxGeometry(1,1,1)
-  const panelUnit=new THREE.PlaneGeometry(1,1,12,12)
+  // Only spotlight washes need a dense bake. Glass, kerbs and shelf labels
+  // interpolate linearly, and a short machined rim needs no axial divisions.
+  const panelUnit=new THREE.PlaneGeometry(1,1)
+  const wallUnit=new THREE.PlaneGeometry(1,1,20,12)
   const washUnit=new THREE.PlaneGeometry(1,1,56,48)
   const cylinderUnit=new THREE.CylinderGeometry(1,1,1,40,7)
+  const rimUnit=new THREE.CylinderGeometry(1,1,1,40)
   const tubeUnit=new THREE.CylinderGeometry(1,1,1,12)
-  const allSources=[boxUnit,panelUnit,washUnit,cylinderUnit,tubeUnit]
+  const allSources=[boxUnit,panelUnit,wallUnit,washUnit,cylinderUnit,rimUnit,tubeUnit]
   const q=new THREE.Quaternion(), e=new THREE.Euler(), p=new THREE.Vector3()
   const n=new THREE.Vector3(), temp=new THREE.Color()
   const physical = (x,y,z,w,h,d,blocksSight=true)=>{
@@ -81,6 +85,9 @@ export function structure(ctx) {
   const opaque=material()
   const concrete=material({map:concreteMap})
   const floor=material({map:grainTexture(31,true)})
+  ctx.lighting?.finish?.(concrete,'stone',spots)
+  ctx.lighting?.finish?.(floor,'stone',spots)
+  ctx.lighting?.finish?.(opaque,'mixed',spots)
   const extConcrete=litActive
     ?ctx.material({surface:'stone',map:concreteMap,colorSpace:'srgb',color:0xffffff,vertexColors:true,roughness:.80,castShadow:true,receiveShadow:true})
     :concrete
@@ -91,6 +98,7 @@ export function structure(ctx) {
     ?ctx.material({surface:'glass',map:glassTexture(),colorSpace:'srgb',opacity:.88,transparent:true,depthWrite:false,side:THREE.DoubleSide,castShadow:false,receiveShadow:false})
     :material({map:glassTexture(),transparent:true,opacity:.88,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true})
   glazed.forceSinglePass=true
+  if(!litActive)ctx.lighting?.finish?.(glazed,'glass')
   const bright=litActive
     ?ctx.material({surface:'emissive',color:0xffffff,vertexColors:true,emissive:0xffffff,emissiveIntensity:1,castShadow:false,receiveShadow:false})
     :material({toneMapped:false})
@@ -99,11 +107,17 @@ export function structure(ctx) {
   // Bake the pavilion's own light, so e.g. the pale table reflections do not
   // recolor the street. A couple of hundred small trim pieces cost one draw.
   function batch(mat,{unlitAlbedo=false,shadow=null}={}) {
-    const pos=[],nor=[],uv=[],col=[],ix=[]
+    const pos=[],nor=[],uv=[],col=[],ix=[],types=[]
     function add(g,x,y,z,w,h,d,c,rx=0,ry=0,rz=0,opts={}) {
       const {position,normal,uv:source}=g.attributes
       const start=pos.length/3, [uScale,vScale]=opts.tiles??[1,1]
       q.setFromEuler(e.set(rx,ry,rz,'XYZ'));temp.set(c)
+      if(mat===opaque&&ctx.lighting?.finishes){
+        const f=ctx.lighting.finishes
+        const kind=temp.r>temp.g*1.45&&temp.g>temp.b*1.26?f.wood+(h>Math.max(w,d)?16:0):
+          c===palette.steel||c===palette.rawSteel?f.iron:f.paint
+        for(let i=0;i<position.count;i++)types.push(kind)
+      }
       for(let i=0;i<position.count;i++){
         p.set(position.getX(i)*w,position.getY(i)*h,position.getZ(i)*d).applyQuaternion(q)
         p.x+=x;p.y+=y;p.z+=z
@@ -117,8 +131,8 @@ export function structure(ctx) {
       for(const i of g.index.array)ix.push(start+i)
     }
     const box=(x,y,z,w,h,d,c,opts)=>add(boxUnit,x,y,z,w,h,d,c,0,0,0,opts)
-    const pane=(x,y,z,w,h,c,rx=0,ry=0,opts)=>add(opts?.wash?washUnit:panelUnit,x,y,z,w,h,1,c,rx,ry,0,opts)
-    const cyl=(x,y,z,r,h,c,rx=0,rz=0,opts)=>add(cylinderUnit,x,y,z,r,h,r,c,rx,0,rz,opts)
+    const pane=(x,y,z,w,h,c,rx=0,ry=0,opts)=>add(opts?.wash?washUnit:opts?.light===wallLight?wallUnit:panelUnit,x,y,z,w,h,1,c,rx,ry,0,opts)
+    const cyl=(x,y,z,r,h,c,rx=0,rz=0,opts)=>add(h>.50?cylinderUnit:rimUnit,x,y,z,r,h,r,c,rx,0,rz,opts)
     const pipe=(x,y,z,r,h,c,rx=0,rz=0,opts)=>add(tubeUnit,x,y,z,r,h,r,c,rx,0,rz,opts)
     function finish(name,parent=shell,order=0){
       if(!pos.length)return null
@@ -127,6 +141,7 @@ export function structure(ctx) {
       g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3))
       g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))
       g.setAttribute('color',new THREE.Float32BufferAttribute(col,3))
+      if(types.length)g.setAttribute('aFinish',new THREE.Uint8BufferAttribute(types,1))
       g.setIndex(ix);g.computeBoundingSphere()
       const model=new THREE.Mesh(g,mat)
       model.name=name;model.renderOrder=order
@@ -158,7 +173,10 @@ export function structure(ctx) {
     const doors = .065*Math.exp(-1.6*p.x*p.x-.7*(p.z-1.55)**2)
     const edge = smooth(saturate((3.6-Math.abs(p.x))/.78))
     const aisle = Math.exp(-3*(Math.abs(p.x)-2.48)**2)
-    return (.39+lit+doors+.15*aisle)*(.63+.37*edge)
+    const window = Math.exp(-((Math.abs(p.x)-2.18)**4)-7*(p.z-1.91)**2)
+    const stacks = .42*window+.62*Math.exp(-3*(p.z+5.53)**2)
+    const column = .41*Math.exp(-2.2*((p.x+3.10)**2+(p.z+2.586)**2))
+    return (.39+lit+doors+.15*aisle)*(.63+.37*edge)*(1-stacks-column)
   }
   // One polished slab from the rear wall to the exterior glass, including the
   // sound-lock. One UV field and one baked light field cross both door lines.
@@ -190,7 +208,7 @@ export function structure(ctx) {
         Solid.add(tubeUnit,s*3.594,yy,z,.010,.003,.010,0x999c98,0,0,-s*PI/2)
   }
   ExtCast.box(0,1.59,backZ,7.542,3.18,.168,palette.concreteOutside,{tiles:[5,2.2],light:exterior})
-  Cast.pane(0,1.575,-5.756,7.198,3.15,palette.concreteInside,0,0,{tiles:[4.7,2.2],light:wallLight,wash:true})
+  Cast.pane(0,1.575,-5.756,7.198,3.15,palette.concreteInside,0,0,{tiles:[4.7,2.2],light:wallLight})
   physical(0,1.59,backZ,7.542,3.18,.168)
   Solid.box(0,.052,-5.733,7.18,.096,.044,0x747878)
   for(const x of [-2.40,0,2.40])Solid.box(x,1.59,-5.755,.005,3.15,.007,0x9a9d98)
@@ -199,7 +217,7 @@ export function structure(ctx) {
   ExtMetal.box(0,3.234,-1.77,7.527,.189,8.304,palette.cap)
   Solid.box(0,3.119,-1.767,7.210,.062,7.974,palette.ceiling)
   ExtCast.box(0,2.879,2.168,7.543,.535,.28,palette.concreteOutside,{tiles:[5,.35],light:exterior})
-  Cast.pane(0,2.869,2.026,7.199,.513,palette.concreteInside,0,PI,{tiles:[5,.35],light:wallLight,wash:true})
+  Cast.pane(0,2.869,2.026,7.199,.513,palette.concreteInside,0,PI,{tiles:[5,.35],light:wallLight})
   physical(0,2.89,2.169,7.53,.52,.27)
   // As the legal façade is close to the plot line, the steel brow overhangs
   // by a short amount rather than overhanging the public movement lane.
@@ -216,6 +234,53 @@ export function structure(ctx) {
     ExtCast.box(x,1.31,frontZ,.162,2.62,.251,palette.concreteOutside,{tiles:[.18,1.95],light:exterior})
     physical(x,1.31,frontZ,.163,2.62,.251)
     ExtMetal.box(x,.062,frontZ+.043,.164,.114,.219,0x89949e)
+  }
+
+  // A lantern above the six diffusers. The folded zinc cover falls towards
+  // the rear gutter. Its cheek panels share the exact pitch of the cap.
+  const roof=ExtMetal.box, rise=.73, run=4.12, pitch=-Math.atan2(rise,run)
+  for(const x of [-3.71,3.71]){
+    roof(x,3.398,-1.76,.099,.162,8.20,0x4a515b)
+    roof(x,3.484,-1.76,.135,.029,8.24,0x7c8588)
+    for(const z of [-4.36,-2.79,-1.22,.35,1.92])
+      roof(Math.sign(x)*3.774,1.70,z,.011,3.04,.012,0x82898c)
+  }
+  for(let i=-8;i<=8;i++)roof(i*.433,3.342,-1.755,.018,.034,8.12,0x59616c)
+  roof(0,3.44,-2.16,4.18,.228,4.21,0x454b51)
+  const cheeks=boxUnit.clone(),cp=cheeks.attributes.position
+  for(let i=0;i<cp.count;i++)if(cp.getY(i)>0)cp.setY(i,.5+rise*cp.getZ(i))
+  cheeks.computeVertexNormals()
+  ExtMetal.add(cheeks,0,3.85,-2.16,4.04,1,run,0x625349)
+  cheeks.dispose()
+  const zinc=(x,w,h,y,c)=>ExtMetal.add(boxUnit,x,y,-2.16,w,h,Math.hypot(run,rise)+.28,c,pitch)
+  zinc(0,4.34,.108,4.364,0x43535c)
+  for(let i=-5;i<=5;i++)zinc(i*.425,.036,.043,4.435,0x75858b)
+  for(const side of [-1,1]){
+    const depth=-2.16+side*2.065, h=side>0?.993:.267
+    roof(0,3.558+h/2,depth,3.95,h,.04,palette.ink)
+    for(let i=0;i<6;i++){
+      const x=(i-2.5)*.647
+      roof(x,3.563+h/2,depth+side*.026,.606,h-.042,.026,i%3===1?0x81999c:0x98acac)
+      roof(x,3.576,depth+side*.043,.60,.017,.01,0xb3beba)
+    }
+    roof(0,3.545,depth,4.05,.035,.192,0x89827a)
+    for(let i=-8;i<=8;i++){
+      const z=-2.16+i*.234,dy=.804+(z+2.16)*rise/run
+      roof(side*2.024,3.549+dy*.5,z,.028,dy,.029,0x8c7257)
+    }
+  }
+  // Screened transfer air and downpipes under the rear gutter.
+  roof(0,3.35,-5.85,7.53,.147,.137,0x434d53)
+  for(const x of [-3.39,3.39]){
+    ExtMetal.pipe(x,1.664,-5.959,.032,3.301,0x495358)
+    for(const y of [.22,1.53,2.94,3.255])ExtMetal.pipe(x,y,-5.959,.039,.049,0x88959c)
+  }
+  for(const x of [-2.53,-1.26,0,1.26,2.53])roof(x,1.569,-5.929,.013,3.09,.008,0x777e83)
+  for(const y of [.204,1.56,2.973])roof(0,y,-5.93,7.53,y===.204?.195:.011,.011,0x798084)
+  for(const x of [-1.89,-.63,.63,1.89]){
+    roof(x,2.312,-5.944,1.168,.578,.029,palette.ink)
+    for(let i=0;i<7;i++)ExtMetal.add(boxUnit,x,2.081+i*.076,-5.968,1.129,.029,.044,0x899196,-.33)
+    roof(x,2.613,-5.962,1.211,.047,.064,0x5e696d)
   }
 
   // Fixed display glass also blocks interaction rays from the street.
@@ -286,8 +351,70 @@ export function structure(ctx) {
   const innerDoor=slidingDoor('Inner acoustic door',inner,false)
   const doors=[outerDoor,innerDoor]
 
+  // Recess the lettering into an oiled timber fascia. The window installation
+  // hangs behind the fixed mullion, outside the open door's parking space.
+  Solid.box(0,2.789,2.338,7.535,.342,.056,0x403632)
+  for(let i=0;i<6;i++)Solid.box((i-2.5)*1.25,2.789,2.371,1.245,.313,.016,0x49362d)
+  ctx.sign?.('片 面 堂',-2.14,2.79,2.382,1.24,.306,{bg:'#402f27',fg:'#f7deb7'})
+  for(const x of [-3.483,3.483]){
+    Solid.box(x,1.359,2.33,.371,2.496,.049,0x33271f)
+    for(let i=-2;i<=2;i++)Solid.box(x+i*.071,1.36,2.37,.047,2.493,.063,i%2?0x926343:0xa87550)
+  }
+  const disc=new THREE.CylinderGeometry(1,1,1,56)
+  for(const side of [-1,1]){
+    const x=side*2.708,y=side<0?1.675:1.60
+    const ring=(r,z,c)=>Solid.add(disc,x,y,z,r,.012,r,c,PI/2)
+    Solid.box(x,2.57,2.132,.429,.047,.135,palette.ink)
+    for(const dx of [-.174,.174])Solid.pipe(x+dx,(2.568+y)/2,2.091,.008,2.568-y,0xb5905b)
+    ring(.373,2.098,0xbf9357)
+    ring(.357,2.108,0x16191d)
+    for(let i=0;i<5;i++)ring(.341-i*.041,2.117+.008*i,i%2?0x1f2125:0x2c3135)
+    ring(.126,2.158,side<0?0xda8a54:0xd7c59d)
+    ring(.017,2.17,0x34302a)
+  }
+  disc.dispose()
   signage(Solid,Light,boxUnit,basic,palette)
   listeningWall(Solid,Light)
+
+  // Back catalogue. Thin jacket spines share the same batch as the steel
+  // details. Small gaps, tilted groups and brass tabs break up the shelves.
+  const sleeves=[0xc19066,0x443937,0xe3dac9,0x796353,0x445a61,0xabb7ac,0xa9553c,0xd8c3a4,0x292e37]
+  const jacketLight=(p,n)=>(.64+.09*n.z+.16*n.y)*(.58+.42*smooth(saturate((p.z+5.437)/.06)))
+  for(const side of [-1,1]){
+    const cx=side*2.384
+    physical(cx,1.07,-5.552,1.373,2.14,.39)
+    Solid.box(cx,1.10,-5.70,1.36,2.10,.083,0x271e1a)
+    Solid.box(cx,.322,-5.523,1.313,.535,.329,0x604133)
+    for(let i=-1;i<=1;i++){
+      const x=cx+i*.448
+      Solid.box(x,.346,-5.343,.436,.473,.028,0x815238)
+      Solid.box(x,.491,-5.317,.15,.022,.025,0xad8656)
+    }
+    for(let i=-3;i<=3;i+=2)
+      Solid.box(cx+i*.224,1.35,-5.53,.028,1.58,.378,0x895b40)
+    for(let row=0;row<4;row++){
+      const y=.593+.38*row
+      Solid.box(cx,y,-5.53,1.388,.025,.39,0x9d6a47)
+      for(let col=-1;col<=1;col++){
+        const seed=col+2+row*3+side*13,x=cx+col*.448
+        const count=14+Math.abs(seed%6),direction=(seed%3===0)?-1:1
+        for(let i=0;i<count;i++){
+          const angle=i<count-4?0:-direction*.055*(19-count)
+          const z=-5.521+.013*Math.sin(13*i+seed),h=.306+.008*Math.cos(i*4+seed)
+          const xx=x+direction*(-.195+i*.021)-.15*angle
+          Solid.add(boxUnit,xx,y+.013+h*.5,z,.020,h,.312,
+            sleeves[Math.floor(Math.abs(Math.sin(seed*3+i*7.15)*813))%sleeves.length],0,0,angle,{light:jacketLight})
+          if(!angle&&i%3===1)Solid.box(xx,y+(seed%2?.259:.078),z+.158,.014,.046,.003,0xf2e1bb)
+        }
+      }
+    }
+    Solid.box(cx,2.12,-5.527,1.417,.062,.424,0x966041)
+    Light.box(cx,2.082,-5.34,1.34,.011,.018,0xffcf94,basic)
+    for(let i=-7;i<=7;i++){
+      const depth=.095+.088*(1+Math.sin(i*2.72))
+      Solid.box(cx+i*.092,2.495,-5.75+depth/2,.081,.629,depth,i%3?0x79513a:0x936748)
+    }
+  }
 
   // Fair-face column is kept just clear of the three-tiers of sleeves.
   const columnLight=(p,n)=>{

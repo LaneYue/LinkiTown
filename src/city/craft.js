@@ -1,3 +1,4 @@
+import {Color} from 'three'
 import {finishes} from '../render/surface.js'
 
 const {PI,abs,cos,hypot,max,min,sin}=Math
@@ -12,8 +13,100 @@ const DEFAULT_FOLIAGE=[0x1c4a55,0x245b5e,0x276e64,0x397b68,0x224c4f]
 const DEFAULT_HYDRANGEA=[0x6278e8,0x8b6de0,0x55a4e6,0x7c8cf2,0x9c7be6]
 const DEFAULT_WILLOW=[0x1c5659,0x246b62,0x2f7d68,0x3b8c6e]
 
-// Organic tree with root-flared curved trunk, forked boughs, layered canopy cushions,
-// and outer foliage tufts placed in the `fine` LOD bucket with rain-breeze motion.
+function leafBlade(b,[x,y,z],angle,reach,rise,width,color,grain,motion){
+  const dx=cos(angle),dz=sin(angle)
+  b.grid(1,motion?2:1,{botanical:3,color,surface:finishes.leaf,doubleSided:true,grain},(u,v,o)=>{
+    const side=(u-.5)*width*2.65
+    o.x=x+dx*reach*v-dz*side
+    o.y=y+rise*v+v*(1-v)*rise*1.9+side*.16
+    o.z=z+dz*reach*v+dx*side
+    o.ao=.64+.36*v
+    o.motion=motion*v
+  })
+}
+
+function woodFinish(barkColor,rand){
+  const color=new Color(barkColor).lerp(new Color(0x54452b),.74)
+  return {color:color.toArray(),surface:finishes.bark,grain:rand()}
+}
+
+function treeBed(b,seed){
+  const rand=makePrng(seed)
+  b.lathe([[.78,-.04,.6],[.8,.1,.93],[.76,.14],[.68,.14],[.67,.075,.6]],14,{
+    color:0x686d7d,surface:finishes.stone
+  })
+  b.lathe([[.68,.077],[.22,.13]],14,{color:0x42342c,surface:finishes.stone})
+  for(let i=0;i<10;i++){
+    const a=i*2.4+rand()*.25
+    const r=.31+rand()*.24
+    const root=[r*cos(a),.09,r*sin(a)]
+    const grain=rand()
+    for(let j=0;j<6;j++){
+      leafBlade(b,root,a+j*2.4,.08+rand()*.12,.1+rand()*.23,.028+rand()*.024,
+        j%2?0x396753:0x619255,grain,.015)
+    }
+    const d=.87+rand()*.42
+    leafBlade(b,[d*cos(a),.028,d*sin(a)],a+grain*TAU,.12,.009,.036,
+      i%3?0x85683b:0x54603c,grain,0)
+  }
+}
+
+function leafTone(colors,rand){
+  const base=new Color(colors[Math.floor(rand()*colors.length)])
+  const green=new Color().setHSL(.218+rand()*.106,.3+rand()*.12,.345+rand()*.115).convertSRGBToLinear()
+  return base.lerp(green,.72).toArray()
+}
+
+// A small shaded heart keeps the crown visible when the cutout sprays drop out of the shadow pass.
+function crown(b,[x,y,z],radius,height,angle,colors,rand,compact,wood){
+  b.withFrame({x,y:y+height*.31,z,ry:angle,rz:(rand()-.5)*.38},()=>{
+    b.displacedDome(radius*.6,height*.56,radius*.54,compact?6:8,compact?3:4,{
+      color:leafTone(colors,rand),surface:finishes.leaf,
+      phase:angle,wobble:.26,aoBottom:.38,aoTop:.74,motion:.28
+    })
+  })
+  const main=compact?4:7
+  const count=compact?6:14
+  for(let i=0;i<count;i++){
+    const outer=i>=main
+    const a=angle+i*2.4+rand()*.56
+    const dx=cos(a),dz=sin(a)
+    const upright=i<2
+    const reach=radius*(upright?.22+rand()*.26:.82+rand()*.44)
+    const rise=height*(upright?1.42+rand()*.39:outer?-.83-rand()*.88:.69+rand()*.66)
+    const width=radius*(outer?.91+rand()*.46:1.12+rand()*.39)
+    const tilt=(rand()-.5)*.82
+    const grain=rand()
+    if(!compact&&i>=2&&i<5){
+      b.tube([[x,y,z],[x+dx*reach*.63,y+height*.23+rise*.5,z+dz*reach*.63]],
+        [radius*.037,radius*.006],3,{...wood,grain,motionProfile:[.18,.4],fine:true})
+    }
+    b.grid(2,outer&&!compact?2:1,{
+      botanical:4,canopy:!outer,color:leafTone(colors,rand),surface:finishes.leaf,grain,doubleSided:true
+    },(u,v,o)=>{
+      const side=(u-.5)*width
+      const arch=4*v*(1-v)
+      const out=reach*(v+(outer?.33:.16)*arch)-side*side*.25/radius
+      o.x=x+dx*out-dz*side
+      o.z=z+dz*out+dx*side
+      o.y=y+height*(outer?.47+arch*.15:arch*.29)+rise*v+tilt*side-abs(side)*.34
+      o.ao=.58+.42*v
+      o.motion=.18+.44*v
+    })
+    if(outer&&!compact&&i%2===1){
+      b.grid(1,2,{botanical:4,color:colors[i%colors.length],surface:finishes.leaf,grain,doubleSided:true},(u,v,o)=>{
+        const side=(u-.5)*radius*.62
+        const out=reach*(.58+v*.29)
+        o.x=x+dx*out-dz*side
+        o.z=z+dz*out+dx*side
+        o.y=y+height*(.21-v*(.89+grain*.63))+side*tilt
+        o.ao=.63+.26*v
+        o.motion=.37+.35*v
+      })
+    }
+  }
+}
+
 export function buildOrganicTree(b,x,y,z,{
   height=4.2,
   seed=1,
@@ -21,113 +114,67 @@ export function buildOrganicTree(b,x,y,z,{
   barkColor=0x4f3641,
   foliageColors=DEFAULT_FOLIAGE,
   compact=false,
+  planted=false,
   leanX=0,
-  leanZ=0
+  leanZ=0,
+  wallZ=Infinity
 }={}){
   const rand=makePrng(seed)
-  const h=height
-  const r0=trunkRadius
-  const bendX=leanX+(rand()-.5)*.22
-  const bendZ=leanZ+(rand()-.5)*.22
-  const crownBase=h*.54
-  const trunkTop=h*.76
+  const h=height,r=trunkRadius
+  const bendX=leanX+(rand()-.5)*.22,bendZ=Math.min(leanZ+(rand()-.5)*.22,wallZ-.52)
+  const offset=rand()*TAU
+  const wood=woodFinish(barkColor,rand)
+
+  // Only shorten the clusters growing toward a wall in this tree's local +Z.
+  function grow(at,width,rise,angle){
+    const depth=(wallZ-at[2])/(1.5*width)
+    if(depth>=1)return crown(b,at,width,rise,angle,foliageColors,rand,compact,wood)
+    b.withFrame({z:at[2],sz:depth},()=>{
+      crown(b,[at[0],at[1],0],width,rise,angle,foliageColors,rand,compact,wood)
+    })
+  }
 
   b.withFrame({x,y,z,anchorCell:true},()=>{
-    // Flared gently-curved trunk
-    const trunkPts=[
+    if(planted)treeBed(b,seed)
+    const tip=[bendX,h*.79,bendZ]
+    const trunk=[
       [0,-.06,0],
-      [bendX*.16,h*.14,bendZ*.16],
-      [bendX*.48,h*.36,bendZ*.48],
-      [bendX*.82,crownBase,bendZ*.82],
-      [bendX,trunkTop,bendZ]
+      [-cos(offset)*r*.36,h*.08,-sin(offset)*r*.36],
+      [bendX*.19,h*.21,bendZ*.21],
+      [bendX*.48+cos(offset)*r*.84,h*.33,bendZ*.48+sin(offset)*r*.84],
+      [bendX*.65+cos(offset)*r*.47,h*.42,bendZ*.65+sin(offset)*r*.47],
+      [bendX*.82,h*.53,bendZ*.82],
+      [bendX-sin(offset)*r*.68,h*.67,bendZ+cos(offset)*r*.68],
+      tip
     ]
-    const trunkRadii=[r0*1.58,r0*1.12,r0*.92,r0*.76,r0*.52]
-    b.tube(trunkPts,trunkRadii,compact?6:8,{
-      color:barkColor,
-      surface:finishes.wood,
-      ribAmp:.11,
-      ribFreq:5,
-      aoProfile:[.58,.76,.88,.94,.86],
-      motionProfile:[0,.01,.04,.08,.12],
-      capTop:true
+    b.tube(trunk,[r*1.72,r*1.14,r*.97,r*.84,r*.72,r*.61,r*.37,r*.14],compact?5:8,{
+      ...wood,ribAmp:.15,ribFreq:4,
+      aoProfile:[.53,.71,.81,.87,.91,.94,.85,.77],motionProfile:[0,.01,.02,.04,.06,.08,.12,.18]
     })
+    grow(tip,h*.24,h*.163,offset)
 
-    // Primary forked ascending boughs
-    const limbCount=compact?2:3
-    const limbOffset=rand()*TAU
-    for(let i=0;i<limbCount;i++){
-      const a=limbOffset+(i/limbCount)*TAU+(rand()-.5)*.45
-      const reach=h*(.20+rand()*.09)
-      const startY=crownBase*(.86+rand()*.16)
-      const endY=h*(.76+rand()*.14)
-      const lx=cos(a)*reach,lz=sin(a)*reach
-      b.tube([
-        [bendX*.72,startY,bendZ*.72],
-        [bendX*.85+lx*.55,(startY+endY)*.54,bendZ*.85+lz*.55],
-        [bendX+lx,endY,bendZ+lz]
-      ],[r0*.52,r0*.34,r0*.16],5,{
-        color:barkColor,
-        surface:finishes.wood,
-        aoProfile:[.74,.84,.88],
-        motionProfile:[.06,.14,.26],
-        capTop:true
+    // Fork at the actual elbow of each bough. Branch tips stay inside their crowns at both LODs.
+    const count=compact?2:3
+    for(let i=0;i<count;i++){
+      const a=offset+i*TAU/count+(rand()-.5)*.48
+      const reach=h*(.18+rand()*.063)
+      const start=trunk[i+3]
+      const elbow=[start[0]+cos(a+.23)*reach*.52,start[1]+h*.13,start[2]+sin(a+.23)*reach*.52]
+      const end=[bendX+cos(a)*reach,h*(.59+i*.081+rand()*.052),bendZ+sin(a)*reach]
+      const fork=[elbow[0]+cos(a-.88)*reach*.75,end[1]-h*.09,elbow[2]+sin(a-.88)*reach*.75]
+      elbow[2]=Math.min(elbow[2],wallZ-.26)
+      end[2]=Math.min(end[2],wallZ-.69)
+      fork[2]=Math.min(fork[2],wallZ-.53)
+      b.tube([start,elbow,end],[r*.61,r*.39,r*.15],compact?3:5,{
+        ...wood,aoProfile:[.7,.88,.8],motionProfile:[.05,.11,.23]
       })
-    }
-
-    // Core layered canopy cushions (far LOD)
-    const coreCount=compact?3:5
-    const spread=h*(compact?.24:.28)
-    for(let i=0;i<coreCount;i++){
-      const isCrown=i===0
-      const a=i*2.39996+rand()*.5
-      const dist=isCrown?0:spread*(.48+rand()*.44)
-      const cx=bendX+cos(a)*dist
-      const cz=bendZ+sin(a)*dist
-      const cy=isCrown?h*.89:h*(.72+rand()*.18)-dist*.18
-      const rx=(isCrown?h*.25:h*.21)*(.88+rand()*.24)
-      const ry=rx*(.72+rand()*.24)
-      const rz=rx*(.88+rand()*.24)
-      b.withFrame({x:cx,y:cy,z:cz,ry:a},()=>{
-        b.displacedDome(rx,ry,rz,compact?7:9,compact?4:5,{
-          color:foliageColors[(i+seed)%foliageColors.length],
-          surface:finishes.leaf,
-          wobble:.17,
-          phase:rand()*TAU,
-          aoBottom:.52,
-          aoTop:1,
-          motion:.28+rand()*.18,
-          fine:false
-        })
-      })
-    }
-
-    // Outer organic leaf tufts (fine LOD — dropped at distance & in mirrors)
-    const tuftCount=compact?4:8
-    for(let i=0;i<tuftCount;i++){
-      const a=i*2.39996+1.1+rand()*.4
-      const dist=spread*(.78+rand()*.42)
-      const tx=bendX+cos(a)*dist
-      const tz=bendZ+sin(a)*dist
-      const ty=h*(.66+rand()*.26)-dist*.14
-      const s=h*(.11+rand()*.06)
-      b.withFrame({x:tx,y:ty,z:tz,rx:(rand()-.5)*.4,ry:a,rz:(rand()-.5)*.4},()=>{
-        b.displacedDome(s*1.15,s*.72,s,6,3,{
-          color:foliageColors[(i+seed+2)%foliageColors.length],
-          surface:finishes.leaf,
-          wobble:.20,
-          phase:rand()*TAU,
-          aoBottom:.62,
-          aoTop:1,
-          motion:.48+rand()*.34,
-          fine:true
-        })
-      })
+      b.tube([elbow,fork],[r*.32,r*.12],compact?3:4,{...wood,motionProfile:[.11,.23]})
+      grow(end,h*(.21+rand()*.04),h*.15,a)
+      grow(fork,h*(.15+rand()*.04),h*.106,a-.88)
     }
   })
 }
 
-// Weeping willow with carved stone planter collar, leaning gnarled trunk,
-// soft canopy crown, and animated hanging frond ribbons over the water.
 export function buildWeepingWillow(b,x,y,z,{
   leanZ=0,
   seed=1,
@@ -136,9 +183,7 @@ export function buildWeepingWillow(b,x,y,z,{
   foliageColors=DEFAULT_WILLOW
 }={}){
   const rand=makePrng(seed)
-
   b.withFrame({x,y,z,anchorCell:true},()=>{
-    // Beveled stone planter collar (lathe)
     b.lathe([
       [.48,0,.64],
       [.46,.28,.88],
@@ -146,153 +191,128 @@ export function buildWeepingWillow(b,x,y,z,{
       [.47,.34,1],
       [.36,.34,.82],
       [.34,.22,.56]
-    ],10,{
-      color:planterColor,
-      surface:finishes.stone
-    })
+    ],10,{color:planterColor,surface:finishes.stone})
 
-    // Leaning gnarled trunk
-    const lx=leanZ===0?(rand()-.5)*.28:(rand()-.5)*.18
-    const lz=leanZ*.82
+    const lx=(rand()-.5)*.28,lz=leanZ*.82,offset=rand()*TAU
+    const fork=[lx,2.42,lz],top=[lx+.13,3.31,lz+.08]
+    const wood=woodFinish(barkColor,rand)
     b.tube([
       [0,.18,0],
-      [lx*.25,.92,lz*.18],
-      [lx*.62,1.82,lz*.52],
-      [lx,2.78,lz]
-    ],[.19,.15,.12,.09],7,{
-      color:barkColor,
-      surface:finishes.wood,
-      ribAmp:.14,
-      ribFreq:5,
-      aoProfile:[.60,.78,.88,.92],
-      motionProfile:[0,.02,.07,.14],
-      capTop:true
+      [lx*.25-.08,.92,lz*.18],
+      [lx*.62+.13,1.82,lz*.52],
+      fork,top
+    ],[.21,.15,.12,.09,.046],7,{
+      ...wood,ribAmp:.14,ribFreq:5,
+      aoProfile:[.6,.78,.88,.92,.8],motionProfile:[0,.02,.07,.14,.24]
     })
+    crown(b,top,.98,.57,offset,foliageColors,rand,false,wood)
+    for(let i=0;i<4;i++){
+      const a=offset+i*PI*.5+rand()*.32
+      const reach=.79+rand()*.24
+      const end=[lx+cos(a)*reach,2.91+rand()*.29,lz+sin(a)*reach+leanZ*.18]
+      const elbow=[lx+cos(a-.24)*.49,end[1]+.16,lz+sin(a-.24)*.49]
+      b.tube([fork,elbow,end],[.071,.048,.022],4,{...wood,motionProfile:[.14,.2,.26]})
+      crown(b,end,.87,.46,a,foliageColors,rand,false,wood)
 
-    const crownX=lx,crownY=3.02,crownZ=lz
-    // 3 arched main willow boughs
-    for(let i=0;i<3;i++){
-      const a=(i/3)*TAU+rand()*.5
-      const rx=cos(a)*.85,rz=sin(a)*.85+leanZ*.35
-      b.tube([
-        [crownX,2.55,crownZ],
-        [crownX+rx*.55,3.08,crownZ+rz*.55],
-        [crownX+rx,2.92,crownZ+rz]
-      ],[.075,.052,.03],5,{
-        color:barkColor,
-        surface:finishes.wood,
-        aoProfile:[.74,.86,.9],
-        motionProfile:[.12,.22,.32],
-        capTop:true
-      })
-    }
-
-    // Soft upper willow crown cushions (far LOD)
-    for(let i=0;i<5;i++){
-      const a=(i/5)*TAU+rand()*.4
-      const r=i===0?0:.52+rand()*.45
-      const cx=crownX+cos(a)*r
-      const cz=crownZ+sin(a)*r
-      const cy=crownY+(i===0?.32:(rand()-.35)*.38)
-      const sr=.56+rand()*.24
-      b.withFrame({x:cx,y:cy,z:cz,ry:a},()=>{
-        b.displacedDome(sr*1.12,sr*.62,sr*1.12,8,4,{
-          color:foliageColors[(i+seed)%foliageColors.length],
-          surface:finishes.leaf,
-          wobble:.16,
-          phase:rand()*TAU,
-          aoBottom:.54,
-          aoTop:1,
-          motion:.26+rand()*.16,
-          fine:false
+      // Retain two slender stems per bough in water reflections.
+      for(let j=0;j<8;j++){
+        const angle=a+(j-3.5)*.42+rand()*.37
+        const dx=cos(angle),dz=sin(angle),grain=rand()
+        const length=1.12+rand()*1.51
+        const width=length*(.147+rand()*.084)
+        const reach=.39+rand()*.63
+        const turn=rand()*PI
+        if(j===2||j===5){
+          b.tube([end,[end[0]+dx*reach*.93,end[1]-length*.41,end[2]+dz*reach*.93],
+            [end[0]+dx*reach,end[1]-length*.85+.11,end[2]+dz*reach]],
+            [.015,.009,.003],3,{color:foliageColors[0],surface:finishes.leaf,grain,motionProfile:[.2,.4,.8]})
+        }
+        b.grid(1,5,{
+          botanical:5,canopy:j%3===1,color:leafTone(foliageColors,rand),surface:finishes.leaf,
+          grain,doubleSided:true,fine:true
+        },(u,v,o)=>{
+          const out=reach*sin(.19+v*PI*.58)+.08*sin(v*8+grain*TAU)
+          const twist=angle+turn+.84*v
+          const side=(u-.5)*width
+          o.x=end[0]+dx*out-sin(twist)*side
+          o.y=end[1]+.11-length*v
+          o.z=end[2]+dz*out+cos(twist)*side
+          o.ao=.58+.42*v
+          o.motion=.2+.8*v*v
         })
-      })
-    }
-
-    // Graceful curved drooping willow fronds (fine LOD, double-sided ribbons with strong tip sway)
-    const frondCount=16
-    for(let i=0;i<frondCount;i++){
-      const a=(i/frondCount)*TAU+rand()*.28
-      const r=.48+rand()*.96
-      const fx=crownX+cos(a)*r
-      const fz=crownZ+sin(a)*r
-      const fy=crownY+.18+(rand()-.4)*.36
-      const len=1.55+rand()*1.18
-      const outDrape=.18+rand()*.24
-      const w=.055+rand()*.03
-      const col=foliageColors[(i+seed+1)%foliageColors.length]
-      const gSeed=rand()
-      b.grid(2,5,{
-        color:col,
-        surface:finishes.leaf,
-        doubleSided:true,
-        fine:true,
-        grain:gSeed
-      },(u,v,o)=>{
-        // v: 0 at crown attachment -> 1 at hanging tip; gentle V-creased willow spray
-        const archOut=sin(v*PI*.68)*outDrape
-        const halfW=w*sin(min(1,v*.92+.08)*PI*.88)*(1-v*.58)
-        const across=(u-.5)*2*halfW
-        const fold=abs(u-.5)*w*.45
-        const sx=-sin(a),sz=cos(a)
-        o.x=fx+cos(a)*(archOut+fold)+sx*across
-        o.y=fy-v*len
-        o.z=fz+sin(a)*(archOut+fold)+sz*across
-        o.ao=.64+.36*(1-v*.45)
-        o.motion=.16+.82*v*v
-      })
+      }
     }
   })
 }
 
-// Organic Kamakura hydrangea bush (紫阳花) with sculpted leafy cushion & multi-lobe blooms.
+// Round flower heads have a solid core for shadows and small, curved sprays for close views.
+function hydrangeaHead(b,rand,color){
+  const grain=rand()
+  const flower={surface:finishes.flower,color,grain,motion:.24}
+  b.displacedDome(.65,.62,.65,5,2,{...flower,phase:grain*TAU,wobble:.12,aoTop:.64})
+  for(let i=0;i<5;i++){
+    const top=i===4,azimuth=i*PI/2+grain*TAU
+    const tilt=top?PI/2:.17+rand()*.28
+    const dx=sin(azimuth),dz=cos(azimuth)
+    b.grid(3,3,{...flower,botanical:2},(u,v,o)=>{
+      const x=(u-.5)*1.85,y=(v-.5)*1.82
+      const depth=(top?1:.93)-.54*(x*x+y*y)
+      const out=depth*cos(tilt)-y*sin(tilt)
+      o.x=dx*out+dz*x
+      o.z=dz*out-dx*x
+      o.y=depth*sin(tilt)+y*cos(tilt)
+      o.ao=top?1:.62+.36*v
+    })
+  }
+}
+
 export function buildHydrangeaBush(b,x,y,z,{
   radius=.68,
   seed=1,
+  planted=false,
   foliageColors=DEFAULT_FOLIAGE,
   flowerColors=DEFAULT_HYDRANGEA
 }={}){
   const rand=makePrng(seed)
-
-  b.withFrame({x,y,z,anchorCell:true},()=>{
-    // Sculpted leafy mound cushions (far LOD)
-    for(let i=0;i<3;i++){
-      const a=(i/3)*TAU+rand()*.6
-      const r=i===0?0:radius*(.28+rand()*.24)
-      const rx=radius*(i===0?.78:.56)
-      const ry=radius*(i===0?.52:.42)
-      b.withFrame({x:cos(a)*r,y:ry*.68,z:sin(a)*r,ry:a},()=>{
-        b.displacedDome(rx,ry,rx*(.9+rand()*.2),7,4,{
-          color:foliageColors[(i+seed)%foliageColors.length],
-          surface:finishes.leaf,
-          wobble:.18,
-          phase:rand()*TAU,
-          aoBottom:.48,
-          aoTop:.98,
-          motion:.14+rand()*.12,
-          fine:false
+  const phase=rand()*TAU
+  b.withFrame({x,y,z,ry:phase,sx:radius,sy:radius,sz:radius,anchorCell:true},()=>{
+    if(planted)b.lathe([[.62,-.08,.58],[.67,.13,.86],[.6,.15,1],[.56,.1,.6]],12,{
+      color:0x54545d,surface:finishes.stone
+    })
+    b.withFrame({y:.23},()=>b.displacedDome(.5,.29,.5,7,3,{
+      color:0x183a38,surface:finishes.leaf,wobble:.2,phase,aoBottom:.42,motion:.12
+    }))
+    const count=5+seed%3
+    for(let i=0;i<count;i++){
+      const a=i*TAU/(count-1)+rand()*.24
+      const d=i===0 ? .10 : .34+rand()*.26
+      const h=i===0 ? .80 : .4+rand()*.27
+      const s=.18+rand()*.108
+      b.withFrame({x:d*sin(a),y:h,z:d*cos(a),ry:a},()=>{
+        b.tube([[0,-.46,-d*.54],[0,.1,0]],[.022,.014],3,{color:foliageColors[0],surface:finishes.leaf})
+        b.withFrame({y:.13,sx:s,sy:s,sz:s,rx:i===0?0:.45},()=>{
+          hydrangeaHead(b,rand,flowerColors[(seed+i)%flowerColors.length])
         })
       })
     }
-
-    // Vibrant Kamakura hydrangea blossom heads (top 3 in far LOD, outer 4 in fine LOD)
-    const blooms=7
-    for(let i=0;i<blooms;i++){
-      const a=(i/blooms)*TAU+rand()*.5
-      const r=radius*(.18+rand()*.56)
-      const by=radius*(.46+rand()*.36)
-      const bs=.15+rand()*.09
-      b.withFrame({x:cos(a)*r,y:by,z:sin(a)*r,ry:a},()=>{
-        b.displacedDome(bs*1.08,bs*.86,bs*1.08,6,3,{
-          color:flowerColors[(i+seed)%flowerColors.length],
-          surface:finishes.flower,
-          wobble:.22,
-          phase:rand()*TAU,
-          aoBottom:.68,
-          aoTop:1,
-          motion:.24+rand()*.22,
-          fine:i>=3
-        })
+    // Stagger two rings, leaving gaps in the outline rather than a single mound.
+    for(let i=0;i<22;i++){
+      const a=i*2.4+rand()*.38
+      const outer=i%2
+      const length=outer ? .77+rand()*.28 : .42+rand()*.3
+      const width=.76+rand()*.42
+      const rise=outer ? -.19+rand()*.26 : .41+rand()*.28
+      const roll=(rand()-.5)*.62
+      b.grid(2,2,{
+        botanical:1,surface:finishes.leaf,color:leafTone(foliageColors,rand),doubleSided:true
+      },(u,v,o)=>{
+        const side=(u-.5)*width
+        const reach=.08+length*v-.22*side*side
+        o.x=cos(a)*reach-sin(a)*side
+        o.z=sin(a)*reach+cos(a)*side
+        o.y=.22+rise*v+.16*sin(v*PI)+roll*side-.15*abs(side)
+        o.motion=.06+.37*v
+        o.ao=.57+.43*v
       })
     }
   })

@@ -149,6 +149,20 @@ function artwork(signal){
     fill('#1b403d',0,0,w,h);frame('#ffe4ad',7,7,w-14,h-14,4)
     text('自 動',w/2,79,102,313,'#fff6d8','sans')
   })
+  // The valance repeats the river and the pepper from the enamel sign.
+  const hem=swatch(1340,603,382,86,(w,h)=>{
+    fill(wash(h,'#8e2017','#b13920','#9a2216'),0,0,w,h)
+    for(const side of [-1,1])for(const y of [31,47,63]){
+      stroke('#ffc47a',4,()=>{
+        p.moveTo(191+side*51,y)
+        p.bezierCurveTo(191+side*89,y-29,191+side*124,y+21,191+side*174,y-6)
+      })
+    }
+    p.fillStyle=gold;p.beginPath();p.moveTo(151,50)
+    p.bezierCurveTo(189,65,208,12,221,31);p.bezierCurveTo(236,52,183,78,151,50);p.fill()
+    stroke(cream,5,()=>{p.moveTo(216,32);p.quadraticCurveTo(215,20,228,15)})
+    worn(w,h,114)
+  })
   const texture=new T.CanvasTexture(sheet)
   texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4
   // Locally rendered transparent crops; both posters share the same atlas
@@ -171,7 +185,7 @@ function artwork(signal){
     plate(plated.pepper,256+27,260+193,472),
     plate(plated.noodles,1740+15,260+228,270),
   ])
-  return {texture,brand,blade,special,open,hours,rice,poster,side,automatic}
+  return {texture,brand,blade,special,open,hours,rice,poster,side,automatic,hem}
 }
 
 // Shop-local, so shading stays consistent when the lot faces a different street.
@@ -194,15 +208,19 @@ function patina(){
 const vertexShader=`
 attribute vec4 dye;
 varying vec3 pos,n,eye;
+varying vec3 facadePoint,facadeNormal;
 varying vec2 st;
 varying vec4 coat;
 void main(){
   pos=position; n=normal; st=uv; coat=dye;
+  facadePoint=(modelMatrix*vec4(position,1.)).xyz;
+  facadeNormal=mat3(modelMatrix)*normal;
   eye=(cameraPosition-(modelMatrix*vec4(position,1.)).xyz)*mat3(modelMatrix);
   gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
 }`
 const fragmentShader=`
 varying vec3 pos,n,eye;
+varying vec3 facadePoint,facadeNormal;
 varying vec2 st;
 varying vec4 coat;
 uniform sampler2D weather,ink;
@@ -217,6 +235,12 @@ void main(){
   vec4 t=texture2D(weather,xy*.85);
   vec3 col=coat.rgb;
   float alpha=1.;
+  float moisture=1.,rainfall=1.,day=0.;
+  #ifdef TOWN_LIGHTING
+    moisture=uWet;
+    rainfall=uPrecipitation;
+    day=uDay;
+  #endif
   if(k==5)col*=texture2D(ink,st).rgb;
   else if(k==4)col*=1.15;
   else if(k==11){
@@ -228,27 +252,29 @@ void main(){
     col=mix(vec3(.44,.019,.005),vec3(1.6,.38,.063),glow)*(1.-.31*rib);
     col*=.91+.14*t.a+.12*t.r;
   }else if(k==9){
-    alpha=max(0.,exp(-dot(st-.5,st-.5)*20.)-.013)*.21;
+    alpha=max(0.,exp(-dot(st-.5,st-.5)*20.)-.013)*mix(.21,.035,day);
   }else if(k==8){
     // Dry under the canopy, more beading near the sill. Cool reflections
     // are view-dependent; the cook and the dining room still read through it.
     vec3 R=reflect(-V,N);
     float f=pow(1.-abs(dot(V,N)),2.);
     float glint=pow(abs(sin(R.x*8.-R.y*1.3)),18.);
-    float wet=smoothstep(.60,.96,t.g+t.a*.19);
+    float wet=moisture*smoothstep(.60,.96,t.g+t.a*.19);
     float edge=1.-smoothstep(.005,.095,min(min(st.x,st.y),min(1.-st.x,1.-st.y)));
     // Each channel is a thin wet track. Its bead coalesces and slides down,
     // on its own clock, never dragging the whole window like a UV scroll.
     float lane=floor(pos.x*19.);
     vec4 salt=texture2D(weather,(vec2(lane,31.)+.5)/192.);
-    float phase=fract(time*(.055+.12*salt.r)+salt.a);
+    float phase=fract(time*rainfall*(.055+.12*salt.r)+salt.a);
     float height=2.14-1.76*smoothstep(.03,.92,phase);
     float offset=(fract(pos.x*19.)-.15-.7*salt.b)/19.+.002*sin(17.*pos.y+lane);
     float bead=gauss(vec2(offset*227.,(pos.y-height)*83.));
     float track=exp(-sq(offset*596.))*step(height,pos.y)*exp((height-pos.y)*3.);
-    float detail=(bead+.23*track)*(1.-smoothstep(4.,10.,length(eye)));
+    float detail=(bead+.23*track)*(1.-smoothstep(4.,10.,length(eye)))*max(.24*moisture,rainfall);
     col=mix(vec3(.065,.16,.24),vec3(.72,.89,1.),min(1.,glint+.49*wet+detail));
     alpha=.062+.19*f+.095*glint+.21*wet+.081*edge+detail*.52;
+    col+=day*vec3(.42,.59,.71)*smoothstep(-.05,.39,R.y);
+    alpha+=day*.087*smoothstep(-.02,.47,R.y);
   }else{
     vec3 light=vec3(.52,.61,.80)*(.78+.23*N.y+.16*N.z-.09*N.x);
     float front=smoothstep(1.44,1.71,q.z);
@@ -285,10 +311,10 @@ void main(){
     float sh=0.;
     if(k==1){
       float grain=texture2D(weather,st).r;
-      col*=.64+.6*grain+.12*t.a;
+      col*=.45+.92*grain+.13*t.a;
       sh=.045;
     }else if(k==2||k==10){
-      col*=1.02-.21*t.g+.15*(t.a-.5);
+      col*=1.02-.21*t.g*moisture+.15*(t.a-.5);
       sh=k==2?.31:.09;
       if(k==10)col*=.67+.5*t.b+.14*texture2D(weather,xy*vec2(.21,.37)).b;
     }else if(k==3||k==7){
@@ -316,6 +342,16 @@ void main(){
     }else col*=.91+.19*t.b-.09*t.g;
     vec3 h=normalize(V+normalize(vec3(-.38,.83,.56)));
     float spec=pow(max(0.,dot(N,h)),22.)*.48+pow(max(0.,1.-abs(dot(N,V))),4.)*.22;
+    #ifdef TOWN_LIGHTING
+      vec3 nw=normalize(facadeNormal);
+      float nl=dot(nw,uSun);
+      float vis=townShadowVisibility(facadePoint,nw,nl);
+      vec3 daylight=mix(uBounce,uSkyLight,.5+.5*nw.y)+uSunColor*max(0.,nl)*vis*.76;
+      light=mix(light,daylight+.24*light,day);
+      float rough=mix(.54,.26,moisture);
+      float flash=specular(nw,normalize(cameraPosition-facadePoint),uSun,rough,.055);
+      col+=uSunColor*min(.27,flash)*vis*sh;
+    #endif
     col=col*light*ao+vec3(.60,.78,1.)*spec*sh;
   }
   gl_FragColor=vec4(col,alpha);
@@ -376,7 +412,7 @@ function shopfront(ctx){
     start.set(x,y,z);tip.set(X,Y,Z).sub(start)
     const len=tip.length(),ratio=top/r
     q.setFromUnitVectors(up,tip.normalize())
-    const open=r<=.012||k===silk
+    const open=r<=.012||k===silk||(k===paint&&top!==r)
     const shape=form('pipe'+[ratio,seg,open],()=>new T.CylinderGeometry(ratio,1,1,seg,1,open))
     part(shape,(x+X)*.5,(y+Y)*.5,(z+Z)*.5,r,len,r,color,k,q)
   }
@@ -388,7 +424,7 @@ function shopfront(ctx){
     }
   }
   function ring(x,y,z,r,t,c,k=steel,rot=[0,0,0]){
-    const torus=form('torus'+t/r,()=>new T.TorusGeometry(1,t/r,5,26))
+    const torus=form('torus'+t/r,()=>new T.TorusGeometry(1,t/r,4,22))
     part(torus,x,y,z,r,r,r,c,k,rot)
   }
   function sign(key,x,y,z,w,h,ry=0,rx=0){
@@ -406,8 +442,10 @@ function shopfront(ctx){
       for(const [name,data,n] of [['position',xyz,3],['normal',norm,3],['uv',uv,2],['dye',dye,4]])
         geo.setAttribute(name,new T.Float32BufferAttribute(data,n))
       geo.setIndex(idx);geo.computeBoundingBox();geo.computeBoundingSphere()
-      const mat=new T.ShaderMaterial({uniforms,vertexShader,fragmentShader,transparent:i>0,depthWrite:i===0,
-        side:i===1?T.DoubleSide:T.FrontSide,blending:i===2?T.AdditiveBlending:T.NormalBlending})
+      const options={uniforms,vertexShader,fragmentShader:(ctx.lighting?.chunks?.fragmentPars??'')+fragmentShader,
+        transparent:i>0,depthWrite:i===0,side:i===1?T.DoubleSide:T.FrontSide,fog:false,clipping:false,
+        blending:i===2?T.AdditiveBlending:T.NormalBlending}
+      const mat=ctx.lighting?.createShaderMaterial?.(options)??new T.ShaderMaterial(options)
       mat.forceSinglePass=true
       const mesh=new T.Mesh(geo,mat);mesh.name=['店头及设备','橱窗','灯晕'][i]
       parent.add(mesh)
@@ -537,7 +575,31 @@ function shell({b,rod,cable,ring,sign,tile,vary}){
     b(x,3.84,z+.392,w-.10,.498,.023,soot)
     for(let i=0;i<10;i++)b(x,3.636+i*.045,z+.421,w-.124,.015,.05,zinc,steel,.28)
     for(const d of [-1,1])b(x+d*(w*.5-.071),3.838,z+.409,.043,.495,.052,tin,steel)
+    // Rear access panel with stamped slots and a disconnect above the pipe.
+    b(x,3.862,z-.401,w-.09,.448,.039,0x475556,steel)
+    for(let i=0;i<7;i++)b(x-.075,3.684+i*.056,z-.428,w-.308,.026,.031,tin,steel,-.43)
+    b(x+w*.5-.139,3.872,z-.44,.12,.273,.067,zinc,steel)
+    b(x+w*.5-.139,3.902,z-.479,.053,.081,.02,brick)
   }
+  // A folded steel exhaust riser sits over the wok line. A roof curb and
+  // short hangers carry the horizontal outlet to the flue beside the walkway.
+  const flue=1.439
+  for(const x of [flue,3.204]){
+    b(x,3.504,-3.496,.801,.164,.866,iron,roof)
+    b(x,3.595,-3.496,.856,.053,.899,zinc,steel)
+    b(x,3.869,-3.496,.582,.545,.56,0x99a4a3,steel)
+    for(const y of [3.667,4.075])b(x,y,-3.496,.611,.052,.593,tin,steel)
+  }
+  b(2.31,3.919,-3.496,1.278,.404,.47,0x919b99,steel)
+  for(let i=0;i<4;i++)b(1.815+i*.337,3.919,-3.496,.03,.437,.522,iron,steel)
+  b(flue,4.165,-3.496,.639,.074,.64,iron,steel)
+  rod(flue,4.193,-3.496,flue,4.396,-3.496,.298,tin,steel,.201,24)
+  rod(flue,4.392,-3.496,flue,5.41,-3.496,.198,0x9fa7a5,steel,.198,24)
+  for(const y of [4.4,4.86,5.373])rod(flue,y-.023,-3.496,flue,y+.023,-3.496,.216,zinc,steel,.216,24)
+  rod(flue,5.41,-3.496,flue,5.595,-3.496,.164,soot,steel,.164,18)
+  for(const s of [-1,1])b(flue+s*.209,5.488,-3.496,.025,.213,.064,tin,steel)
+  rod(flue,5.576,-3.496,flue,5.609,-3.496,.326,iron,steel,.326,24)
+  rod(flue,5.607,-3.496,flue,5.72,-3.496,.33,tin,steel,.078,24)
   for(const d of [-1,1])for(const u of [-1,1])b(2.8+d*.334,4.248,-4.47+u*.324,.034,.196,.035,iron,steel)
   b(2.8,4.34,-4.47,.87,.066,.84,zinc,steel)
   for(const z of [-4.18,-4.05])rod(-2.59,3.49,z,2.37,3.49,z,.046,tin)
@@ -569,6 +631,16 @@ function shell({b,rod,cable,ring,sign,tile,vary}){
     for(let i=0;i<9;i++)b(x,1.355+i*.07,-5.621,1.33,.04,.068,zinc,steel,-.45)
     b(x,2.021,-5.593,1.53,.036,.264,iron,steel,-.12)
   }
+  // Offset the ladder past the horizontal services, with a return above the coping.
+  for(const x of [-1.856,-1.304]){
+    for(const y of [.97,2.112,3.134])b(x,y,-5.581,.054,.081,.262,zinc,steel)
+    rod(x,.804,-5.707,x,4.286,-5.707,.029,iron)
+    rod(x,4.286,-5.707,x,4.398,-5.604,.029,brass)
+    rod(x,4.398,-5.604,x,4.398,-5.196,.029,brass)
+    rod(x,4.398,-5.196,x,3.45,-5.196,.029,iron)
+    b(x,3.447,-5.196,.189,.079,.177,zinc,steel)
+  }
+  for(let i=0;i<11;i++)rod(-1.856,.882+i*.271,-5.707,-1.304,.882+i*.271,-5.707,.017,tin)
 }
 
 function windows({b,rod,plane,sign,vary}){
@@ -651,7 +723,7 @@ function windows({b,rod,plane,sign,vary}){
   sign('rice',3.831,1.37,1.704,.671,.259)
 }
 
-function fascia({b,rod,plane,sign,cable,vary}){
+function fascia({b,rod,plane,sign,cable,vary,ring}){
   // A sheet-metal shutter hood sits behind the canvas. The valance clears
   // the transom, with continuous piping, folded ends and a discreet drip edge.
   b(0,2.689,1.72,9.39,.229,.286,iron,steel)
@@ -662,6 +734,7 @@ function fascia({b,rod,plane,sign,cable,vary}){
     b(x,2.537,2.416,.586,.146,.032,vary(0xb73a25,.065),canvas)
     b(x-.29,2.705,2.064,.012,.019,.749,0xd45732,canvas,.225)
     b(x-.29,2.537,2.433,.012,.145,.011,0x8b2116,canvas)
+    sign('hem',x,2.552,2.434,.561,.117)
   }
   b(0,2.492,2.438,9.377,.014,.009,0xf1ab65,canvas)
   b(0,2.459,2.419,9.391,.02,.044,0x711b14,canvas)
@@ -714,6 +787,16 @@ function fascia({b,rod,plane,sign,cable,vary}){
   sign('blade',4.254,3.313,2.43,.369,1.114)
   for(const d of [-1,1])sign('blade',4.254+d*.207,3.313,2.211,.394,1.112,d*half)
   for(const y of [2.728,3.898])b(4.254,y,2.187,.431,.034,.495,0x292628,steel)
+  // A brass relief of the wok fills the matching timber bay on the left.
+  rod(-4.015,3.314,1.917,-4.015,3.314,2.007,.391,pine,steel,.391,36)
+  ring(-4.015,3.314,2.017,.361,.014,brass)
+  rod(-4.015,3.145,2.022,-4.015,3.287,2.022,.097,brass,steel,.221,22)
+  for(const s of [-1,1])rod(-4.015+s*.194,3.25,2.029,-4.015+s*.274,3.317,2.029,.017,brass)
+  for(let i=-1;i<=1;i++){
+    const x=-4.015+i*.082
+    rod(x,3.344,2.022,x-.032,3.427,2.022,.016,brass)
+    rod(x-.032,3.427,2.022,x+.012,3.542,2.022,.016,brass,steel,.006)
+  }
   // Two small ribbed paper lights sit beyond the sightline of the central seats.
   for(const x of [-4.247,4.247]){
     rod(x,2.27,2.014,x,2.627,2.014,.011,soot)
@@ -723,9 +806,22 @@ function fascia({b,rod,plane,sign,cable,vary}){
       rod(x,2.079+a,2.014,x,2.079+u,2.014,r,0xff6d2e,silk,t,24)
     }
     for(const y of [1.83,2.326])rod(x,y-.028,2.014,x,y+.028,2.014,.086,soot,steel,.086,16)
+    for(const d of [-1,1])ring(x,2.079+d*.211,2.014,.124,.007,brass,steel,[half,0,0])
     rod(x,1.769,2.014,x,1.806,2.014,.015,brass)
     rod(x,1.687,2.014,x,1.769,2.014,.028,brick,canvas,.013)
     plane(x,2.09,2.219,1.074,1.267,halo,0xff5e20)
+  }
+  // Braided strings of dried peppers flank the door outside its sliding leaves.
+  for(const side of [-1,1]){
+    const x=side*1.065,z=2.169
+    rod(x,2.634,z,x,1.828,z,.008,brass)
+    for(let i=0;i<26;i++){
+      const a=i*2.4,y=2.419-i*.021,r=.074-i*.0017
+      const u=x+cos(a)*r,v=z+sin(a)*r
+      rod(x,y,z,u,y-.047,v,.008,0x857746,timber,.015,5)
+      rod(u,y-.047,v,u+.018*cos(a),y-.104,v+.019*sin(a),.022,i%3?0xe43d19:0xaa2015,paint,.026,7)
+      rod(u+.018*cos(a),y-.104,v+.019*sin(a),u+.017*sin(a),y-.186,v+.028*sin(a),.026,i%3?0xc72511:0x9c170f,paint,.003,7)
+    }
   }
 }
 

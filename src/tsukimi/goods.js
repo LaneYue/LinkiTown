@@ -103,7 +103,9 @@ function artwork(item,category,code){
     word('税込  '+price+' 円',160,328,48,ink)
   }else{
     const wide=category==='noodle'||category==='drink'||category==='ice'
-    c.save();c.translate(160,0);c.scale(wide?.71:1,1)
+    const wrappedCare=code===147||code===148
+    const printScale=code===147 ? .44 : (wide||wrappedCare) ? .71 : 1
+    c.save();c.translate(160,0);c.scale(printScale,1)
     oval(paper,-66,45,13);oval(base,-60,41,11)
     word('T S U K I M I',18,46,19,paper)
     c.translate(0,162)
@@ -183,7 +185,7 @@ function artwork(item,category,code){
     c.restore()
     c.save();c.translate(160,276)
     if(category==='snack')c.rotate(-.11)
-    word(name,0,0,category==='noodle'?77:59,paper,wide?228:291,ink)
+    word(name,0,0,category==='noodle'?77:59,paper,wrappedCare?174:wide?228:291,ink)
     c.restore()
     rect(accent,0,321,320,35)
     word(({drink:'飲 料   350ml',noodle:'熱湯 3 分',ice:'アイスミルク',snack:'おやつ時間',sweet:'きょうのお菓子',daily:'やさしい暮らし'})[category],160,341,21,navy,205)
@@ -387,6 +389,32 @@ function makeProduct(item,category,code){
       round(0,.276,0,.03,.005,paper)
     }
     box(-.056,.018+h*.5,.018,.002,h*.82,.002,'#fffcd4')
+  }else if(code===147){
+    const body=new T.LatheGeometry([[0,0],[.044,0],[.052,.006],[.052,.087],
+      [.05,.097],[.038,.106],[.019,.111],[0,.111]].map(p=>new T.Vector2(...p)),24)
+    part(body.scale(1,1,.60),0,0,0,paper)
+    part(new T.CylinderGeometry(.0525,.0525,.073,24,1,true,-pi/2).scale(1,1,.60),0,.047,0,'white','wrap')
+    round(0,.114,0,.017,.012,base)
+    round(0,.119,0,.0174,.003,accent)
+    round(0,.129,0,.008,.02,paper)
+    box(-.011,.142,0,.054,.012,.022,base,.005)
+    box(-.038,.138,0,.014,.009,.015,base,.003,.4)
+    round(-.04,.133,0,.004,.005,navy)
+  }else if(code===148){
+    // Compress the shoulder to a welded seam while keeping the full front and back print.
+    const tube=new T.CylinderGeometry(.034,.022,.132,24,5,true,-pi/2)
+    const p=tube.attributes.position
+    for(let i=0;i<p.count;i++){
+      const t=(p.getY(i)+.066)/.132
+      p.setZ(i,p.getZ(i)*(1-.95*t*t))
+    }
+    tube.computeVertexNormals()
+    part(tube,0,.094,0,'white','wrap')
+    box(0,.16,0,.069,.006,.004,accent,.001)
+    round(0,.026,0,.022,.006,accent,.021)
+    round(0,.012,0,.021,.024,paper)
+    round(0,.009,0,.0213,.002,base)
+    box(0,.012,.020,.016,.007,.004,accent,.002)
   }else if(category==='noodle'||category==='ice'||art==='pudding'){
     const h=category==='noodle'?.193:.115
     round(0,.006,0,.072,.012,paper)

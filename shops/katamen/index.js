@@ -13,8 +13,10 @@ export function createShop(ctx) {
   const transport = createTransport(tracks, {say,press})
   ctx.onDispose?.(transport.dispose)
   const listening = createListeningSession(transport, tracks, say)
-  const envelope = structure(ctx)
-  const furniture = island(ctx, listening)
+  const spots=[[-2.87,2.77,-2.33,1.59],[2.87,2.77,-2.33,1.59],[0,2.8,-2.16,-2.3],[0,2.72,-4.75,1.36]]
+  const envelope = structure(ctx,spots)
+  const furniture = island(ctx, listening,spots)
+  ctx.lighting?.floorShadow?.(.013,[-3.58,-5.75,3.58,2.1])
   const master = houseConsole(ctx, transport, tracks)
   const archive = signalWall(ctx, listening, tracks)
   let isolation = 0

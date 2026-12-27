@@ -1,5 +1,6 @@
 import * as T from 'three'
-import {finishes,surfaceMaterial} from './surface.js'
+import {botanicalFragment,finishes,surfaceMaterial} from './surface.js'
+import {botanicalMap} from './botanical.js'
 import {resolveFinishId} from './materials.js'
 import {sunLayer,invalidateSunMap} from './sun.js'
 
@@ -31,6 +32,7 @@ export function parametricClassicMaterial({clock,wind,legacy=[1.2,.42,.92,.64]}=
       attribute vec3 aColor;
       attribute float aSurface;
       attribute vec4 aMeta;
+      varying vec3 plantUV;
       uniform float uTime,uWind;
       uniform vec4 uLegacy;
       varying vec3 vColor;
@@ -47,20 +49,25 @@ export function parametricClassicMaterial({clock,wind,legacy=[1.2,.42,.92,.64]}=
         }
         float shade=n.y>.55?uLegacy.x:n.y<-.55?uLegacy.y:n.z>.4?uLegacy.z:uLegacy.w;
         float ao=clamp(aMeta.x,.3,1.);
+        plantUV=vec3(uv,aMeta.w);
+        if(aMeta.w>0.)shade=.79+.36*n.y+.13*n.z;
+        if(aSurface==12.)shade=.51+.25*n.y+.17*n.x-.08*n.z;
         vKind=aSurface;
         vColor=aSurface==6.||aSurface==7.?aColor:aColor*shade*ao;
+        if(aSurface==4.)vColor*=vec3(.28,.42,.71);
         vec4 mvPosition=viewMatrix*vec4(world,1.);
         gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
         #include <clipping_planes_vertex>
       }`,
     fragmentShader:`
+      ${botanicalFragment}
       #include <fog_pars_fragment>
       #include <clipping_planes_pars_fragment>
       varying vec3 vColor;
       void main(){
         #include <clipping_planes_fragment>
-        gl_FragColor=vec4(vColor,1.);
+        gl_FragColor=vec4(vColor*plantTint(),1.);
         #include <fog_fragment>
         #include <colorspace_fragment>
       }`
@@ -76,6 +83,7 @@ function createCellAccumulator(){
     meta:[],
     uv:[],
     far:[],
+    canopy:[],
     fine:[]
   }
 }
@@ -93,6 +101,7 @@ export function createMeshBuilder(parent,environment,{
   seed=1337
 }={}){
   const cells=new Map()
+  let hasPlants=false
   const stack=[new T.Matrix4()]
   const cellKeyStack=[null]
   let rng=seed|0
@@ -170,7 +179,7 @@ export function createMeshBuilder(parent,environment,{
 
   // Core parametric emitter: evaluates (uSegs+1) x (vSegs+1) grid, transforms by
   // active frame, accumulates area-weighted normals (with seam welding for wraps),
-  // and appends triangles into the spatial cell's `far` or `fine` index bucket.
+  // and appends triangles into the spatial cell's distance-ordered index buckets.
   function grid(uSegs,vSegs,opts,fn){
     const nu=max(1,Math.round(uSegs))
     const nv=max(1,Math.round(vSegs))
@@ -182,7 +191,9 @@ export function createMeshBuilder(parent,environment,{
     const baseAo=opts?.ao??1
     const baseMotion=opts?.motion??0
     const grainSeed=opts?.grain??nextRand()
-    const fine=Boolean(opts?.fine)
+    const botanical=opts?.botanical??0
+    // Sun and reflection passes use the supporting solid shapes, never the rectangular cards.
+    const fine=Boolean(opts?.fine||botanical)
     const flip=Boolean(opts?.flip)
     const doubleSided=Boolean(opts?.doubleSided)
     const wrapU=Boolean(opts?.wrapU)
@@ -203,8 +214,8 @@ export function createMeshBuilder(parent,environment,{
     const cb=new Float32Array(vCount)
     const aoArr=new Float32Array(vCount)
     const motArr=new Float32Array(vCount)
-    const uArr=includeUv?new Float32Array(vCount):null
-    const vArr=includeUv?new Float32Array(vCount):null
+    const uArr=includeUv||botanical?new Float32Array(vCount):null
+    const vArr=includeUv||botanical?new Float32Array(vCount):null
 
     const pt={x:0,y:0,z:0,ao:1,motion:baseMotion,color:null,u:0,v:0}
     const colTmp=[0,0,0]
@@ -235,7 +246,7 @@ export function createMeshBuilder(parent,environment,{
         }
         aoArr[idx]=T.MathUtils.clamp(baseAo*pt.ao,.25,1)
         motArr[idx]=T.MathUtils.clamp(pt.motion,0,1)
-        if(includeUv){
+        if(uArr){
           uArr[idx]=pt.u
           vArr[idx]=pt.v
         }
@@ -297,7 +308,11 @@ export function createMeshBuilder(parent,environment,{
     const cx=sumX/vCount,cz=sumZ/vCount
     const key=opts?.cellKey??cellKeyStack[cellKeyStack.length-1]??cellKeyAt(cx,cz)
     const cell=getCell(key)
-    const bucket=fine?cell.fine:cell.far
+    if(botanical){
+      hasPlants=true
+      if(!cell.uv.length)cell.uv=new Array(cell.pos.length/3*2).fill(0)
+    }
+    const bucket=botanical&&opts.canopy?cell.canopy:fine?cell.fine:cell.far
 
     const emitPass=invert=>{
       const baseIndex=cell.pos.length/3
@@ -307,8 +322,8 @@ export function createMeshBuilder(parent,environment,{
         cell.norm.push(nx[i]*s,ny[i]*s,nz[i]*s)
         cell.color.push(cr[i],cg[i],cb[i])
         cell.surface.push(surfaceId)
-        cell.meta.push(aoArr[i],grainSeed,motArr[i],0)
-        if(includeUv)cell.uv.push(uArr[i],vArr[i])
+        cell.meta.push(aoArr[i],grainSeed,motArr[i],botanical)
+        if(uArr||cell.uv.length)cell.uv.push(uArr?.[i]??0,vArr?.[i]??0)
       }
       if(!invert){
         for(let t=0;t<triIndices.length;t++){
@@ -606,6 +621,8 @@ export function createMeshBuilder(parent,environment,{
     const material=environment
       ?surfaceMaterial(environment,{lanterns,parametric:true})
       :parametricClassicMaterial({clock,wind,legacy})
+    material.foliage=hasPlants?botanicalMap():null
+    material.uniforms.foliage={value:material.foliage}
 
     const meshes=[]
     let totalVerts=0,totalFar=0,totalFine=0
@@ -614,14 +631,16 @@ export function createMeshBuilder(parent,environment,{
       const vertCount=cell.pos.length/3
       if(!vertCount)continue
       const farCount=cell.far.length
-      const fineCount=cell.fine.length
+      const canopyCount=farCount+cell.canopy.length
+      const fineCount=cell.canopy.length+cell.fine.length
       const fullCount=farCount+fineCount
       if(!fullCount)continue
 
       const IndexArray=vertCount<65536?Uint16Array:Uint32Array
       const indices=new IndexArray(fullCount)
-      for(let i=0;i<farCount;i++)indices[i]=cell.far[i]
-      for(let i=0;i<fineCount;i++)indices[farCount+i]=cell.fine[i]
+      indices.set(cell.far)
+      indices.set(cell.canopy,farCount)
+      indices.set(cell.fine,canopyCount)
 
       const geometry=new T.BufferGeometry()
       const posAttr=new T.BufferAttribute(new Float32Array(cell.pos),3)
@@ -636,7 +655,7 @@ export function createMeshBuilder(parent,environment,{
       geometry.setAttribute('aColor',colAttr)
       geometry.setAttribute('aSurface',surfAttr)
       geometry.setAttribute('aMeta',metaAttr)
-      if(includeUv){
+      if(cell.uv.length){
         geometry.setAttribute('uv',new T.BufferAttribute(new Float32Array(cell.uv),2))
       }
       geometry.setIndex(idxAttr)
@@ -647,7 +666,7 @@ export function createMeshBuilder(parent,environment,{
       mesh.name='parametric:'+cellKey
       const localBox=geometry.boundingBox.clone()
       const worldBox=localBox.clone()
-      const lod={farCount,fullCount,farDist,box:localBox,worldBox,cellKey}
+      const lod={farCount,canopyCount,fullCount,farDist,box:localBox,worldBox,cellKey}
       mesh.userData.townLod=lod
 
       if(fineCount>0){
@@ -665,7 +684,8 @@ export function createMeshBuilder(parent,environment,{
           if(!mesh.matrixWorld.equals(identityMatrix))worldBox.applyMatrix4(mesh.matrixWorld)
           const limit=camera.userData?.lowQuality?farDist*.72:farDist
           const dist=worldBox.distanceToPoint(camera.position)
-          geo.setDrawRange(0,dist>limit?farCount:fullCount)
+          // Keep the main leaf silhouette beyond the range of individual twigs.
+          geo.setDrawRange(0,dist<=limit?fullCount:dist<=limit*2.6?canopyCount:farCount)
         }
       }
 

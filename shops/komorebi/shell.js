@@ -152,7 +152,8 @@ function makeShellShaders(lighting){
       float y=p.y>3.04?p.y-3.06:p.y;
       float outside=step(.945,p.z)+step(5.44,qx)+step(p.z,-5.65);
       bool terrace=p.x>.84&&p.y>3.04;
-      bool ext=outside>.5 || terrace || k==12 || k==13 || k==6 || k==1 || k==15;
+      bool service=p.y>3.04&&p.z< -4.40;
+      bool ext=outside>.5 || service || terrace || k==12 || k==13 || k==6 || k==1 || k==15;
       vec3 skyLight=vec3(.46,.55,.76);
       vec3 amber=vec3(1.,.594,.30);
       vec3 shade=vec3(.57,.43,.32);
@@ -185,6 +186,10 @@ function makeShellShaders(lighting){
             float letter=exp(-sq((p.y-3.36)*6.3)-sq(ribs(p.x+4.39,.401)*6.1));
             ao*=1.-.45*letter*(1.-smoothstep(.94,1.16,abs(p.x+3.412)));
           }
+        }
+        if(service){
+          ao*=1.-.43*exp(-abs(p.y-3.05)*5.)-.30*exp(-abs(p.y-5.78)*7.);
+          hot+=.32*spot(vec2((p.x+3.55)*.69,(p.y-5.24)*2.35));
         }
         if(terrace)hot+=spot(vec2((p.x-.85)*.78,(p.z+1.43)*.52))*.77;
         if(k!=6)ao*=1.-.47*exp(-p.y*4.8);
@@ -243,8 +248,15 @@ function makeShellShaders(lighting){
         float grout=smoothstep(gap-aa,gap+aa,e);
         float bevel=exp(-sq((e-.004)/.0021))*(1.-smoothstep(.001,.012,aa));
         float variation=noise(floor(cell));
-        c*=.86+variation*.094+pat.b*.118+(pat.a-.5)*.086;
-        c*=mix(.48,1.,grout)+bevel*.13;
+        c*=.78+variation*.193+pat.b*.167+(pat.a-.5)*.113;
+        c*=mix(.39,1.,grout)+bevel*.195;
+        if(k==7){
+          vec4 fleck=texture2D(materialSample,q*1.27);
+          c*=.87+.22*fleck.a+.11*(fleck.b-.36);
+          vec2 reflected=p.xz+R.xz*(2.58-p.y)/max(.08,R.y);
+          vec2 pendants=vec2(ribs(reflected.x-2.76,1.68),reflected.y+.56);
+          shade+=vec3(.29,.166,.07)*spot(pendants*vec2(4.8,3.6))*smoothstep(.03,.4,R.y)*grout;
+        }
         if(k==1){
           c*=.89-.126*pat.g;
           spec=.071;
@@ -299,8 +311,10 @@ function makeShellShaders(lighting){
         spec=k==2?.23:.09;
       }else if(k==6){
         float fold=ribs(p.x,1.063);
-        float thread=cos(p.x*380.)*sin(p.z*380.);
-        c*=.83+pat.b*.23+pat.a*.14-.12*pat.g+.06*thread;
+        vec2 weave=vec2(p.x,p.y+p.z)*572.;
+        float thread=cos(weave.x)*sin(weave.y)*exp(-.24*length(fwidth(weave)));
+        c*=.77+pat.b*.29+pat.a*.21-.15*pat.g+.12*thread;
+        c*=.85+.15*smoothstep(0.,.23,p.y-2.29);
         c*=1.-.30*exp(-fold*167.)+.12*exp(-abs(fold-.014)*185.);
         c*=.73+.25*smoothstep(2.32,2.81,p.y);
         shade+=vec3(.035,.047,.064);
@@ -810,8 +824,14 @@ function upper(ctx,o){
   box(-5.48,4.505,-1.747,.14,2.89,5.306,cream,PLASTER)
   box(-5.558,4.505,-1.675,.017,2.89,5.45,celadon,TILE)
   ctx.cuboid?.(-5.48,4.505,-1.675,.14,2.89,5.45)
-  box(-2.35,4.505,-4.330,6.4,2.89,.14,0xb99979)
-  box(-2.35,4.505,-4.409,6.4,2.89,.018,celadon,TILE)
+  // The new transom clears the records and the indoor air conditioner over the stair.
+  for(const [x,y,w,h] of [[-2.35,4.15,6.4,2.18],[-2.35,5.845,6.4,.21],[-5.25,5.49,.6,.5],[-.65,5.49,3,.5]]){
+    box(x,y,-4.330,w,h,.14,0xb99979)
+    box(x,y,-4.409,w,h,.018,celadon,TILE)
+  }
+  pane(-3.55,5.49,-4.36,2.8,.5,PI)
+  for(const y of [5.248,5.73])box(-3.55,y,-4.35,2.86,.048,.21,graphite,TRIM)
+  for(let i=0;i<=4;i++)box(-4.95+i*.7,5.49,-4.35,.046,.48,.21,graphite,TRIM)
   ctx.cuboid?.(-2.35,4.505,-4.330,6.4,2.89,.14)
   box(-5.40,3.135,-1.675,.034,.14,5.27,0x825330,WOOD)
   // The window wall to the terrace. All verticals except the doorway have
@@ -873,10 +893,64 @@ function upper(ctx,o){
   }
 }
 
+function serviceRoof({box,pipe,cyl}){
+  // Standing seams, ridge flashing and an upstand keep the hatch above ponding water.
+  for(let i=0;i<13;i++)box(-5.35+i*.5,6.146,-1.675,.024,.032,5.58,0x73838c,TRIM)
+  for(const z of [-4.42,1.07])box(-2.35,6.157,z,6.56,.061,.11,graphite,TRIM)
+  box(-3.55,6.24,-3.18,1.69,.22,1.09,graphite,TRIM)
+  box(-3.55,6.36,-3.18,1.77,.092,1.17,0x778589,ROOF,-.045)
+  for(const x of [-4.14,-3.92,-3.18,-2.96])box(x,6.411,-3.18,.027,.016,1.008,satin,TRIM,-.045)
+  for(const x of [-3.69,-3.41])box(x,6.413,-3.61,.035,.081,.036,edge,TRIM)
+  pipe(-3.69,6.449,-3.61,-3.41,6.449,-3.61,.018,edge)
+  for(const x of [-4.1,-3])box(x,6.405,-2.616,.18,.059,.102,bronze,CHROME)
+  for(const x of [-2.02,-1.37]){
+    cyl(x,6.165,-3.5,.236,.26,.068,graphite,TRIM)
+    cyl(x,6.379,-3.5,.145,.145,.39,satin)
+    cyl(x,6.596,-3.5,.14,.14,.116,edge,TRIM)
+    cyl(x,6.686,-3.5,.103,.205,.084,0x959d9b)
+  }
+  // Larch fins shade the high stair window. Keep the service equipment on the solid ledge.
+  for(const y of [3.21,5.14,5.776])box(-3.55,y,-4.492,3.11,.063,.17,bronze,TRIM)
+  for(let i=0;i<=22;i++)box(-5.03+i*.135,4.47,-4.61,.058,2.75,.113,0xa36c42,WOOD,0,.34)
+  box(-3.55,5.853,-4.61,3.28,.076,.46,pine,TRIM,-.084)
+  box(-3.55,5.799,-4.736,2.93,.018,.04,0xffcf83,LIGHT)
+  for(const x of [-1.41,-.31]){
+    for(const d of [-.36,.36])box(x+d,3.102,-5.082,.115,.132,.61,graphite,TRIM)
+    box(x,3.555,-5.082,1.008,.78,.42,0xbcbbae,TRIM)
+    box(x,3.956,-5.082,1.03,.032,.45,0xd2d1c9,TRIM)
+    const fan=x-.094
+    cyl(fan,3.55,-5.307,.322,.322,.039,edge,TRIM,28,[PI/2,0,0])
+    cyl(fan,3.55,-5.329,.07,.07,.018,satin,TRIM,14,[PI/2,0,0])
+    for(let i=-8;i<=8;i++){
+      const y=i*.037,w=Math.sqrt(.321**2-y*y)
+      box(fan,3.55+y,-5.345,2*w,.011,.013,satin,TRIM)
+    }
+    for(const dx of [-.14,.14])box(fan+dx,3.55,-5.353,.015,.586,.013,satin,TRIM)
+    box(x+.36,3.797,-5.301,.18,.07,.026,pine,TRIM)
+    for(const dz of [-.14,.14])for(let j=0;j<6;j++)
+      box(x+.506,3.287+j*.058,-5.082+dz,.012,.021,.09,graphite,TRIM)
+    pipe(x+.24,3.76,-4.91,x+.24,3.76,-4.49,.036,satin)
+  }
+  pipe(-1.17,3.76,-4.49,-.07,3.76,-4.49,.036,satin)
+  pipe(-.07,3.76,-4.49,-.07,5.495,-4.49,.04,satin)
+  pipe(-.07,5.495,-4.49,-.215,5.495,-4.26,.04,satin)
+  for(const y of [3.86,4.62,5.396])box(-.07,y,-4.476,.133,.049,.168,graphite,TRIM)
+
+  // Narrow west-side sun screen and two exhaust grilles above the back lane.
+  for(const y of [3.58,5.68])box(-5.638,y,-1.72,.16,.075,3.06,bronze,TRIM)
+  for(let i=0;i<21;i++)box(-5.742,4.618,-3.17+i*.145,.135,2.35,.066,0x96613f,WOOD,0,-.31)
+  for(const x of [-3.94,2.35]){
+    box(x,2.43,-5.788,1.31,.51,.07,edge,TRIM)
+    for(let i=-3;i<=3;i++)box(x,2.43+i*.063,-5.857,1.272,.027,.115,0x76807c,TRIM,-.26)
+    box(x,2.713,-5.87,1.41,.038,.21,pine,TRIM,-.091)
+  }
+}
+
 export function buildShell(ctx) {
   const o=studio(ctx)
   body(ctx,o)
   upper(ctx,o)
+  serviceRoof(o)
   front(ctx,o)
   const door=fitEntrance(ctx,o)
   const fixed=o.seal()

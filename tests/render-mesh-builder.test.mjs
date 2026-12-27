@@ -7,6 +7,7 @@ import {finishes,surfaceMaterial} from '../src/render/surface.js'
 import {sunLayer} from '../src/render/sun.js'
 import {compactMirror} from '../src/render/mirror-lod.js'
 import {disposeTree} from '../src/city/shop.js'
+import {makeScenery} from '../src/city/scenery.js'
 import {
   buildOrganicTree,
   buildWeepingWillow,
@@ -119,7 +120,7 @@ test('参数化原语生成单位外法线、合理属性编码与有效倒角�
   }
 })
 
-test('空间分块合批与双段索引 setDrawRange LOD 在主视图、远距、低画质、镜面与投影相机下正确切换',()=>{
+test('空间分块合批与树冠分级在主视图、远距、低画质、镜面与投影相机下正确切换',()=>{
   const env=createEnvironment('rain')
   const parent=new T.Group()
   const b=createMeshBuilder(parent,env,{cellSize:16,farDist:25,casts:false})
@@ -129,8 +130,8 @@ test('空间分块合批与双段索引 setDrawRange LOD 在主视图、远距�
 
   assert.equal(meshes.length,2,'splits distant trees into separate spatial cells')
   const mesh=meshes.find(m=>m.userData.townLod.box.min.x<10)
-  const {farCount,fullCount}=mesh.userData.townLod
-  assert.ok(farCount>0&&fullCount>farCount,'has distinct far & fine index segments')
+  const {farCount,canopyCount,fullCount}=mesh.userData.townLod
+  assert.ok(farCount>0&&canopyCount>farCount&&fullCount>canopyCount)
 
   const cam=new T.PerspectiveCamera(66,16/9,.1,200)
   // Close main camera -> full geometry
@@ -138,17 +139,20 @@ test('空间分块合批与双段索引 setDrawRange LOD 在主视图、远距�
   mesh.onBeforeRender({},null,cam,mesh.geometry)
   assert.equal(mesh.geometry.drawRange.count,fullCount)
 
-  // Mid distance (21m): desktop full, low-quality tightened threshold (25*0.72=18m) -> far
+  // Mid distance (21m): desktop full, low quality drops the smallest twigs.
   cam.position.set(0,1.6,22)
   mesh.onBeforeRender({},null,cam,mesh.geometry)
   assert.equal(mesh.geometry.drawRange.count,fullCount)
   cam.userData.lowQuality=true
   mesh.onBeforeRender({},null,cam,mesh.geometry)
-  assert.equal(mesh.geometry.drawRange.count,farCount)
+  assert.equal(mesh.geometry.drawRange.count,canopyCount)
 
-  // Far desktop camera (>25m) -> far
+  // Desktop keeps only the broad leaf clusters until the tree is a distant silhouette.
   cam.userData.lowQuality=false
   cam.position.set(0,1.6,34)
+  mesh.onBeforeRender({},null,cam,mesh.geometry)
+  assert.equal(mesh.geometry.drawRange.count,canopyCount)
+  cam.position.set(0,1.6,80)
   mesh.onBeforeRender({},null,cam,mesh.geometry)
   assert.equal(mesh.geometry.drawRange.count,farCount)
 
@@ -183,6 +187,77 @@ test('空间分块合批与双段索引 setDrawRange LOD 在主视图、远距�
   assert.equal(mesh.geometry.drawRange.count,fullCount,'restored full drawRange after error')
 
   disposeTree(scene)
+  disposeTree(parent)
+})
+
+test('后街和侧巷树冠避开店铺的 6 米建筑边界，兼顾风动余量',()=>{
+  for(const lot of [4,6,8,24]){
+    const ground=new T.Group(),objects=new T.Group()
+    const home={glowMap:new T.Texture(),reflection:{texture:new T.Texture()}}
+    try{
+      makeScenery({ground,objects,home,meta:{lot,indoor:[-6,-6,6,2]},block(){},alleys:true,worldRain:true})
+      let nearest=Infinity
+      for(const mesh of objects.children){
+        if(!mesh.userData.townLod)continue
+        const pos=mesh.geometry.attributes.position
+        for(let i=0;i<pos.count;i++){
+          if(pos.getY(i)>.9)nearest=Math.min(nearest,Math.max(Math.abs(pos.getX(i)),-pos.getZ(i)))
+        }
+      }
+      assert.ok(Number.isFinite(nearest)&&nearest>6.05,`lot ${lot} canopy at ${nearest}`)
+    }finally{
+      disposeTree(objects);disposeTree(ground);home.glowMap.dispose();home.reflection.texture.dispose()
+    }
+  }
+})
+
+test('树木保持单块合批，倒影保留垂枝，近景柳叶随风摆动且不穿地',()=>{
+  for(const [build,options,farLimit,fullLimit] of [
+    [buildOrganicTree,{},650,2200],
+    [buildOrganicTree,{compact:true},288,550],
+    [buildOrganicTree,{planted:true},800,2850],
+    [buildWeepingWillow,{leanZ:-1,seed:122},650,2400]
+  ]){
+    const parent=new T.Group()
+    const b=createMeshBuilder(parent,null,{cellSize:8})
+    build(b,4,0,4,options)
+    const {meshes,stats}=b.finish()
+    assert.equal(meshes.length,1)
+    assert.ok(stats.farTriangles<=farLimit&&stats.triangles<=fullLimit)
+    const geo=meshes[0].geometry
+    const {position,aSurface,aMeta,uv}=geo.attributes
+    const far=geo.index.array.subarray(0,stats.farTriangles*3)
+    const fine=geo.index.array.subarray(stats.farTriangles*3)
+    assert.equal(uv.count,position.count)
+    assert.ok(far.every(i=>aMeta.getW(i)===0))
+    assert.ok(far.some(i=>aSurface.getX(i)===finishes.leaf&&position.getY(i)>2))
+    assert.ok(fine.some(i=>aMeta.getW(i)===4))
+    if(options.planted)assert.ok(fine.some(i=>aMeta.getW(i)===3&&position.getY(i)>0))
+    if(build===buildWeepingWillow){
+      assert.ok(far.some(i=>aSurface.getX(i)===finishes.leaf&&position.getY(i)<1.5))
+      assert.ok(fine.some(i=>aMeta.getW(i)===5&&aMeta.getZ(i)>.9))
+      assert.ok(geo.boundingBox.min.y>=0)
+    }
+    disposeTree(parent)
+  }
+})
+
+test('紫阳花在分块边界仍是单批次，远处保留花团，近处增加独立的花瓣和叶片',()=>{
+  const parent=new T.Group()
+  const b=createMeshBuilder(parent,null,{cellSize:8})
+  buildHydrangeaBush(b,4,0,4,{seed:17,planted:true})
+  const {meshes,stats}=b.finish()
+  assert.equal(meshes.length,1)
+  const {index,attributes:{aSurface,aMeta,uv,position}}=meshes[0].geometry
+  const split=stats.farTriangles*3
+  assert.equal(uv.count,position.count)
+  assert.ok(index.array.subarray(0,split).every(i=>aMeta.getW(i)===0))
+  for(const kind of [finishes.leaf,finishes.flower]){
+    assert.ok(index.array.subarray(0,split).some(i=>aSurface.getX(i)===kind))
+    const tile=kind===finishes.leaf?1:2
+    assert.ok(index.array.subarray(split).some(i=>aSurface.getX(i)===kind&&aMeta.getW(i)===tile))
+  }
+  assert.ok(stats.farTriangles<=320&&stats.triangles<=1400)
   disposeTree(parent)
 })
 

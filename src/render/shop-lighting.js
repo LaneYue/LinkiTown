@@ -1,6 +1,8 @@
 import * as T from 'three'
 import {sunLayer,sunShadow,invalidateSunMap} from './sun.js'
-import {townLightingEvalGLSL} from './surface.js'
+import {finishes,townLightingEvalGLSL} from './surface.js'
+import {finishBaked} from './baked-surface.js'
+import {floorShadow} from './floor-shadow.js'
 
 const nprByEnvironment=new WeakMap()
 const fallbackSun=new T.Vector3(-.62,.86,.35).normalize()
@@ -143,7 +145,7 @@ export const SHOP_LIGHTING_CHUNKS=Object.freeze({
   `
 })
 
-export function createShopLighting(environment){
+export function createShopLighting(environment,root=new T.Group()){
   const active=Boolean(environment?.uniforms)
   const u=environment?.uniforms
   const npr=getNprSpecularUniform(environment)
@@ -205,6 +207,11 @@ export function createShopLighting(environment){
     get sunColor(){return tuple(active?u.uSunColor.value:fallbackSunColor)},
     get skyLight(){return tuple(active?u.uSkyLight.value:fallbackSky)},
     get groundBounce(){return tuple(active?u.uBounce.value:fallbackBounce)},
+    finishes,
+    floorShadow(y,bounds){return floorShadow(root,y,bounds)},
+    finish(material,kind,lights=[],crossGrain=false){
+      return finishBaked(material,kind,lights,root,createReadOnlyHostUniforms(environment),crossGrain)
+    },
     chunks:SHOP_LIGHTING_CHUNKS,
     createShaderMaterial,
     markShadow

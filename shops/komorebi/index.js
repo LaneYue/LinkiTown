@@ -32,6 +32,8 @@ export function createShop(ctx){
     return mesh
   }
   const shell=buildShell(ctx),room=buildInterior(ctx),machine=mountCoffeeStation(ctx)
+  ctx.lighting?.floorShadow?.(.012,[-5.4,-5.6,5.4,.98])
+  ctx.lighting?.floorShadow?.(3.06,[-5.4,-3.04,.82,.98])
   const jazz=createJazz(),service=createService(ctx.state,ctx.storage)
   const root=ctx.root
   let floorInside=false,playerFloor=0,welcome=false,currentSeat=null,active=null,displayKey=''

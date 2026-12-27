@@ -1,4 +1,6 @@
 import {createBatches,palette} from '../render/instances.js'
+import {createMeshBuilder} from '../render/mesh-builder.js'
+import {buildHydrangeaBush,buildOrganicTree} from './craft.js'
 import {addContact} from '../render/moving.js'
 import * as T from 'three'
 import {createWetMaterial} from './wet-shader.js'
@@ -47,8 +49,6 @@ const roofGrey = 0x3a4354
 const hazardYellow = 0xf0c23c
 const warmBulb = 0xffda8e
 const windowAmber = 0xffd98a
-const foliageColors = [0x1c4a55, 0x245b5e, 0x276e64, 0x397b68, 0x224c4f]
-const hydrangeaColors = [0x6278e8, 0x8b6de0, 0x55a4e6, 0x7c8cf2]
 
 function paint(w, h, draw) {
   if (typeof document === 'undefined') return new T.Texture()
@@ -64,14 +64,13 @@ function paint(w, h, draw) {
 
 const tags=palette({
   stone:[stoneDark,stoneMid,stoneLight],iron:[ink,railSteel,mastGrey,trussGreen,trussDark],
-  wood:[cedar,cedarDark,sleeperWood],bulb:[warmBulb,windowAmber],leaf:foliageColors,flower:hydrangeaColors
+  wood:[cedar,cedarDark,sleeperWood],bulb:[warmBulb,windowAmber]
 })
 
 function shapes(parent,environment,casts=true) {
   const {add,finish}=createBatches(parent,environment,{tags,casts})
   const addBox = add(new T.BoxGeometry())
   const addCyl = add(new T.CylinderGeometry(1, 1, 1, 10))
-  const addLeaf = add(new T.IcosahedronGeometry(1, 0))
   function spanBox(x0, x1, y, z, h, d, rgb, rx = 0) {
     const total = x1 - x0
     if (total <= .01) return
@@ -95,7 +94,6 @@ function shapes(parent,environment,casts=true) {
     spanBox,
     spanZBox,
     cyl: (x, y, z, r, h, rgb, rx = 0, ry = 0, rz = 0) => addCyl(x, y, z, r, h, r, rgb, rx, ry, rz),
-    leaf: addLeaf,
     finish
   }
 }
@@ -225,35 +223,6 @@ function makeDestinationTexture() {
   })
 }
 
-function addEvergreen(obj, x, y, z, h = 4.2, seed = 1) {
-  let s = seed * 7331 + 19
-  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647)
-  obj.cyl(x, y + h * .4, z, .15, h * .82, 0x4b343e)
-  for (let i = 0; i < 12; i++) {
-    const a = i * 2.4
-    const r = .28 + rand() * .82
-    const cy = y + h * .7 + (rand() - .25) * 1.15
-    const sz = .44 + rand() * .34
-    obj.leaf(x + cos(a) * r, cy, z + sin(a) * r, sz, sz * 1.08, sz, foliageColors[i % foliageColors.length], rand(), a)
-  }
-}
-
-function addHydrangea(obj, x, y, z, radius = .64, seed = 1) {
-  let s = seed * 4391 + 31
-  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647)
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * PI * 2 + rand() * .4
-    const r = radius * (.35 + rand() * .42)
-    obj.leaf(x + cos(a) * r, y + radius * .3, z + sin(a) * r, radius * .44, radius * .36, radius * .44, foliageColors[i % foliageColors.length], rand(), a)
-  }
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * PI * 2 + rand() * .5
-    const r = radius * (.22 + rand() * .52)
-    const fs = .16 + rand() * .1
-    obj.leaf(x + cos(a) * r, y + radius * (.52 + rand() * .3), z + sin(a) * r, fs, fs * .92, fs, hydrangeaColors[(i + seed) % hydrangeaColors.length], rand(), a)
-  }
-}
-
 function buildTrainModel(home) {
   const trainGroup = new T.Group()
   trainGroup.name = 'enoden-train'
@@ -380,6 +349,9 @@ function buildTrainModel(home) {
 
 export function createTrain({ground, objects, home}) {
   const obj = shapes(objects,home?.environment)
+  const plants = createMeshBuilder(objects, home?.environment, {
+    cellSize: 48, clock: home?.clock, wind: home?.wind, seed: 103
+  })
   const plazaTex = makeAshlarFlagstoneTexture({tone: 'plaza'})
   const crossingTex = makeCrossingRoadTexture()
 
@@ -421,10 +393,10 @@ export function createTrain({ground, objects, home}) {
   obj.box(-11.1, .88, 22.15, 6.1, .07, .07, cedarDark)
   for (let px = -14.0; px <= -8.2; px += 1.9) obj.box(px, .46, 22.15, .065, .92, .065, ink)
   // Lush trackside shrubs north of crossing beside Lot 0
-  addHydrangea(obj, -12.6, 0, 2.3, .72, 101)
-  addHydrangea(obj, -9.6, 0, 2.1, .68, 102)
-  addEvergreen(obj, -11.4, 0, -2.4, 4.1, 103)
-  addEvergreen(obj, -21.8, 0, .5, 4.4, 104)
+  buildHydrangeaBush(plants, -12.6, 0, 2.3, {radius: .72, seed: 101})
+  buildHydrangeaBush(plants, -9.6, 0, 2.1, {radius: .68, seed: 102})
+  buildOrganicTree(plants, -11.4, 0, -2.4, {height: 4.1, seed: 103})
+  buildOrganicTree(plants, -21.8, 0, .5, {height: 4.4, seed: 104, compact: true})
 
   // =========================================================================
   // 2. Continuous Single-Track Enoden Ballasted Railway (X = -17.2, Z in [-130, +130])
@@ -469,17 +441,18 @@ export function createTrain({ground, objects, home}) {
   // West hillside cut embankment
   obj.spanZBox(-21.9, (HILL_Y - .8) / 2 - .2, -56, -8, 4.2, HILL_Y + .4, stoneDark)
   for (let tz = -52; tz <= -12; tz += 7.5) {
-    addEvergreen(obj, -10.8, HILL_Y, tz, 4.4, 200 + Math.round(abs(tz)))
-    addEvergreen(obj, -21.6, HILL_Y - .4, tz + 2.2, 4.6, 240 + Math.round(abs(tz)))
-    addHydrangea(obj, -14.1, HILL_Y, tz + 1.5, .74, 280 + Math.round(abs(tz)))
+    const seed = Math.round(abs(tz))
+    buildOrganicTree(plants, -10.8, HILL_Y, tz, {height: 4.4, seed: 200 + seed, compact: true})
+    buildOrganicTree(plants, -21.6, HILL_Y - .4, tz + 2.2, {height: 4.6, seed: 240 + seed, compact: true})
+    buildHydrangeaBush(plants, -14.1, HILL_Y, tz + 1.5, {radius: .74, seed: 280 + seed})
   }
   // Southern railway masonry viaduct descending into T-1 (-2.4m) + 远岸树影
   obj.spanZBox(RAIL_X, (RIVER_Y + MAIN_Y) / 2, 33.8, 56.0, 3.6, MAIN_Y - RIVER_Y, stoneDark)
   obj.spanZBox(-11.4, RIVER_Y - .5, 33.8, 56.0, 6.8, 1.0, 0x192130)
   obj.spanZBox(-21.8, RIVER_Y - .5, 33.8, 56.0, 4.4, 1.0, 0x192130)
   for (let fz = 36.5; fz <= 53.5; fz += 5.5) {
-    addEvergreen(obj, -11.8, RIVER_Y, fz, 4.6, 300 + Math.round(fz))
-    addEvergreen(obj, -21.4, RIVER_Y, fz + 1.4, 4.9, 340 + Math.round(fz))
+    buildOrganicTree(plants, -11.8, RIVER_Y, fz, {height: 4.6, seed: 300 + Math.round(fz), compact: true})
+    buildOrganicTree(plants, -21.4, RIVER_Y, fz + 1.4, {height: 4.9, seed: 340 + Math.round(fz), compact: true})
   }
 
   // =========================================================================
@@ -662,6 +635,7 @@ export function createTrain({ground, objects, home}) {
   objects.add(trainGroup)
 
   obj.finish()
+  plants.finish()
 
   // =========================================================================
   // 8. ~35s Periodic State Machine + Mute-Safe Audio Chime

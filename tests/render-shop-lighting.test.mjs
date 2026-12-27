@@ -4,8 +4,76 @@ import * as T from 'three'
 import {createEnvironment} from '../src/render/environment.js'
 import {createSunMap,sunLayer} from '../src/render/sun.js'
 import {mountShop,SIDEWALK} from '../src/city/shop.js'
+import {createShopLighting} from '../src/render/shop-lighting.js'
 
 const demo={id:'shader-demo',lot:2,indoor:[-4,-4,4,1],name:'着色器验证店',author:'测试',apiVersion:1}
+
+test('家具投影使用铺位坐标，排除移门、隐藏陈设和玻璃，卸载释放贴图',()=>{
+  const group=new T.Group()
+  group.rotation.y=Math.PI/2
+  group.position.set(16,4.2,-32)
+  let lighting
+  const shop=mountShop(demo,ctx=>{
+    lighting=ctx.lighting
+    const leg=(x,z)=>ctx.box(x,.38,z,.3,.76,.3,0x775544)
+    leg(-1,-2)
+    leg(1,-2).userData.moving=true
+    leg(1,-1).visible=false
+    leg(-1,-1).material.transparent=true
+    const material=ctx.material({surface:'wood',dynamic:true})
+    ctx.box(0,.38,-1,.3,.76,.3,0x775544,{material})
+  },()=>{})
+  group.add(shop.root)
+  const shadow=lighting.floorShadow(0,[-2,-3,2,0])
+  const mat=shadow.material,map=mat.alphaMap
+  const {width,height,data}=map.image
+  const read=(x,z)=>data[2*(Math.floor(-z*height/3)*width+Math.floor((x+2)*width/4))+1]
+  assert.ok(read(-1,-2)>0)
+  assert.ok(read(-.84,-2)>read(-.68,-2)&&read(-.68,-2)>0)
+  assert.deepEqual([read(1,-2),read(1,-1),read(-1,-1),read(0,-1)],[0,0,0,0])
+  assert.equal(mat.depthWrite,false)
+  assert.equal(mat.transparent,true)
+  let released=0
+  map.addEventListener('dispose',()=>released++)
+  shop.dispose()
+  assert.equal(released,1)
+})
+
+test('表面纹理共享可平铺数据，材质重编译和依次卸载只在最后释放一次',()=>{
+  const env=createEnvironment('day',{shadows:true})
+  const root=new T.Group(),lighting=createShopLighting(env,root)
+  const low=createShopLighting(createEnvironment('rain'))
+  const make=(host,kind)=>host.finish(new T.MeshBasicMaterial(),kind,[[0,2.45,-2,-1]])
+  const iron=make(lighting,'iron'),wood=make(low,'wood')
+  function compile(m){
+    const shader={...T.ShaderLib.basic,uniforms:{}}
+    m.onBeforeCompile(shader)
+    return shader
+  }
+  const a=compile(iron),b=compile(wood)
+  assert.match(a.fragmentShader,/outgoingLight=lightFinish/)
+  assert.match(a.fragmentShader,/#define TOWN_SHADOWS/)
+  assert.equal(b.uniforms.uSunDepth,undefined)
+  assert.notEqual(iron.customProgramCacheKey(),wood.customProgramCacheKey())
+  const map=a.uniforms.finishMap.value
+  assert.equal(b.uniforms.finishMap.value,map)
+  assert.equal(compile(wood).uniforms.finishMap.value,map)
+  assert.equal(map.wrapS,T.RepeatWrapping)
+  assert.equal(map.generateMipmaps,true)
+  root.position.set(16,4.2,-32)
+  root.rotation.y=Math.PI/2
+  root.updateMatrixWorld()
+  assert.ok(a.uniforms.shopFrame.value.equals(root.matrixWorld))
+  env.select('rain')
+  assert.equal(a.uniforms.uDay.value,0)
+  let disposed=0
+  map.addEventListener('dispose',()=>disposed++)
+  wood.dispose()
+  assert.equal(disposed,0)
+  iron.dispose()
+  assert.equal(disposed,1)
+  assert.throws(()=>lighting.finish(iron,'iron',[[1,2,NaN,3]]),/坐标/)
+})
 
 function makeCustomWall(ctx,{receiveShadow=true}={}){
   const mat=ctx.lighting.createShaderMaterial({
