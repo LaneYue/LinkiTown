@@ -154,11 +154,29 @@ try{
       assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
       await select('solo')
       assert(await page.locator('#isolate').isDisabled())
+      await size(568,320)
+      const nav=await page.locator('nav').boundingBox()
+      const active=await page.locator('[data-view="solo"]').boundingBox()
+      assert(nav.y>=320*.75,'横屏导航不应遮住画面中心')
+      assert(active.x>=nav.x&&active.x+active.width<=nav.x+nav.width,'横屏应能看到当前机位')
       await select('hero')
       assert(await page.locator('#isolate').isEnabled())
       await size(896,504)
       await select('front')
       for(const light of ['night','day'])await checkRestoration(page,light)
+
+      // Exercise the single-pass path with a fresh context and unvisited shop meshes.
+      await page.addInitScript(()=>{
+        const proto=WebGL2RenderingContext.prototype,get=proto.getExtension
+        proto.getExtension=function(name){
+          return name==='EXT_color_buffer_float'?null:get.call(this,name)
+        }
+      })
+      await page.reload()
+      await page.waitForFunction(()=>window.studio,null,{timeout:60000})
+      await page.locator('[data-light="day"]').click()
+      await select('front')
+      for(const light of ['night','day','night'])await checkRestoration(page,light)
     }
   }
   assert.deepEqual(errors,[])

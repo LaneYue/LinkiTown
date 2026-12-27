@@ -68,6 +68,9 @@ function tint(section,day){
     if(!o.base){
       o.base=colors
       o.lit=new T.BufferAttribute(new Float32Array(3*p.count),3)
+      // Upload night colors even for daylight shadow casters. The single-pass
+      // fallback can reuse their geometry upload on the next camera draw.
+      g.setAttribute('nightColor',o.lit)
     }
     if(day){
       g.setAttribute('color',o.base)
@@ -240,6 +243,7 @@ export async function start(){
         camera.setViewOffset(innerWidth,innerHeight,61*px,-138*px,innerWidth,innerHeight)
       }
       camera.updateProjectionMatrix()
+      document.querySelector('nav [aria-pressed="true"]')?.scrollIntoView({block:'nearest',inline:'nearest'})
       update()
     }
     function frame(id){
@@ -255,9 +259,9 @@ export async function start(){
       canopy.visible=!solo&&id!=='cutaway'
       glow.visible=!day&&canopy.visible
       if(day)renderer.shadowMap.needsUpdate=true
+      for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b.dataset.view===view))
       fitProjection()
       controls.update()
-      for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b.dataset.view===view))
     }
     function sizeCanvas(){
       renderer.setPixelRatio(Math.min(devicePixelRatio,2,Math.sqrt(3600000/(innerWidth*innerHeight))))

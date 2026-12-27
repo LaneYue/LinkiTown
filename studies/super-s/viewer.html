@@ -16,6 +16,10 @@ small,p{position:fixed;text-shadow:0 1px 4px #060916;pointer-events:none}
 small{top:22px;left:24px;font-size:13px;letter-spacing:.02em}b{font-size:19px}p{top:45%;width:100%;text-align:center}
 button:disabled{opacity:.5;cursor:default}
 @media(max-width:850px){nav{width:calc(100% - 20px);max-width:410px;grid-template-columns:repeat(4,1fr)}nav button{padding:0 2px}aside{right:10px}small{left:14px}small span{display:none}aside button{padding:0 8px;font-size:13px}}
+@media(max-height:500px){
+  nav{display:flex;overflow-x:auto;scrollbar-width:thin;width:max-content;max-width:calc(100% - 20px);bottom:max(8px,env(safe-area-inset-bottom))}
+  nav button{flex:none;padding:0 10px}
+}
 </style>
 <body>
 <p>正在载入建筑…</p>
