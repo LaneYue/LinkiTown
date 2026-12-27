@@ -18,12 +18,9 @@ const positive = (...args) => args.every(v=>Number.isFinite(v) && v>0)
 const contains = ([a,b,c,d],x,z,r=0) => x>a-r && x<c+r && z>b-r && z<d+r
 const inEntrance = ({min,max}) => min.x<RADIUS && max.x>-RADIUS && min.z<2.8+RADIUS && max.z>-RADIUS
 
-function letterTexture(text,bg,fg,ratio){
-  if(typeof document==='undefined')return null // geometry tests
-  const c=document.createElement('canvas')
-  c.height=192
-  c.width=T.MathUtils.clamp(Math.round(c.height*ratio),64,2048)
+function drawLetters(c,text,bg,fg){
   const g=c.getContext('2d')
+  g.clearRect(0,0,c.width,c.height)
   g.fillStyle=bg
   g.fillRect(0,0,c.width,c.height)
   g.textAlign='center'
@@ -31,16 +28,18 @@ function letterTexture(text,bg,fg,ratio){
   g.fillStyle=fg
   g.font='bold 108px "Yu Gothic","Microsoft YaHei",sans-serif'
   g.fillText(text,c.width/2,100,c.width*.91)
+}
+
+function letterTexture(text,bg,fg,ratio){
+  if(typeof document==='undefined')return null // geometry tests
+  const c=document.createElement('canvas')
+  c.height=192
+  c.width=T.MathUtils.clamp(Math.round(c.height*ratio),64,2048)
+  drawLetters(c,text,bg,fg)
   const map=new T.CanvasTexture(c)
   map.colorSpace=T.SRGBColorSpace
   map.anisotropy=4
   return map
-}
-
-function letterMaterial(text,bg,fg,ratio){
-  const map=letterTexture(text,bg,fg,ratio)
-  if(!map)return new T.MeshBasicMaterial() // geometry tests
-  return new T.MeshBasicMaterial({map})
 }
 
 export function disposeTree(root){
@@ -196,9 +195,9 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
     const {bg='#16414b',fg='#fff0cc',yaw=0,lit=false,surface,emissiveIntensity,roughness,metalness,castShadow,receiveShadow,side}=options
     check(typeof text==='string' && text.trim() && positive(w,h),'请提供招牌文案、宽和高')
     const useLit=Boolean(lit||surface!==undefined||emissiveIntensity!==undefined)
+    const map=letterTexture(text,bg,fg,w/h)
     let mat
     if(useLit){
-      const map=letterTexture(text,bg,fg,w/h)
       const resolvedSurface=surface??'emissive'
       mat=createBuildingMaterial(environment,{
         surface:resolvedSurface,
@@ -213,7 +212,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
         side
       })
     }else{
-      mat=letterMaterial(text,bg,fg,w/h)
+      mat=new T.MeshBasicMaterial({map})
     }
     const mesh=place(new T.Mesh(new T.PlaneGeometry(w,h),mat),x,y,z,yaw)
     if(useLit){
@@ -229,17 +228,20 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
   const prices=new WeakMap()
   function priceTag(offer,x,y,z,w,h,style={}){
     const {id,name,price}=offer
-    const card=sign(name+'  ¥'+price,x,y,z,w,h,style)
+    let label='¥'+price
+    const card=sign(name+'  '+label,x,y,z,w,h,style)
+    const map=card.material.map
     prices.set(card,price)
     const {bg='#16414b',fg='#fff0cc'}=style
     onDispose(checkout.watch(meta.id,id,listing=>{
       if(!live)return
-      const label=!listing.open?'休息中':listing.stock===0?'售完':'¥'+listing.price
-      const previous=card.material
-      card.material=letterMaterial(name+'  '+label,bg,fg,w/h)
       prices.set(card,listing.price)
-      previous.map?.dispose()
-      previous.dispose()
+      const next=!listing.open?'休息中':listing.stock===0?'售完':'¥'+listing.price
+      // Keep the texture live across context restoration and ledger refreshes.
+      if(!map||next===label)return
+      label=next
+      drawLetters(map.image,name+'  '+label,bg,fg)
+      map.needsUpdate=true
     }))
     return card
   }

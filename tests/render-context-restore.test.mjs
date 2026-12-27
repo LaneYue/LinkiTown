@@ -155,7 +155,35 @@ async function launchHeadlessChrome(binary,userDataDir){
   return {proc,wsUrl}
 }
 
-test('浏览器实机 WebGL 回归：正式版即时切换天气，观察版经典与雨夜丢失上下文后恢复绘制',{timeout:180_000},async t=>{
+// These helpers run in the page, shared between the real browser cases.
+async function waitFor(ready,message){
+  const deadline=Date.now()+45000
+  while(!ready()){
+    if(Date.now()>deadline)throw Error(message)
+    await new Promise(resolve=>setTimeout(resolve,50))
+  }
+}
+
+async function restoreContext(canvas){
+  const ext=canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')
+  if(!ext)throw Error('缺少 WEBGL_lose_context 扩展')
+  function once(type){
+    return new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(Error(type+' 超时')),10000)
+      canvas.addEventListener(type,()=>{clearTimeout(timer);resolve()},{once:true})
+    })
+  }
+  const lost=once('webglcontextlost')
+  ext.loseContext()
+  await lost
+  // Chrome only allows restoration once dispatch of the lost event has finished.
+  await new Promise(resolve=>setTimeout(resolve,0))
+  const restored=once('webglcontextrestored')
+  ext.restoreContext()
+  await restored
+}
+
+test('浏览器实机 WebGL 天气切换与上下文恢复',{timeout:300_000},async t=>{
   const chromeBinary=findChromeBinary()
   if(!chromeBinary){
     t.skip('当前环境未检测到 Chrome/Chromium 可执行文件')
@@ -176,8 +204,9 @@ test('浏览器实机 WebGL 回归：正式版即时切换天气，观察版经�
     chrome=await launchHeadlessChrome(chromeBinary,profileDir)
     cdp=await connectCdp(chrome.wsUrl)
 
-    for(const preset of ['game','classic','rain']){
+    async function runCase(preset,sub){
       const {targetId}=await cdp.send('Target.createTarget',{url:'about:blank'})
+      sub.after(()=>cdp.send('Target.closeTarget',{targetId}))
       const {sessionId}=await cdp.send('Target.attachToTarget',{targetId,flatten:true})
       const errors=[]
       cdp.on('Runtime.exceptionThrown',(params,sid)=>{
@@ -191,20 +220,35 @@ test('浏览器实机 WebGL 回归：正式版即时切换天气，观察版经�
           errors.push(params.args.map(a=>a.value??a.description??'').join(' '))
         }
       })
-
       await cdp.send('Page.enable',{},sessionId)
       await cdp.send('Runtime.enable',{},sessionId)
       await cdp.send('Emulation.setDeviceMetricsOverride',{
         width:320,height:180,deviceScaleFactor:1,mobile:false
       },sessionId)
 
-      const path=preset==='game'?'game?quality=low&inspect=1':'?capture=1&render='+preset
+      const path=preset==='auto'?'game?render=classic':
+        preset==='game'?'game?quality=low&inspect=1':'?capture=1&render='+preset
+      if(preset==='auto'){
+        await cdp.send('Emulation.setEmulatedMedia',{features:[
+          {name:'prefers-reduced-motion',value:'reduce'}
+        ]},sessionId)
+        // Observe actual full-size HDR allocations, including after restoration.
+        await cdp.send('Page.addScriptToEvaluateOnNewDocument',{source:`
+          window.hdrTargets=0
+          const proto=WebGL2RenderingContext.prototype,allocate=proto.texImage2D
+          proto.texImage2D=function(target,level,format,w,h){
+            if(format===this.RGBA16F&&w===this.drawingBufferWidth&&h===this.drawingBufferHeight)hdrTargets++
+            return allocate.apply(this,arguments)
+          }
+        `},sessionId)
+      }
+      sub.diagnostic('加载 '+path)
       const url=`http://127.0.0.1:${port}/${path}`
       await cdp.send('Page.navigate',{url},sessionId)
 
       const evalAsync=async expression=>{
         const res=await cdp.send('Runtime.evaluate',{
-          expression:`(async()=>{ ${expression} })()`,
+          expression:`(async()=>{ ${waitFor} ${restoreContext} ${expression} })()`,
           awaitPromise:true,
           returnByValue:true
         },sessionId)
@@ -214,16 +258,55 @@ test('浏览器实机 WebGL 回归：正式版即时切换天气，观察版经�
         return res.result.value
       }
 
+      if(preset==='auto'){
+        const result=await evalAsync(`
+          const frame=()=>new Promise(requestAnimationFrame)
+          await waitFor(()=>document.querySelector('.weather-toggle'),'正式版自动画质未就绪')
+          const canvas=document.querySelector('canvas'),gl=canvas.getContext('webgl2')
+          const hdr=!!gl.getExtension('EXT_color_buffer_float')
+          async function sample(id){
+            const menu=document.querySelector('.weather-menu')
+            if(id){
+              document.querySelector('.weather-toggle').click()
+              menu.querySelector('[data-weather="'+id+'"]').click()
+            }
+            // Queue behind the game's next draw, even when the test ran first this frame.
+            await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)))
+            await frame()
+            const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight
+            const pixels=new Uint8Array(w*h*4)
+            gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
+            const error=gl.getError()
+            if(gl.isContextLost()||error||document.querySelector('canvas')!==canvas)
+              throw Error('画布或上下文异常 '+JSON.stringify({id,error,w,h,lost:gl.isContextLost(),hdrTargets}))
+            let sum=0,lit=0
+            for(let i=0;i<pixels.length;i+=4){
+              const rgb=pixels[i]+pixels[i+1]+pixels[i+2]
+              if(rgb>30)lit++
+              sum+=rgb
+            }
+            return {id:menu.querySelector('[aria-pressed=true]').dataset.weather,
+              lit:lit/(w*h),mean:sum/(w*h*3),targets:hdrTargets}
+          }
+          const shots=[await sample(),await sample('day'),await sample('classic')]
+          await restoreContext(canvas)
+          shots.push(await sample())
+          return {hdr,shots}
+        `)
+        const {hdr,shots}=result
+        sub.diagnostic((hdr?'HDR':'RGBA8')+' · 经典、晴日、经典、恢复后 '+JSON.stringify(shots))
+        assert.deepEqual(errors,[])
+        assert.deepEqual(shots.map(s=>s.id),['classic','day','classic','classic'])
+        for(const s of shots)assert.ok(s.lit>.5,s.id+' 不应黑屏')
+        const [night,day,back,restored]=shots
+        assert.ok(day.mean>night.mean+5&&day.mean>back.mean+5,'晴日应比两次雨夜明亮')
+        assert.ok(Math.abs(restored.mean-back.mean)<8,'恢复后应保留经典雨夜的亮度')
+        if(hdr)assert.ok(night.targets>0&&restored.targets>back.targets,'恢复后应重建 HDR 目标')
+        return
+      }
       if(preset==='game'){
         const sequence=await evalAsync(`
           const frame=()=>new Promise(requestAnimationFrame)
-          async function waitFor(ready,message){
-            const deadline=Date.now()+45000
-            while(!ready()){
-              if(Date.now()>deadline)throw Error(message)
-              await frame()
-            }
-          }
           await waitFor(()=>document.querySelector('.weather-toggle'),'正式版天气按钮未就绪')
           const canvas=document.querySelector('canvas'),nav=document.querySelector('.town-navigation')
           const menu=nav.querySelector('.weather-menu'),trigger=nav.querySelector('.weather-toggle')
@@ -270,7 +353,7 @@ test('浏览器实机 WebGL 回归：正式版即时切换天气，观察版经�
           const funds=phone.querySelector('.funds'),day=card.querySelector('[data-weather=day]')
           day.focus()
           window.dispatchEvent(new StorageEvent('storage',{storageArea:localStorage}))
-          await waitFor(()=>!funds.isConnected,'跨页账本刷新未完成')
+          await waitFor(()=>!funds.isConnected&&phone.querySelector('.funds'),'跨页账本刷新未完成')
           if(!card.open||document.activeElement!==day)throw Error('刷新账本打断了天气选择')
           const close=phone.querySelector('.close')
           close.focus()
@@ -291,18 +374,14 @@ test('浏览器实机 WebGL 回归：正式版即时切换天气，观察版经�
           ids.push(active())
           return ids
         `)
-        await cdp.send('Target.closeTarget',{targetId})
         assert.deepEqual(errors,[])
         assert.deepEqual(sequence,['classic','day','after','rain','classic','night','day'])
-        continue
+        sub.diagnostic('天气切换与手机账本刷新通过')
+        return
       }
 
       const result=await evalAsync(`
-        const deadline=Date.now()+45000
-        while(typeof window.captureStudy!=='function'){
-          if(Date.now()>deadline)throw new Error('captureStudy 未就绪')
-          await new Promise(r=>setTimeout(r,50))
-        }
+        await waitFor(()=>typeof window.captureStudy==='function','captureStudy 未就绪')
         async function decodeRgb(base64){
           const img=new Image()
           img.src='data:image/png;base64,'+base64
@@ -317,24 +396,7 @@ test('浏览器实机 WebGL 回归：正式版即时切换天气，观察版经�
         const beforeData=await decodeRgb(beforeAlley.png)
 
         const canvas=document.querySelector('canvas')
-        const gl=canvas.getContext('webgl2')||canvas.getContext('webgl')
-        const ext=gl?.getExtension('WEBGL_lose_context')
-        if(!ext)throw new Error('缺少 WEBGL_lose_context 扩展')
-
-        const lost=new Promise((res,rej)=>{
-          const t=setTimeout(()=>rej(new Error('webglcontextlost 超时')),10000)
-          canvas.addEventListener('webglcontextlost',()=>{clearTimeout(t);res(true)},{once:true})
-        })
-        const restored=new Promise((res,rej)=>{
-          const t=setTimeout(()=>rej(new Error('webglcontextrestored 超时')),10000)
-          canvas.addEventListener('webglcontextrestored',()=>{clearTimeout(t);res(true)},{once:true})
-        })
-        ext.loseContext()
-        await lost
-        await new Promise(r=>setTimeout(r,60))
-        ext.restoreContext()
-        await restored
-        await new Promise(r=>setTimeout(r,120))
+        await restoreContext(canvas)
 
         const afterAlley=window.captureStudy('alley')
         const afterBridge=window.captureStudy('bridge')
@@ -360,7 +422,7 @@ test('浏览器实机 WebGL 回归：正式版即时切换天气，观察版经�
         }
       `)
 
-      await cdp.send('Target.closeTarget',{targetId})
+      sub.diagnostic('恢复后石阶画面平均 RGB 差 '+result.meanRgbDiff.toFixed(2))
       assert.deepEqual(errors,[],`${preset} 模式下上下文恢复不应产生任何异常或控制台错误`)
       assert.ok(result.beforeCalls>0&&result.beforeTris>0,`${preset} 丢失前正常绘制`)
       assert.ok(result.afterCalls>0&&result.afterTris===result.beforeTris,
@@ -368,6 +430,11 @@ test('浏览器实机 WebGL 回归：正式版即时切换天气，观察版经�
       assert.ok(result.bridgeCalls>0&&result.bridgeTris>0,`${preset} 恢复后运河桥景可继续绘制`)
       assert.ok(result.nonBlackRatio>.5,`${preset} 恢复后画面非黑屏 (nonBlackRatio=${result.nonBlackRatio.toFixed(3)})`)
       assert.ok(result.meanRgbDiff<4,`${preset} 恢复前后石阶横丁画面保持一致 (meanRgbDiff=${result.meanRgbDiff.toFixed(2)})`)
+    }
+    await t.test('正式版自动画质下经典雨夜切晴再切回，恢复后实际画面非黑屏',sub=>runCase('auto',sub))
+    await t.test('正式版低画质下天气菜单与手机联动',sub=>runCase('game',sub))
+    for(const preset of ['classic','rain']){
+      await t.test('观察版 '+preset+' 上下文恢复和固定机位',sub=>runCase(preset,sub))
     }
   }finally{
     cdp?.close()
