@@ -1,8 +1,8 @@
 import * as T from 'three'
 import {depthEffects} from './depth.js'
 
-// The normal game keeps its RGBA8 + MSAA path. Requesting HDR is optional:
-// sample counts for RGBA16F can be lower than the default framebuffer's.
+// Low quality and the study's original reference use RGBA8 + MSAA.
+// RGBA16F can support fewer samples than the default framebuffer.
 export function filmTarget(renderer,hdr){
   const options={samples:4,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter}
   if(hdr&&renderer.extensions.has('EXT_color_buffer_float')){
@@ -18,7 +18,7 @@ export function filmTarget(renderer,hdr){
 export function film(renderer,{hdr=false,environment,classicContact=false}={}){
   const target=filmTarget(renderer,hdr)
   const highRange=target.texture.type===T.HalfFloatType
-  // Desktop classic retains its RGBA8 colour buffer. Resolve the depth it
+  // The classic reference retains its RGBA8 colour buffer. Resolve the depth it
   // already renders so furniture also makes contact with the floor at night.
   if(classicContact&&!target.depthTexture)target.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
   const depth=classicContact||highRange&&environment

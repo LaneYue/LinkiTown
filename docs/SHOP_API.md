@@ -86,7 +86,7 @@ export function createShop(ctx) {
 | --- | --- |
 | `ctx.meta` | 只读清单，含 ID、店名、店主、地块号和室内范围 |
 | `ctx.root` | 本店 Three.js Group。可添加自己的 Mesh 或 Group，不要修改根节点的父子归属、位置、旋转或缩放 |
-| `ctx.weather?` | 可选的只读天气数据。三个值都在 0–1 之间，`daylight` 控制室外日光，`rain` 表示当前降雨量，`wetness` 表示地表和玻璃残留湿度。雨停时可以仍然潮湿。兼容模式与旧主机不提供此对象，此时沿用店铺原先表现。可在 update 或材质 uniform 的 getter 内读取最新值。与交易时钟无关 |
+| `ctx.weather?` | 可选的只读天气数据。三个值都在 0–1 之间，`daylight` 控制室外日光，`rain` 表示当前降雨量，`wetness` 表示地表和玻璃残留湿度。正式游戏切换天气时复用同一对象，在 update 或材质 uniform 的 getter 内读取最新值。观察版的原版对照与旧主机可缺省。与交易时钟无关 |
 | `ctx.lighting?` | 共享光照接口。提供主光、天空和地面补光只读快照、`chunks`、`createShaderMaterial`、`markShadow`、`finish` 及 `floorShadow`。低画质或无浮点支持时关闭主光阴影图 |
 | `ctx.material?(options)` | 创建公共 PBR/NPR 建筑受光材质供自建 Mesh 复用；支持八大材质预设、参数覆盖、`colorSpace`、柔边 NPR 高光分段与阴影声明；兼容模式自动回退为基础材质 |
 | `ctx.materials?` | 只读的八大公共材质预设默认参数表（`stone`、`wood`、`lacquer`、`metal`、`glass`、`fabric`、`foliage`、`emissive` 及 `paint`） |
@@ -331,5 +331,5 @@ export function createShop(ctx) {
   3. 在片元着色器中按 `#ifdef TOWN_LIGHTING` 分支：外立面与露天区域改用 `townEvaluateLighting(...)` 叠加本店局部暖光（按 `uLamps` 在晴日收敛、雨夜保留）；室内保留私有局部灯组并按窗距混入 `uSkyLight`/`uSunColor`；静态外墙调用 `markShadow(mesh, {cast: true, receive: true})`，玻璃与滑门调用 `markShadow(mesh, {cast: false, receive: ..., dynamic: ...})`。
 - **公共材质 / `MeshBasicMaterial` 店铺**（参考 [片面堂 · `shops/katamen/structure.js`](../shops/katamen/structure.js)）：
   1. 几何体保留真实 `normal` 属性，将室外受光批次与室内烘焙批次分开，室外批次移除旧版顶点明暗乘数，改用纯线性固有色。
-  2. 室外墙体、金属雨檐、玻璃与招牌分别改用 `ctx.material({surface: 'stone' | 'metal' | 'glass' | 'emissive', ...})`，在 `?render=classic` 下自动回退至基础材质。
+  2. 室外墙体、金属雨檐、玻璃与招牌分别改用 `ctx.material({surface: 'stone' | 'metal' | 'glass' | 'emissive', ...})`，在观察版的「原版」对照下自动回退至基础材质。正式游戏中以 `ctx.lighting.active` 判断是否接入共享光照。
   3. 动态移门单独标记 `{cast: false, receive: true, dynamic: true}`，确保不参与静态阴影烘焙。

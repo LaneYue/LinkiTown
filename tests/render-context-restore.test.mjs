@@ -155,17 +155,17 @@ async function launchHeadlessChrome(binary,userDataDir){
   return {proc,wsUrl}
 }
 
-test('浏览器实机 WebGL 上下文丢失与恢复回归：经典与雨夜两档在恢复后均可继续正常绘制',{timeout:120_000},async t=>{
+test('浏览器实机 WebGL 回归：正式版即时切换天气，观察版经典与雨夜丢失上下文后恢复绘制',{timeout:180_000},async t=>{
   const chromeBinary=findChromeBinary()
   if(!chromeBinary){
     t.skip('当前环境未检测到 Chrome/Chromium 可执行文件')
     return
   }
 
-  const {html}=await compileTown({study:true})
+  const [study,game]=await Promise.all([compileTown({study:true}),compileTown()])
   const server=createServer((req,res)=>{
     res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'})
-    res.end(html)
+    res.end(req.url.startsWith('/game')?game.html:study.html)
   })
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   const {port}=server.address()
@@ -176,7 +176,7 @@ test('浏览器实机 WebGL 上下文丢失与恢复回归：经典与雨夜两�
     chrome=await launchHeadlessChrome(chromeBinary,profileDir)
     cdp=await connectCdp(chrome.wsUrl)
 
-    for(const preset of ['classic','rain']){
+    for(const preset of ['game','classic','rain']){
       const {targetId}=await cdp.send('Target.createTarget',{url:'about:blank'})
       const {sessionId}=await cdp.send('Target.attachToTarget',{targetId,flatten:true})
       const errors=[]
@@ -198,7 +198,8 @@ test('浏览器实机 WebGL 上下文丢失与恢复回归：经典与雨夜两�
         width:320,height:180,deviceScaleFactor:1,mobile:false
       },sessionId)
 
-      const url=`http://127.0.0.1:${port}/?capture=1&render=${preset}`
+      const path=preset==='game'?'game?quality=low':'?capture=1&render='+preset
+      const url=`http://127.0.0.1:${port}/${path}`
       await cdp.send('Page.navigate',{url},sessionId)
 
       const evalAsync=async expression=>{
@@ -211,6 +212,58 @@ test('浏览器实机 WebGL 上下文丢失与恢复回归：经典与雨夜两�
           throw new Error(res.exceptionDetails.exception?.description||res.exceptionDetails.text)
         }
         return res.result.value
+      }
+
+      if(preset==='game'){
+        const sequence=await evalAsync(`
+          const frame=()=>new Promise(requestAnimationFrame)
+          const deadline=Date.now()+45000
+          while(!document.querySelector('.weather-toggle')){
+            if(Date.now()>deadline)throw Error('正式版天气按钮未就绪')
+            await frame()
+          }
+          const canvas=document.querySelector('canvas'),nav=document.querySelector('.town-navigation')
+          const menu=nav.querySelector('.weather-menu'),trigger=nav.querySelector('.weather-toggle')
+          const active=()=>menu.querySelector('[aria-pressed="true"]').dataset.weather
+          const ids=[active()]
+          for(const id of ['day','after','rain','classic','night']){
+            trigger.click()
+            if(!menu.open)throw Error('天气菜单没有打开')
+            menu.querySelector('[data-weather="'+id+'"]').click()
+            await frame()
+            if(menu.open||document.querySelector('canvas')!==canvas)throw Error('天气切换重置了页面')
+            if(nav.scrollWidth>nav.clientWidth)throw Error('窄屏导航被裁切')
+            ids.push(active())
+          }
+          const walk=()=>nav.querySelector('.walk').dispatchEvent(new MouseEvent('click',{detail:1}))
+          walk()
+          if(trigger.getClientRects().length)throw Error('步行时顶部天气按钮仍可见')
+          nav.querySelector('.phone-launch').click()
+          const phone=document.querySelector('.handset[open]')
+          while(!phone?.querySelector('.weather-widget')){
+            if(Date.now()>deadline)throw Error('手机天气卡片未就绪')
+            await frame()
+          }
+          const card=phone.querySelector('.weather-widget')
+          if(card.querySelector('time').textContent!==phone.querySelector('.status-bar time').textContent)
+            throw Error('天气卡片时间与手机不一致')
+          card.querySelector('summary').click()
+          if(!card.open||card.querySelector('[aria-pressed="true"]').dataset.weather!=='night')
+            throw Error('手机未同步空中选定的天气')
+          card.querySelector('[data-weather="day"]').click()
+          if(card.open||!phone.open||!card.querySelector('summary').textContent.includes('晴日'))
+            throw Error('选择天气后应回到更新的手机主屏')
+          phone.querySelector('.close').click()
+          walk()
+          if(!trigger.getClientRects().length||!trigger.textContent.includes('晴日')||document.querySelector('canvas')!==canvas)
+            throw Error('回到空中后应保留天气和原画布')
+          ids.push(active())
+          return ids
+        `)
+        await cdp.send('Target.closeTarget',{targetId})
+        assert.deepEqual(errors,[])
+        assert.deepEqual(sequence,['classic','day','after','rain','classic','night','day'])
+        continue
       }
 
       const result=await evalAsync(`

@@ -549,7 +549,7 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
     vendingHalos.push({sprite,w,h})
     return sprite
   }
-  function setVendingGlow(scale){
+  function setVendingGlow(scale=environment?.id==='classic'?1:.6){
     for(const {sprite,w,h} of vendingHalos)sprite.scale.set(w*scale,h*scale,1)
   }
   vendingGlow(-5.844,1.92,1.78,3.47,4.68,0xff153b,.385)
@@ -644,7 +644,7 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
   for(let i=0;i<2;i++)panel(ads[i+1],-6.627,1.96,-2.96+.733*i,.661,.942,-H)
   // Vending machine and recycling stations
   vending({T,town,local,box,cyl,rod,shape,shade,glow:vendingGlow,panel,texture,rect,disc,text,label,logo,store,white,ivory,dark,moon,steel,metal})
-  if(environment)setVendingGlow(.6)
+  if(environment)setVendingGlow()
   box(-5.73,2.972,.545,1.456,.708,.096,coffee,true)
   for(let i=0;i<4;i++)panel(ads[i],-6.24+i*.341,2.97,.603,.308,.554)
   // Freestanding sign

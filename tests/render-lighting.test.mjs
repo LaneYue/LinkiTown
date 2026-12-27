@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import {createEnvironment} from '../src/render/environment.js'
+import {createEnvironment,updateRain} from '../src/render/environment.js'
 import {finishes} from '../src/render/surface.js'
 import {createTerrain} from '../src/city/terrain.js'
 import {createCanal} from '../src/city/canal.js'
@@ -64,6 +64,30 @@ test('雨后没有雨丝但路面仍湿，切换环境保持同一份光照输�
   assert.equal(uSunColor.value,original)
   env.select('unknown')
   assert.equal(env.id,'night')
+})
+
+test('正式版从经典雨夜出发切遍五种天气，保持店铺和着色器持有的引用',()=>{
+  const env=createEnvironment('classic',{live:true})
+  const {weather,uniforms}=env
+  const sun=uniforms.uSunColor.value
+  assert.equal(env.id,'classic')
+  assert.equal(createEnvironment('unknown',{live:true}).id,'classic')
+  for(const [id,day,rain,wet] of [
+    ['day',1,0,0],['night',0,0,0],['after',0,0,.82],['rain',0,.64,1],['classic',0,.89,1]
+  ]){
+    env.select(id)
+    assert.equal(env.id,id)
+    assert.equal(env.uniforms.uSunColor.value,sun)
+    assert.deepEqual(sun.toArray(),env.profile.key)
+    assert.deepEqual([weather.daylight,weather.rain,weather.wetness],[day,rain,wet])
+  }
+  assert.notEqual(updateRain(env,0),updateRain(env,70))
+  assert.equal(weather.rain,Math.min(1,updateRain(null,70)))
+  env.select('day')
+  assert.equal(updateRain(env,70),0)
+  assert.equal(uniforms.uEV.value,0)
+  assert.equal(uniforms.uGrade.value,1)
+  assert.equal(uniforms.uBloom.value,1)
 })
 
 test('远景窗灯在切换日夜的首帧上传前更新，同一预设不重复上传',t=>{

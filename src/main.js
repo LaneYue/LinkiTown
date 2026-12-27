@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {createHandView} from './city/hand-view.js'
 import {createPipeline} from './render/pipeline.js'
-import {createEnvironment} from './render/environment.js'
+import {createEnvironment,updateRain} from './render/environment.js'
 import {createDiningMenu} from './city/dining.js'
 import {createInput} from './runtime/input/index.js'
 import {createMemoryBackend} from './runtime/storage/index.js'
@@ -19,6 +19,7 @@ import {tradingModule,createCheckout} from './modules/trading.js'
 import {createPanels} from './ui/panels.js'
 import {setupPhone} from './ui/phone.js'
 import {createSignpostDialog} from './ui/signpost-dialog.js'
+import {setupWeather} from './ui/weather.js'
 import * as townShops from 'town:shops'
 
 const {catalog,startAt,packs}=townShops
@@ -26,12 +27,13 @@ const devShop=townShops.devShop??null
 const renderQuery=new URLSearchParams(location.search)
 const quality=renderQuery.get('quality')
 
-const {sin,cos}=Math
+const {sin}=Math
 const FOG_COLOR=0x111a36
 const renderer=new T.WebGLRenderer({alpha:true,antialias:true})
 const shadows=quality!=='low'&&renderer.extensions.has('EXT_color_buffer_float')
 const layout=createLayout(catalog,{terraced:true})
-const environment=createEnvironment(renderQuery.get('render')??(__RENDER_STUDY__?'day':'classic'),{shadows,layout})
+const liveWeather=!__RENDER_STUDY__||renderQuery.get('play')==='1'
+const environment=createEnvironment(renderQuery.get('render')??(__RENDER_STUDY__?'day':'classic'),{shadows,layout,live:liveWeather})
 renderer.setClearColor(FOG_COLOR,1)
 const canvas=renderer.domElement
 canvas.setAttribute('aria-label','月见坂雨夜商店街。方向键或 WASD 飞行，空格升高，Shift 降低，Ctrl 加速。左键拖动转向，右键平移，滚轮缩放。方括号定位店铺，V 或双击切换步行，P 打开手机。步行时按 E 互动，Alt 切换光标，Q 放回，F 吃喝，B 看购物篮，H 加热便当，C 字幕，M 静音。Esc 关闭手机或回到空中。')
@@ -69,6 +71,13 @@ function fastTravelToHub(hubId){
   store.announce(`已抵达 ${hub.name}（${tier.code} · ${formatElevation(hub.elevation)}）`)
   return true
 }
+const weather=liveWeather?setupWeather(environment,()=>{
+  closeFinder()
+  return input.pauseForDialog()
+},id=>{
+  environment.select(id)
+  home.setVendingGlow()
+}):null
 const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:true,isNearby:residents.isNearby}),{
   id:'town:street',
   requires:['economy'],
@@ -174,7 +183,7 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
         }
       },
       announce:text=>store.announce(text)
-    })
+    },weather)
   }
 },...packs])
 const pipeline=createPipeline({renderer,scene,home,street,hdr:quality==='hdr'||environment?.shadows,
@@ -384,6 +393,10 @@ walkButton.addEventListener('click',e=>{
   input.toggleView(e.detail===0 || e.pointerType==='mouse')
 })
 panels.trigger.addEventListener('click',()=>closeFinder())
+if(weather){
+  navigation.insertBefore(weather.trigger,walkButton)
+  navigation.append(weather.menu)
+}
 navigation.append(panels.trigger)
 let lastSelection,lastInspectAngle
 function syncView(){
@@ -393,6 +406,7 @@ function syncView(){
   walkButton.textContent=walking?'退出步行':'开始步行'
   for(const button of navigationButtons)button.hidden=walking
   finderButton.hidden=walking
+  if(weather)weather.trigger.hidden=walking
   navSep.hidden=walking
   if(inspectBar)inspectBar.hidden=walking
   updateSelection(true)
@@ -453,7 +467,7 @@ function animate(ms){
     updateSelection()
   }
   const view=walking?walker:camera
-  const rain=environment?.uniforms.uPrecipitation.value??(.89+.245*sin(t*.071)+.102*cos(t*.21))
+  const rain=updateRain(environment,t)
   const windLevel=reduceMotion.matches?0:.35+.65*T.MathUtils.clamp(rain,0,1)
   if(environment){
     environment.uniforms.uTime.value=t
@@ -468,7 +482,10 @@ function animate(ms){
   doors.forEach((d,i)=>d.position.set(-.725+(i?1:-1)*(.546+slide),0,.62))
   const brightness=.97+.029*sin(t*3.1)-(t%8.7<.13?.145:0)
   for(const s of signs)s.material.color.setScalar(brightness)
-  if(rain>0 && t>nextStorm){
+  if(!rain){
+    // Cancel flashes and delayed thunder when a player leaves a storm.
+    litUntil=-1;thunderAt=Infinity;nextStorm=t+52
+  }else if(t>nextStorm){
     nextStorm=t+67+rand()*45
     litUntil=t+.7;thunderAt=t+1.43
   }
