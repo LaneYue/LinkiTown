@@ -21,6 +21,7 @@ export function createShop(ctx){
   }
   const model=house(ctx,settings)
   contacts(ctx.root)
+  ctx.lighting?.floorShadow?.(.076,[-2.35,-5.45,7.3,.85])
 
   // Mount the plaque on the street-facing nose of the canopy, not the hidden lintel.
   // Two lines stay legible; one target shows the exact full caption in the HUD.

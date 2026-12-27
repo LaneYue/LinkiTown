@@ -62,6 +62,8 @@ const vertexShader=`
   }`
 const shader=`
   uniform sampler2D atlas,grain,contact;
+  uniform vec3 origin;
+  uniform mat3 toShop;
   uniform float time;
   varying vec3 p,norm,eye;
   varying vec2 st;
@@ -100,15 +102,16 @@ const shader=`
     vec3 a=abs(n);
     vec2 coord=a.y>.66?p.xz:a.z>a.x?p.xy:p.zy;
     vec4 tex=texture2D(grain,m==1||m==14?st:coord*.9);
+    vec4 weather=texture2D(grain,coord*vec2(.43,.61));
     vec3 q=vec3(abs(p.x),p.y,p.z);
     float noise=tex.g-.5;
     gloss=48.;shine=.032;
     if(m==1||m==14){
-      base*=.39+tex.r*1.12+.17*noise;
+      base*=.29+tex.r*1.28+.17*noise+.12*(weather.b-.5);
       if(m==14)base*=.96+.09*sin(st.y*700.)*exp(-.3*fwidth(st.y*700.));
       shine=.084;
     }else if(m==2){
-      base*=.74+.52*tex.b+.54*noise;
+      base*=.67+.56*tex.b+.44*noise+.14*weather.a;
       shine=.014;
     }else if(m==3){
       shine=1.55;gloss=79.;
@@ -128,13 +131,17 @@ const shader=`
       if(m==11)uv*=vec2(.63,1.);
       float seam=grid(uv,m==10?.033:.012);
       float cell=fract(sin(dot(floor(uv),vec2(14.186,52.31)))*1372.33);
-      base*=(1.-seam*.53)*(.9+.17*cell+.055*noise);
-      if(m==10)base*=.72+.58*cell;
-      shine=.29;gloss=72.;
-      if(m!=11){
-        float b=grid(uv+.019,.017);
-        base+=max(b-seam,0.)*.065;
-      }
+      float body=.81+.29*cell+.13*noise+.12*(weather.a-.45);
+      base*=(1.-seam*.64)*body;
+      if(m==10)base*=.68+.63*cell;
+      // Rounded glaze edges drop into matte grout. Fade the bevel at distance.
+      vec2 f=fract(uv)-.5;
+      vec2 fall=sign(f)*smoothstep(.41,.495,abs(f));
+      vec2 tilt=(.18*fall+.058*(tex.ba-.5))*(1.-smoothstep(.07,.42,fwidth(uv)));
+      vec3 slope=a.y>.66?vec3(tilt.x,0.,tilt.y):a.z>a.x?vec3(tilt,0.):vec3(0.,tilt.yx);
+      n=normalize(n+slope);
+      shine=mix(.52,.026,seam);gloss=68.+31.*cell;
+      base*=1.+.16*(fall.y-fall.x)*(1.-seam);
     }else if(m==15||m==16){
       base=texture2D(atlas,st).rgb;
       base*=.964+noise*.086;
@@ -151,6 +158,17 @@ const shader=`
     vec3 col;
     if(openAir||front){
       col=base*(vec3(.151,.184,.352)*(.97+.38*n.y)+max(dot(sun,n),0.)*vec3(.28,.379,.59));
+      #ifdef TOWN_LIGHTING
+        vec3 nw=n*toShop,world=origin+p*toShop;
+        float nl=dot(nw,uSun);
+        vec3 sky=mix(uBounce,uSkyLight,n.y*.5+.5);
+        vec3 key=uSunColor*max(nl,0.)*townShadowVisibility(world,nw,nl);
+        col=mix(col,base*(sky*.81+.71*key),uDay);
+        if(m==8||m==3||m==11){
+          float shineSky=smoothstep(-.18,.61,reflect(-v,n).y);
+          col+=sky*(.025+.245*rim)*shineSky*(.46+.54*uWet);
+        }
+      #endif
       if(p.z>.38){
         vec3 side=vec3(sign(p.x),1.,1.);
         col+=bulb(vec3(1.41,1.91,2.06)*side,warmed,1.04);
@@ -179,11 +197,19 @@ const shader=`
       float signX=sign(p.x);
       float edge=min(min(q.x-.06,5.65-q.x),min(p.z+5.79,-1.86-p.z));
       float ao=.56+.44*smoothstep(0.,.34,abs(edge));
-      col=base*vec3(.37,.58,.71)*(.91+.17*n.y)*ao;
+      col=base*vec3(.25,.423,.548)*(.91+.17*n.y)*ao;
       col+=bulb(vec3(signX*2.82,3.89,-3.68),vec3(.9,1.06,1.23),3.21);
       col+=bulb(vec3(signX*1.06,2.08,-4.63),vec3(1.17,.94,.64),1.63);
       col+=bulb(vec3(signX*4.93,2.55,-4.28),vec3(1.32,1.01,.75),1.74);
       col+=bulb(vec3(signX*3.1,2.32,-2.05),vec3(1.3,.65,.28),1.02);
+      if(m>=9&&m<=11){
+        vec3 r=reflect(-v,n);
+        vec2 ceiling=p.xz+r.xz*(3.89-p.y)/max(.045,r.y);
+        vec2 frame=abs(ceiling-vec2(signX*2.82,-3.68));
+        float panel=(1.-smoothstep(.13,.61,frame.y))*(1.-smoothstep(.54,1.18,frame.x));
+        col+=vec3(.67,.92,1.04)*shine*(panel*.52+rim*.29)*smoothstep(.03,.28,r.y);
+        col*=.74+.26*smoothstep(0.,.19,abs(p.y-.098)+.32*a.y);
+      }
       if(p.y<1.48){
         vec2 uv=p.xz+(n.z!=0.?vec2(0.,p.y):vec2(p.y,0.));
         float bounce=(1.-smoothstep(.43,1.48,p.y))*smoothstep(3.79,4.52,-p.z);
@@ -229,11 +255,13 @@ const shader=`
     #include <colorspace_fragment>
   }`
 
-export function surfaces(paint){
+export function surfaces(paint,host){
   const {map,shadow}=contact()
   const params={toShop:{value:new T.Matrix3()},origin:{value:new T.Vector3()},time:{value:0},grain:{value:fibers()},
     contact:{value:map},atlas:{value:paint.map}}
-  const matter=new T.ShaderMaterial({uniforms:params,vertexShader,fragmentShader:shader,side:T.DoubleSide})
+  const options={uniforms:params,vertexShader,fragmentShader:(host?.chunks?.fragmentPars??'')+shader,
+    side:T.DoubleSide,fog:false,clipping:false}
+  const matter=host?.createShaderMaterial?.(options)??new T.ShaderMaterial(options)
   const glow=new T.ShaderMaterial({uniforms:params,vertexShader,
     fragmentShader:`
       varying vec2 st;

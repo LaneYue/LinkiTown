@@ -8,7 +8,7 @@ import {bake,makeSurfaces} from './night.js'
 // Only the moving garden door uses a 2D gate. All other geometry is height-aware.
 export function house(ctx,settings) {
   const {root}=ctx
-  const material=makeSurfaces(ctx.weather,settings)
+  const material=makeSurfaces(ctx.weather,settings,ctx.lighting)
 
   const wall=0xc6c0ba, trim=0xf4efe6, dark=0x312f2d, glass=0x91a6b0, cream=0xf5eddb, stone=0xa29b90, floor=0xd9b386, oak=0xac794e, linen=0xe5d9c4, slate=0x544e48, gold=0xffc689,brass=0xc09863,steel=0xaba9a1,soil=0x4a4536
   let seed=54321
@@ -925,6 +925,53 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
   // Mortised rails at the rear of the deck.
   for(let i=0;i<17;i++)b(9.599,.072,-3.624+i*.298,.019,.004,.023,brass)
 
+  // Opposite settings leave the fruit dish and the playable coffee coaster clear.
+  for(const s of [-1,1]){
+    const x=4.56+s*.322,z=-2.99+s*.322
+    b(x,.814,z,.432,.005,.327,0x656d58,Math.PI/4,'cloth')
+    lathe(x,.817,z,[[0,0],[.069,0],[.076,.004],[.128,.023],[.13,.029],[.12,.029],[.08,.01],[0,.01]],cream,'ceramic',20)
+    lathe(x,.827,z,[[0,0],[.032,0],[.052,.014],[.072,.067],[.068,.068],[.047,.019],[0,.008]],s<0?0x92573d:0x3d5654,'ceramic',16)
+    for(const offset of [.108,.119]){
+      beam([x+s*(offset+.071),.821,z+s*(.071-offset)],[x+s*(offset-.071),.829,z-s*(offset+.071)],.0038,oak,'wood',.0023,6)
+    }
+    b(x+s*.069,.821,z-s*.158,.045,.009,.016,0x674134,Math.PI/4,'wood')
+  }
+  // Tall oak end unit, set back into the dead space beside the sinks.
+  hit(6.745,1.531,-5.229,1.062,2.91,.448)
+  b(6.745,1.531,-5.417,1.062,2.91,.076,0x71523d,0,'wood')
+  for(const x of [6.238,7.252])b(x,1.531,-5.229,.048,2.91,.448,oak)
+  for(const y of [.168,.988,1.48,1.955,2.394,2.968])b(6.745,y,-5.226,.979,.045,.443,oak)
+  for(let i=0;i<2;i++){
+    const x=6.5+i*.49
+    b(x,.573,-5.03,.477,.776,.041,0xa17754,0,'wood')
+    b(x,.901,-4.996,.206,.014,.032,brass)
+    for(let j=0;j<4;j++){
+      lathe(x,1.504+j*.026,-5.195,[[0,0],[.076,0],[.127,.044],[.123,.048],[.07,.011],[0,.011]],
+        i?0x697367:linen,'ceramic',16)
+    }
+    lamp(x,1.926,-5.067,.44,.01,.019)
+    cup(x,1.008,-5.178,.06,i?linen:0x495956)
+  }
+  for(let j=0;j<8;j++){
+    const h=.219+(j*5%7)*.018
+    b(6.335+j*.069,1.978+h/2,-5.232,.064,h,.236,[0x873c2c,slate,linen,0x677767][j%4],0,'cloth')
+    b(6.335+j*.069,2.031,-5.111,.059,.009,.008,brass)
+  }
+  lathe(7.026,1.978,-5.192,[[0,0],[.078,0],[.107,.139],[.095,.139],[.09,.12],[0,.12]],0x9f6048,'ceramic',14)
+  for(let j=0;j<18;j++)leaf([7.026,2.098,-5.192],.164-j*.006,j*2.4,.057+j*.01,j%2?0x718149:0x566538,true)
+  for(const [x,r,h,c] of [[6.556,.124,.267,0x607772],[6.826,.086,.188,linen],[7.04,.083,.351,0x9e6a47]]){
+    lathe(x,2.414,-5.17,[[0,0],[r*.61,0],[r,.08],[r*.91,h*.61],[r*.39,h*.84],[r*.42,h],[r*.32,h],[r*.3,h*.8]],c,'ceramic',16)
+  }
+  // Woven selvedge, inset from the tassels so the sofa feet sit on the rug.
+  for(const s of [-1,1]){
+    for(const [offset,width,c] of [[1.12,.068,0x7e826d],[1.19,.016,0x9f6248],[1.054,.018,0x7e826d]]){
+      b(3.97,.099,-.655+s*offset,4.27,.002,width,c,0,'cloth')
+      b(3.97+s*(offset+.949),.099,-.655,width,.002,offset*2-width,c,0,'cloth')
+    }
+  }
+  b(4.326,.491,-.784,.163,.01,.117,0x854f38,-.215,'cloth')
+  cup(4.413,.446,-.515,.048,0x76857c)
+
   detail=false
   level(4)
   // Front portal and trim. The road, passers-by, reflections and street furniture belong to the town.
@@ -986,6 +1033,51 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
   }
   crown(10.71,1.391,-.78,.185,1.424,.152,0x573526)
   for(let i=0;i<18;i++)crown(12.75+.48*i,.26,1.12,.47,.32,.382,0x57703d)
+  // The curved window needs separate jambs and a continuous drip edge.
+  for(let i=-3;i<=3;i++){
+    const a=angle*i/4
+    b(4.6+R*Math.sin(a),4.966,cz+R*Math.cos(a),.045,1.86,.133,slate,a)
+  }
+  arc(3.991,.065,.203,brass,32,'metal',.052)
+  arc(3.604,.612,.059,0xa4784f,32,'wood',.111)
+  for(let i=0;i<64;i++){
+    const a=angle*((i+.5)/32-1)
+    b(4.6+(R+.146)*Math.sin(a),3.604,cz+(R+.146)*Math.cos(a),.032,.608,.037,0x674330,a,'wood')
+  }
+  for(const x of [-3.88,-1.05]){
+    b(x,3.686,1.107,1.418,.066,.309,stone)
+    b(x,5.992,1.107,1.461,.08,.393,slate)
+    for(let i=-4;i<=4;i++)b(x+i*.143,4.071,1.23,.024,.735,.027,dark)
+    b(x,4.449,1.23,1.212,.039,.065,oak)
+    for(const s of [-1,1])b(x+s*.574,4.421,1.128,.031,.041,.217,dark)
+  }
+  for(let row=0;row<5;row++){
+    for(const [x,w] of [[-5.064,1.051],[-2.465,1.734],[.66,2.248]]){
+      b(x,3.597+row*.603,1.006,w,.59,.016,row%2?0xc7bfb5:0xcfc8c0,0,'stone')
+    }
+  }
+  for(const x of [-1.658,1.415]){
+    const w=x<0?1.292:.803
+    for(let row=0;row<8;row++){
+      b(x,.256+row*.368,1.016,w,.358,.032,row%3?0xb9afa1:0xb0a593,0,'stone')
+    }
+  }
+  b(-4.012,2.442,1.065,2.98,.111,.192,slate)
+  for(let i=0;i<4;i++)b(-4.012,2.574+i*.117,1.014,2.98,.075,.08,0x855d41,0,'wood')
+  for(const y of [.485,1.11,1.735,2.36,3.76,4.385,5.01,5.635]){
+    b(3.989,y,-5.607,5.695,.014,.017,0x857f76)
+  }
+  // Rain hoods and louvred service grilles on the kitchen side of the rear wall.
+  for(const [x,y] of [[3.22,2.36],[5.58,2.36],[3.22,5.49]]){
+    b(x,y,-5.655,1.36,.711,.129,slate)
+    for(let i=-3;i<=3;i++)b(x,y+.09*i,-5.747,1.298,.045,.084,0xb09571,0,'wood')
+    b(x,y+.418,-5.77,1.549,.058,.355,dark)
+    for(const s of [-1,1])b(x+s*.677,y,-5.751,.045,.767,.091,oak)
+  }
+  for(const y of [2.669,5.909]){
+    b(-1.25,y,-5.775,5.026,.062,.35,slate)
+    for(let j=-3;j<=3;j++)b(-1.25+j*.604,y-.316,-5.657,.036,.564,.104,oak)
+  }
   const low=new T.Mesh(mergeGeometries(canopy),material('leaves'))
   low.name='far foliage'
   far.add(low)
@@ -1003,7 +1095,7 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
   }
   for(const {parent,geos,kind} of bins.values()){
     const g=mergeGeometries(geos,false)
-    g.deleteAttribute('normal') // lighting is now baked into color
+    if(kind!=='iron'&&kind!=='metal')g.deleteAttribute('normal')
     const m=new T.Mesh(g,material(kind))
     if(kind==='light'||kind==='paper'||kind==='rib')m.userData.townShadow={cast:false}
     m.name=kind

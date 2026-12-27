@@ -1,5 +1,8 @@
 import * as T from 'three'
 
+// Cool machine tracks, warm folding table and the coffee hatch.
+export const spots=[[-2.31,2.62,-1.35,-2.35],[-2.31,2.62,-4.62,-2.35],[.2,2.62,-2.24,1.84],[3.25,2.36,-.96,1.93]]
+
 // A soft reflected strip, strongest across the glazing at grazing angles.
 // All directions are evaluated in world space, including on a swinging door.
 export function glazing(porthole=false){

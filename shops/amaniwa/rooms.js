@@ -68,14 +68,48 @@ function bedroom(s,tour){
   B(g,x,.819,-2.633,3.17,1.363,.132,0x654132,wood,0,.026)
   for(let i=0;i<33;i++)B(g,x-1.487+i*.093,.95,-2.557,.086,1.072,.043,oak)
   B(g,x,1.509,-2.629,3.24,.053,.186,cedar)
+  // A short translucent screen borrows daylight from the study. The two
+  // upholstered panels sit proud of its slatted base, behind the pillows.
+  for(const a of [-1,1]){
+    const at=x+.512*a
+    shoji(s,g,at,1.531,-2.633,1.019,.526)
+    B(g,at,1.141,-2.495,1.008,.612,.108,0x607470,silk,0,.053)
+    for(const j of [-1,0,1])for(const k of [-1,1])
+      s.ball(g,at+j*.298,1.146+k*.124,-2.441,.017,.017,.009,0x384a45,silk)
+    B(g,x+a*1.021,1.472,-2.549,.054,1.208,.086,cedar)
+    B(g,x+a*1.021,2.018,-2.555,.065,.043,.105,brass,metal)
+    for(const y of [1.554,2.041])B(g,at,y,-2.584,1.028,.042,.082,cedar)
+    B(g,at,1.773,-2.586,.049,.406,.066,cedar)
+  }
+  B(g,x,2.089,-2.619,2.191,.066,.162,cedar)
+  B(g,x,1.785,-2.584,.052,.548,.068,cedar)
   B(g,x,.541,z,1.925,.232,2.126,0xe9e1cd,silk,0,.106)
   for(const a of [-1,1]){
-    B(g,x+a*.466,.771,-2.164,.833,.246,.444,0xffecd5,silk,[-.23,.066*a,.034*a],.122)
-    B(g,x+a*.475,.851,-1.854,.61,.164,.409,a===1?0xc2ab82:0x426467,silk,[-.33,-.133*a,.034*a],.079)
+    B(g,x+a*.466,.878,-2.202,.873,.246,.512,0xffecd5,silk,[-.69,.066*a,.034*a],.122)
+    const bolster=group(g,x+a*.475,.918,-1.971)
+    bolster.rotation.set(-.24,a*.086,.039*a)
+    const tone=a>0?0xb36840:0x355c67
+    B(bolster,0,0,0,.613,.32,.213,tone,silk,0,.1)
+    for(const d of [-1,1]){
+      for(const offset of [.154,.19,.201]){
+        const at=d*offset
+        B(bolster,at,0,.107,.008,.12,.003,0xe9c891,silk)
+        for(const k of [-1,1])for(let j=0;j<6;j++){
+          const a=(j+.5)*PI/12
+          B(bolster,at,k*(.06+.101*Math.sin(a)),.007+.101*Math.cos(a),.008,.027,.003,0xe9c891,silk,[-k*a,0,0])
+        }
+      }
+      s.ball(bolster,d*.079,0,.106,.014,.014,.009,0xc29761,silk)
+    }
     const nx=x+1.297*a
     B(g,nx,.431,-2.185,.472,.57,.531,cedar,wood,0,.02)
     B(g,nx,.593,-1.91,.449,.151,.032,oak)
     B(g,nx,.593,-1.877,.066,.019,.045,brass,metal)
+    B(g,nx,.356,-1.914,.409,.228,.017,0x392621)
+    B(g,nx,.351,-1.898,.371,.189,.024,0xaf8959,rush)
+    for(let j=-3;j<=3;j++)B(g,nx,.351+j*.026,-1.884,.362,.007,.007,0x865732,rush)
+    B(g,nx,.402,-1.879,.127,.035,.011,0x502f22,wood,0,.005)
+    B(g,nx,.721,-2.185,.511,.034,.556,oak,wood,0,.012)
     lamp(s,g,nx,.72,-2.155,a<0?4:5)
   }
   const bed=group(g,x,.692,-1.099)

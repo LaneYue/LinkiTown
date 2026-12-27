@@ -129,11 +129,22 @@ export function rooftops(s){
   // A shortened boiler stack fits under the town's seven metre envelope.
   const x=5.17,z=-5.23
   cyl(g,x,5.499,z,.349,2.692,0xb59275,stone,.244,0,32)
-  for(let i=0;i<15;i++)cyl(g,x,4.19+.181*i,z,.354-i*.0068,i%4?.011:.054,i%4?0x705754:ink,metal)
+  cyl(g,x,4.183,z,.491,.394,bronze,metal,.369)
+  for(let i=0;i<15;i++){
+    const r=.353-i*.007,h=4.19+.181*i
+    cyl(g,x,h,z,r,i%4?.011:.054,i%4?0x705754:ink,metal)
+    if(i===14)continue
+    for(let j=0;j<10;j++){
+      const a=(j+.5*(i%2))*PI/5
+      b(g,x+(r-.008)*Math.sin(a),h+.09,z+(r-.008)*Math.cos(a),.012,.177,.011,0x765447,stone,[-.039,a,0])
+    }
+  }
   for(const y of [6.69,6.83])cyl(g,x,y,z,.295,.055,0x70595a,metal)
   cyl(g,x,6.862,z,.23,.018,0x121721,stone)
   for(const a of [-.11,.11])cyl(g,x+a,5.53,z+.338,.016,2.654,ink)
   for(let i=0;i<11;i++)rod(g,[x-.12,4.31+i*.24,z+.338],[x+.12,4.31+i*.24,z+.338],.012,ink)
+  for(const dx of [-.11,.11])for(const h of [4.908,5.635,6.36])
+    rod(g,[x+dx,h,z+.19],[x+dx,h,z+.338],.016,ink)
 }
 
 // In multi-row layouts the side and back alleys are accessible. Keep the
@@ -170,6 +181,42 @@ export function alleys(s){
   }
   b(g,0,5.042,-5.782,3.179,.486,.091,0x593725)
   b(g,0,5.629,-5.857,3.245,.084,.063,frame)
+  // Let air escape from both raised gables. The lower ventilators sit
+  // between the tie beam and the descending rafters, above the mural.
+  b(g,0,5.313,-5.883,3.138,.469,.079,0xffd493,windowGlass)
+  for(let i=-8;i<=8;i++)b(g,i*.183,5.316,-5.938,.046,.518,.064,frame)
+  for(const h of [5.073,5.331,5.561])b(g,0,h,-5.948,3.23,.06,.068,beam)
+  for(let i=-3;i<=3;i++){
+    const height=.489-Math.abs(i)*.127
+    b(g,i*.366,5.651+height/2,-5.85,.044,height,.068,frame)
+  }
+  for(const d of [-1,1]){
+    for(let j=0;j<5;j++){
+      const at=.469+j*.924,h=.992-.19*at
+      b(g,d*at,3.844+h/2,-5.854,.854,h,.052,0x40312e)
+      for(let m=0;m<Math.floor(h/.098);m++)
+        b(g,d*at,3.889+m*.098,-5.895,.86,.071,.104,m%3?cedar:0x84543e,wood,[-.373,0,0])
+    }
+    for(let j=0;j<6;j++){
+      const at=j*.924,h=1.128-.19*at
+      if(d<0&&!j)continue
+      b(g,d*at,3.806+h/2,-5.898,.093,h,.113,frame)
+      b(g,d*at,3.856,-5.944,.143,.137,.063,zinc,metal)
+    }
+    // The boiler conduits follow a narrow chase along the rear wall.
+    for(const y of [.984,1.078]){
+      rod(g,[d*4.949,y,-5.96],[d*5.156,y,-5.96],.021,zinc)
+      rod(g,[d*4.949,y,-5.96],[d*4.949,y+.582,-5.96],.021,zinc)
+    }
+    b(g,d*4.814,1.784,-5.958,.356,.471,.062,0x657879,metal)
+    cyl(g,d*4.814,1.864,-5.985,.1,.024,0xe6cc99,metal,.1,[half,0,0])
+    b(g,d*4.814,1.864,-5.998,.106,.044,.004,ink)
+  }
+  for(let j=0;j<4;j++){
+    const x=-3.252+j*.93
+    b(g,x,1.883,-5.936,.762,.711,.061,frame)
+    for(let i=0;i<7;i++)b(g,x,1.606+i*.092,-5.97,.695,.053,.039,0x67807a,metal,[-.401,0,0])
+  }
   for(const y of [.176,1.403,2.392,3.762])b(g,0,y,-5.945,11.537,.086,.064,frame)
   for(let i=-6;i<=6;i++){
     const x=i*.929

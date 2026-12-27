@@ -27,6 +27,7 @@ export function createShop(ctx){
   const {root,box,block,cuboid,sign,interact,say}=ctx
   const shell=buildExterior(ctx)
   const interior=buildInterior(ctx)
+  ctx.lighting?.floorShadow?.(.016,[-4.51,-5.3,4.51,1.48])
   const service=createService(seats.length,boothRows.map((_,table)=>[0,1,2,3].map(i=>table*4+i)))
   const payments=createPayments(ctx)
   let player=null, inside=false, wasInside=false, lastSeat=-1, doorOpen=0

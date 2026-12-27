@@ -82,6 +82,42 @@ function notices(s){
       '这里取材于东京北区滝野川六丁目。昭和五年建成的稲荷湯，至今还保留着木桶和番台。'))
   }
 }
+
+function porch({outer:g,box:b,rod,cyl,ring,turned,halo,surface,paint},bloom,d){
+  // Chochin hang outside the noren rail. Wrap the dyed panel around the
+  // lantern so the glyph follows its curvature from the side street.
+  const x=d*2.033,z=2.143,y=2.43
+  b(g,x,2.846,1.978,.096,.082,.461,beam)
+  rod(g,[x,2.678,1.783],[x,2.834,2.079],.032,copper)
+  ring(g,x,2.782,z,.057,.009,ink,metal,0,12)
+  turned(g,x,y,z,[[.106,-.282],[.167,-.235],[.201,-.149],[.205,0],[.201,.149],[.167,.235],[.106,.282]],0xe7421c,lamp)
+  for(const a of [-1,1]){
+    cyl(g,x,y+a*.287,z,.122,.062,ink)
+    cyl(g,x,y+a*.271,z,.124,.016,copper)
+    for(const [h,r] of [[.043,.205],[.097,.204],[.147,.202],[.188,.188],[.229,.171]])
+      ring(g,x,y+a*h,z,r,.005,0x942813,wood,[half,0,0],18)
+  }
+  const print=paint.label('湯','#b42815','#fff2ca',{size:82,ratio:1})
+  surface(g,10,1,(u,v)=>{
+    const a=(u-.5)*1.59
+    return [x+.212*Math.sin(a),y+.146-v*.292,z+.212*Math.cos(a)]
+  },0xffffff,16,print)
+  halo(bloom,x,y,2.399,1.472,1.584,0xff662b,.35)
+  // Cedar screens rest on the stone wall, below the small tiled roof.
+  for(let i=0;i<3;i++){
+    const xx=d*(2.982+i*1.103)
+    b(g,xx,.971,1.611,1.015,.922,.044,0x543226)
+    for(let j=-4;j<=4;j++)b(g,xx+j*.108,.979,1.65,.041,.896,.049,j%2?cedar:0x824631)
+    for(const h of [.528,1.379])b(g,xx,h,1.672,1.06,.066,.06,beam)
+  }
+  for(let i=0;i<6;i++)b(g,d*(2.598+i*.57),.292,1.605,.558,.292,.151,i%2?0x695d56:0x7c7169,stone)
+  // Slatted upper bays and patinated copper shoes on the cross beams.
+  for(let j=0;j<6;j++)b(g,d*4.479,1.851+.139*j,1.576,1.961,.077,.117,cedar,wood,[.31,0,0])
+  for(const t of [2.397,3.661,4.687,5.61]){
+    b(g,d*t,2.697,1.66,.162,.174,.059,0x53776e,metal)
+    cyl(g,d*t,2.697,1.696,.032,.017,copper,metal,.031,[half,0,0],8)
+  }
+}
 export function facade(s){
   const {outer:g,unit,box:b,cyl,rod,label,panel,halo,wall,bind,ctx}=s
   const bloom=unit(g)
@@ -132,6 +168,7 @@ export function facade(s){
     for(const a of [-.123,.123])b(g,x+a,1.97,1.807,.024,.552,.027,beam)
     halo(bloom,x,1.942,1.887,1.95,2.23,0xff8b26,.66)
     halo(bloom,d*1.568,1.742,1.862,1.58,1.54,0xff9132,.32)
+    porch(s,bloom,d)
   }
   b(g,0,2.453,1.688,4.395,.597,.172,0xffd383,windowGlass)
   for(let i=-14;i<=14;i++)b(g,i*.145,2.496,1.799,.032,.392,.046,beam)

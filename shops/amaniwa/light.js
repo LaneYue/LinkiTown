@@ -94,7 +94,7 @@ function grain(){
   return map
 }
 
-export function lighting(weather){
+export function lighting(weather,host){
   const map=new T.DataTexture(new Float32Array(N*N*6*sources.length).fill(8),N*6,N*sources.length,T.RedFormat,T.FloatType)
   const uniforms={
     daylight:{get value(){return weather?.daylight??0}},
@@ -105,7 +105,8 @@ export function lighting(weather){
     lamps:{value:sources.map(p=>new T.Vector3(...p))}
   }
   function material(transparent){
-    const m=new T.ShaderMaterial({
+    const options={
+      fog:false,clipping:false,
       uniforms,transparent,depthWrite:!transparent,side:T.DoubleSide,
       vertexShader:`
         attribute vec4 pigment;
@@ -119,6 +120,7 @@ export function lighting(weather){
           gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
         }`,
       fragmentShader:`
+        ${host?.chunks?.fragmentPars??''}
         uniform sampler2D fibers,depths;
         uniform mat4 toShop;
         uniform vec3 lamps[12];
@@ -168,14 +170,15 @@ export function lighting(weather){
           float a=1.-fract(tint.a);
           vec3 grain=texture2D(fibers,grainUV).rgb;
           float factor=1.,gloss=38.,shine=.035;
-          if(t==1){factor=.43+grain.r*.949+(grain.g-.5)*.171;shine=.064;}
-          if(t==2||t==7){factor=.899+grain.b*.2;shine=t==7?.11:.009;}
+          vec3 pores=texture2D(fibers,grainUV*vec2(.44,.61)).rgb-.5;
+          if(t==1){factor=.23+grain.r*1.26+(grain.g-.5)*.16+pores.r*.46;shine=.092;gloss=58.;}
+          if(t==2||t==7){factor=.84+grain.b*.32+pores.b*.28;shine=t==7?.11:.009;}
           if(t==3){shine=.45;gloss=83.;}
           if(t==4||t==6){
-            factor=.89+.18*grain.g;
-            float u=(t==6?grainUV.x:grainUV.y)*1600.;
-            factor+=.092*sin(u)*exp(-.18*fwidth(u));
-            if(t==6)factor+=.069*sin(grainUV.y*277.);
+            vec2 weave=grainUV*vec2(913.,1100.);
+            vec2 threads=sin(weave)*exp(-.35*fwidth(weave));
+            factor=.8+.34*grain.g+.14*pores.b+.105*(threads.x+threads.y);
+            if(t==6)factor+=.082*sin(grainUV.y*277.)*exp(-.3*fwidth(grainUV.y*277.));
             shine=.012;
           }
           float level=step(2.86,p.y);
@@ -184,12 +187,21 @@ export function lighting(weather){
           float ext=smoothstep(-.13,.15,outSide);
           float ao=.54+.46*smoothstep(.0,.32,min(abs(2.76-y),abs(y-.14)));
           ao*=.63+.37*smoothstep(.0,.36,abs(outSide));
-          vec3 base=mix(vec3(.21,.153,.128),vec3(.23,.321,.55),ext);
+          vec3 base=mix(vec3(.168,.13,.111),vec3(.23,.321,.55),ext);
           vec3 color=tint.rgb*base*(.76+.37*n.y)*mix(ao,1.,ext);
           // Keep the warm point lights independent from cool window fill.
           float windowFill=max(smoothstep(-3.4,1.1,p.z),1.-smoothstep(-5.3,-2.4,p.z));
-          color+=daylight*tint.rgb*vec3(.83,.95,1.15)*mix(.12+.47*windowFill,1.32,ext)
+          color+=daylight*tint.rgb*vec3(.83,.95,1.15)*mix(.078+.50*windowFill,.83,ext)
             *(.66+.34*n.y)*mix(ao,1.,ext);
+          #ifdef TOWN_LIGHTING
+            vec3 nw=normalize(norm)*(gl_FrontFacing?1.:-1.);
+            float nl=max(0.,dot(nw,uSun));
+            float vis=townShadowVisibility(world,nw,nl);
+            #ifndef TOWN_SHADOWS
+              vis*=ext;
+            #endif
+            color+=tint.rgb*uSunColor*nl*vis*daylight*.62;
+          #endif
           if(level<.5){
             color+=bulb(0,p,n,v,gloss,shine)+bulb(1,p,n,v,gloss,shine)+bulb(2,p,n,v,gloss,shine)+bulb(3,p,n,v,gloss,shine);
             if(p.z>-2.)color+=bulb(8,p,n,v,gloss,shine)+bulb(9,p,n,v,gloss,shine);
@@ -232,6 +244,16 @@ export function lighting(weather){
               1.78*exp(-1.08*dot(stepD,stepD))+.99*exp(-2.3*dot(pool,pool))+
               .82*exp(-1.43*dot(landing,landing)));
           }
+          // Reflected glazing in the oiled timber and a soft, cool edge on linen.
+          vec3 reflected=reflect(-v,n);
+          if(t==1&&outSide<.01&&n.y>.5){
+            vec2 hit=vec2(p.x,y)+reflected.xy*(1.096-p.z)/max(.04,reflected.z);
+            vec2 win=abs(vec2(abs(hit.x)-2.97,hit.y-1.53));
+            float pane=(1.-smoothstep(1.01,1.33,win.x))*(1.-smoothstep(.57,.92,win.y));
+            float rail=smoothstep(.02,.16,abs(mod(win.x+.281,.562)-.281));
+            color+=vec3(.42,.59,.86)*pane*(.36+.64*rail)*daylight*(.044+.16*pow(1.-abs(dot(v,n)),3.));
+          }
+          if(t==4||t==6)color+=vec3(.049,.039,.027)*pow(1.-clamp(abs(dot(n,v)),0.,1.),2.3);
           color*=factor;
           if(t==5||t==10)color=tint.rgb*(t==5?5.6:1.52+.1*grain.g+.29*sin(p.x*2.5)+.22*sin(p.y*3.));
           if(t==8){
@@ -279,7 +301,8 @@ export function lighting(weather){
           gl_FragColor=vec4(color,a);
           #include <colorspace_fragment>
         }`
-    })
+    }
+    const m=host?.createShaderMaterial?.(options)??new T.ShaderMaterial(options)
     // Also expose textures to the town's standard disposal traversal.
     m.map=uniforms.fibers.value
     m.lightMap=map
