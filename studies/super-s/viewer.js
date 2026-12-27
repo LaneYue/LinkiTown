@@ -6,10 +6,14 @@ import {inflateSync} from 'three/addons/libs/fflate.module.js'
 import {batch} from './batch.js'
 import {addNeighbors} from './neighbors.js'
 import {paint} from './parts.js'
-import {yardPoint,dockX} from './service.js'
+import {yardPoint,dockX,lampRows,fixtures,lampHeight} from './service.js'
 import {checkoutPoint} from './interior.js'
 
 const views={
+  machine:[yardPoint(-4.98,1.19,3.22),yardPoint(-3.87,1.00,.68),46],
+  ash:[yardPoint(-2.48,1.36,1.33),yardPoint(-2.944,.756,.736),33],
+  crates:[yardPoint(-.97,.75,1.62),yardPoint(-1.865,.20,.24),34],
+  warehouse:[yardPoint(-.78,1.96,.60),yardPoint(-3.385,1.8,-.80),47],
   hero:[checkoutPoint(2.241,1.681,2.5),checkoutPoint(0.117,1.258,0.435),62],
   customer:[checkoutPoint(1.849,1.547,-1.201),checkoutPoint(0.081,1.07,-0.033),45],
   staff:[checkoutPoint(-1.947,1.637,0.538),checkoutPoint(-0.011,1.031,0.058),51],
@@ -117,15 +121,28 @@ function tint(section,day){
         const shade=Math.exp(-sq(Math.max(0,Math.abs(dx)-5.1)/1.55)-sq(Math.max(0,dz-2.85)/1.97))
         const bay=Math.max(0,Math.min(1,-dz*1.15))
         const spill=Math.exp(-sq((dx-3.86)/1.01)-sq((dz-1.02)/1.1)-sq((y-1.15)/1.56))
-        const tube=.67-.26*Math.cos(dx*2.57)+ny*.14
-        const v=shade*(bay*(.18+.29*Math.exp(-sq((y-1.96)/.95)))+
-          (1-bay)*(.18+tube*(.28+.62*Math.exp(-sq((y-2.85)/1.02)))))*(.87-.16*nx)
+        // Light reflected off the steel roof reaches the wall above the dark toe of the dock.
+        let distance=Infinity
+        for(const row of lampRows)distance=Math.min(distance,Math.abs(dx+row))
+        const nearTube=Math.exp(-sq(distance/.74))
+        const wall=.225+.51*Math.exp(-sq((y-1.91)/.89))
+        const overhead=.47+.22*nearTube+.20*Math.exp(-sq((y-2.7)/.95))
+        const roof=zone==='Canopy' ? T.MathUtils.smoothstep(y,3.30,3.53) : 0
+        const v=shade*(bay*wall+(1-bay)*(overhead+roof*.69))*(.90-.12*nx)
         const ground=y<-.1&&ny>.9
-        const rim=ground ? .41+.56*Math.exp(-sq((dz-1.3)/1.89)) : .83+.13*Math.min(1,y)
-        const falloff=ground ? .45+.55*Math.exp(-sq((dz-1.7)/2.75)) : 1
-        r=r*(1-.56*shade)*falloff+rim*v+spill*.21
-        g=g*(1-.61*shade)*falloff+rim*v+spill*.33
-        b=b*(1-.74*shade)*falloff+rim*v+spill*.65
+        const apron=Math.exp(-sq((dz-2.38)/.83))
+        const bounce=ground ? .066+.15*Math.exp(-sq((dz-1.3)/1.6))
+          : .17+(.83+.62*apron)*T.MathUtils.smoothstep(y,.33,1.72)
+            +1.01*Math.exp(-sq(dz/.25)-sq((y-.46)/.37))
+            +.20*Math.exp(-sq((dz-.39)/.25)-sq((y-.1)/.24))
+        const falloff=ground ? .23+.28*Math.exp(-sq((dz-1.7)/2.75)) : 1
+        const recess=T.MathUtils.smoothstep(-dz,.02,.38)*T.MathUtils.smoothstep(Math.abs(dx),1.87,3.35)
+        const light=v*(bounce*(1-.58*recess)+bay*.19*Math.exp(-sq((y-1.05)/.38)))
+        r=r*(1-.56*shade)*falloff+light*.96+spill*.15
+        g=g*(1-.61*shade)*falloff+light*(1.03+.18*bay)+spill*.23
+        b=b*(1-.74*shade)*falloff+light*(1.04+.10*bay)+spill*.39
+        if(zone==='Building'&&dz>11.7){r*=1.18;g*=.84;b*=.70}
+        if(zone==='Building'&&Math.abs(dz)<.25){r*=.80;g*=.71;b*=.67}
       }else if(Math.abs(x)>11.41){
         const v=(Math.exp(-sq((z+4.9)/1.4))+Math.exp(-sq((z+11.98)/1.4)))*Math.exp(-sq((y-2.2)/1.5)-sq((Math.abs(x)-11.45)/1.3))
         r+=v*.58;g+=v*.63;b+=v*.73
@@ -134,6 +151,21 @@ function tint(section,day){
     }
     g.setAttribute('color',o.lit)
   })
+}
+
+// The silver tray and door hardware reflect the bright canopy and dim concrete below it.
+function canopyReflection(){
+  const map=paint(256,128,(c,w,h)=>{
+    const gradient=c.createLinearGradient(0,0,0,h)
+    for(const [t,color] of [[0,'#bfc9d3'],[.34,'#343844'],[.51,'#171924'],[1,'#65605b']]){
+      gradient.addColorStop(t,color)
+    }
+    c.fillStyle=gradient;c.fillRect(0,0,w,h)
+    c.fillStyle='#f8fff7'
+    for(let x=8;x<w;x+=64)for(const d of [-3,3])c.fillRect(x,29+d,48,4)
+  })
+  map.mapping=T.EquirectangularReflectionMapping
+  return map
 }
 
 function haloScene(){
@@ -150,9 +182,9 @@ function haloScene(){
   for(let i=-5;i<=5;i++)light(i*2.083+1.04,3.455,1.54,1.8,1.2,0xffdaa0,.38)
   for(const x of [1.37,4.72,8.08])light(x,5.95,2.22,2.3,2.97,0xb3d9ff,.258)
   for(const x of [-4.3,1.3,5.6,8.7])light(x,2,.17,7,4.6,0xffe2b9,.092)
-  light(...yardPoint(-3.866,1.33,.96),1.95,1.62,0xbccfff,.24)
-  for(const x of [-5.94,-3.7,-1.28,1.12,3.55,5.94])for(const z of [.78,2.35]){
-    light(...yardPoint(x,3.365,z),1.1,.83,0xeaf5ff,.23)
+  light(...yardPoint(-3.866,1.33,.96),1.80,1.43,0xbccfff,.08)
+  for(const x of lampRows)for(const [z,length] of fixtures){
+    light(...yardPoint(x,lampHeight-.04,z),1.48,1.46,0xfffcf7,.23*length)
   }
   return group
 }
@@ -168,6 +200,17 @@ export async function start(){
     document.body.prepend(canvas)
     const bytes=Uint8Array.from(atob(document.querySelector('#asset').textContent),c=>c.charCodeAt(0))
     const {scene:model}=await new GLTFLoader().parseAsync(inflateSync(bytes).buffer,'')
+    // glTF samplers do not preserve anisotropy on the grazing-angle concrete.
+    const yard=model.getObjectByName('Lot').children.find(o=>o.material.name==='Yard').material
+    yard.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
+    if(renderer.extensions.has('EXT_color_buffer_float')){
+      const reflection=canopyReflection()
+      for(const {material} of model.getObjectByName('Loading').children){
+        if(material.metalness<.2)continue
+        material.envMap=reflection
+        material.envMapIntensity=.86
+      }
+    }
     const camera=new T.PerspectiveCamera(36,1,.055,195),scene=new T.Scene(),controls=new OrbitControls(camera,canvas)
     const backdrop=sky(),town=batch('Surroundings',addNeighbors)
     const street=batch('Street',g=>{
@@ -202,9 +245,10 @@ export async function start(){
       const {x,z}=camera.position
       town.visible=view!=='solo'&&!isolated&&!(z< -32||Math.abs(x)>15.8&&z<13)
       renderer.info.reset()
-      const close=1-T.MathUtils.smoothstep(camera.position.distanceTo(controls.target),14,19)
+      const distance=camera.position.distanceTo(controls.target)
+      const close=1-T.MathUtils.smoothstep(distance,14,19)
       const focus=T.MathUtils.smoothstep(-z,14,16)*T.MathUtils.smoothstep(x,-1,3)
-      render(!day,canopy.visible?close*focus:0)
+      render(!day,canopy.visible?close*focus:0,distance)
     }
     function update(){
       if(!queued){queued=true;requestAnimationFrame(draw)}
