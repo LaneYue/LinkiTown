@@ -206,6 +206,11 @@ export async function start(){
     function update(){
       if(!queued){queued=true;requestAnimationFrame(draw)}
     }
+    canvas.addEventListener('webglcontextrestored',()=>{
+      // Three restores the shadow settings, but the cached depth map was lost.
+      renderer.shadowMap.needsUpdate=day
+      update()
+    })
     function lighting(isDay){
       if(isDay===day)return
       day=isDay
@@ -224,9 +229,22 @@ export async function start(){
     controls.minDistance=.5
     controls.maxDistance=60
     controls.addEventListener('change',update)
+    function fitProjection(){
+      const fov=views[view][2]
+      camera.clearViewOffset()
+      camera.aspect=innerWidth/innerHeight
+      const scale=Math.max(1,1.73/camera.aspect)
+      camera.fov=Math.min(113,2*Math.atan(Math.tan(fov*Math.PI/360)*scale)*180/Math.PI)
+      if(view==='match'){
+        const px=innerHeight/(953*scale)
+        camera.setViewOffset(innerWidth,innerHeight,61*px,-138*px,innerWidth,innerHeight)
+      }
+      camera.updateProjectionMatrix()
+      update()
+    }
     function frame(id){
       view=id
-      const [pos,target,fov]=views[id]
+      const [pos,target]=views[id]
       controls.target.set(...target)
       camera.position.set(...pos)
       const solo=id==='solo'
@@ -237,28 +255,20 @@ export async function start(){
       canopy.visible=!solo&&id!=='cutaway'
       glow.visible=!day&&canopy.visible
       if(day)renderer.shadowMap.needsUpdate=true
-      camera.clearViewOffset()
-      camera.aspect=innerWidth/innerHeight
-      const scale=Math.max(1,1.73/camera.aspect)
-      camera.fov=Math.min(113,2*Math.atan(Math.tan(fov*Math.PI/360)*scale)*180/Math.PI)
-      if(id==='match'){
-        const px=innerHeight/(953*scale)
-        camera.setViewOffset(innerWidth,innerHeight,61*px,-138*px,innerWidth,innerHeight)
-      }
-      camera.updateProjectionMatrix();controls.update()
+      fitProjection()
+      controls.update()
       for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b.dataset.view===view))
-      update()
     }
-    function resize(){
+    function sizeCanvas(){
       renderer.setPixelRatio(Math.min(devicePixelRatio,2,Math.sqrt(3600000/(innerWidth*innerHeight))))
-      renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;frame(view)
+      renderer.setSize(innerWidth,innerHeight)
     }
     for(const b of document.querySelectorAll('[data-light]'))b.onclick=()=>lighting(b.dataset.light==='day')
     for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>frame(b.dataset.view)
-    addEventListener('resize',resize)
-    resize();lighting(false);draw()
+    addEventListener('resize',()=>{sizeCanvas();fitProjection()})
+    sizeCanvas();lighting(false);frame(view);draw()
     document.querySelector('p').remove()
-    window.studio={camera:()=>camera.position.toArray(),capture(id){
+    window.studio={camera:()=>camera.position.toArray(),target:()=>controls.target.toArray(),capture(id){
       lighting(id==='day'||id==='side'||id==='cutaway');frame(id==='day'?'front':id);draw()
       return {png:canvas.toDataURL().split(',')[1],tris:renderer.info.render.triangles,calls:renderer.info.render.calls}
     }}

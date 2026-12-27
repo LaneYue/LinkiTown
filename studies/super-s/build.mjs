@@ -9,6 +9,46 @@ const base=new URL('./',import.meta.url),out=new URL('../../output/super-s/',bas
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH||'playwright')
 const flag=k=>process.argv.includes('--'+k)
 const compile=async code=>(await build({stdin:{contents:code,resolveDir:fileURLToPath(base)},bundle:true,write:false,minify:true,target:'chrome110'})).outputFiles[0].text
+
+// Read the idle framebuffer directly. studio.capture() would hide a missing redraw.
+async function checkRestoration(page,light){
+  await page.locator('[data-light="'+light+'"]').click()
+  const {visible,difference}=await page.evaluate(async()=>{
+    const canvas=document.querySelector('canvas'),gl=canvas.getContext('webgl2')
+    const ext=gl.getExtension('WEBGL_lose_context')
+    if(!ext)throw Error('缺少 WEBGL_lose_context 扩展')
+    const tick=()=>new Promise(resolve=>requestAnimationFrame(resolve))
+    const once=type=>new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(Error(type+' 超时')),10000)
+      canvas.addEventListener(type,()=>{clearTimeout(timer);resolve()},{once:true})
+    })
+    function read(){
+      const pixels=new Uint8Array(canvas.width*canvas.height*4)
+      gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
+      if(gl.getError()!==gl.NO_ERROR)throw Error('读取预览画面失败')
+      return pixels
+    }
+    await tick();await tick()
+    const before=read(),lost=once('webglcontextlost')
+    ext.loseContext()
+    await lost
+    await tick()
+    const restored=once('webglcontextrestored')
+    ext.restoreContext()
+    await restored
+    await tick();await tick()
+    const after=read(),count=after.length/4
+    let lit=0,delta=0
+    for(let i=0;i<after.length;i+=4){
+      if(after[i]+after[i+1]+after[i+2]>30)lit++
+      for(let j=i;j<i+3;j++)delta+=Math.abs(before[j]-after[j])
+    }
+    return {visible:lit/count,difference:delta/(3*count)}
+  })
+  assert(visible>.5,light+' 恢复后静止画面为空')
+  assert(difference<1,light+' 恢复前后画面或阴影不一致，平均色差 '+difference)
+}
+
 await mkdir(out,{recursive:true})
 const errors=[]
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']})
@@ -87,6 +127,19 @@ try{
       assert.notDeepEqual(before,after)
       await page.mouse.wheel(0,-200)
       await page.waitForFunction(pos=>window.studio.camera().some((v,i)=>Math.abs(v-pos[i])>.01),after)
+      const pose=()=>page.evaluate(()=>[window.studio.camera(),window.studio.target()])
+      const [,target]=await pose()
+      await page.mouse.down({button:'right'})
+      await page.mouse.move(725,448,{steps:3})
+      await page.mouse.up({button:'right'})
+      const moved=await pose()
+      assert.notDeepEqual(moved[1],target)
+      await size(390,844)
+      assert.deepEqual(await pose(),moved)
+      await size(1600,900)
+      assert.deepEqual(await pose(),moved)
+      await select('rear')
+      assert.deepEqual(await pose(),[rearCamera,target])
       const solo=page.getByRole('button',{name:'仅模型'})
       await solo.click()
       assert.equal(await solo.getAttribute('aria-pressed'),'true')
@@ -103,6 +156,9 @@ try{
       assert(await page.locator('#isolate').isDisabled())
       await select('hero')
       assert(await page.locator('#isolate').isEnabled())
+      await size(896,504)
+      await select('front')
+      for(const light of ['night','day'])await checkRestoration(page,light)
     }
   }
   assert.deepEqual(errors,[])
