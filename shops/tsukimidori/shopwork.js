@@ -98,6 +98,7 @@ export function fitOut(h,ctx){
    for(let z of [-.147,.147])b(0,1.063,z,.771,.006,.008,0x8a4724);
    b(-.365,1.066,0,.056,.011,.184,bronze,true)
  });
+ gate.userData.moving=true;
  const sign=group(shop,'炭火焼鳥',-.756,0,-1.488);
  batch(sign,()=>{
    b(0,.933,0,.629,.202,.059,beam,true);

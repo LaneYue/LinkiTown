@@ -9,6 +9,7 @@ import {bake,makeSurfaces} from './night.js'
 export function house(ctx,settings) {
   const {root}=ctx
   const material=makeSurfaces(ctx.weather,settings,ctx.lighting)
+  const metalBatch=ctx.lighting?.finish?'iron':'solid'
 
   const wall=0xc6c0ba, trim=0xf4efe6, dark=0x312f2d, glass=0x91a6b0, cream=0xf5eddb, stone=0xa29b90, floor=0xd9b386, oak=0xac794e, linen=0xe5d9c4, slate=0x544e48, gold=0xffc689,brass=0xc09863,steel=0xaba9a1,soil=0x4a4536
   let seed=54321
@@ -54,7 +55,10 @@ export function house(ctx,settings) {
     g.setAttribute('uv',new T.BufferAttribute(uv,2))
     g.setAttribute('color',new T.BufferAttribute(rgb,3))
     const parent=doors.includes(layer)||drapes.includes(layer)?layer:detail||kind==='rib'?close:fixed
-    const group=kind==='light'||kind==='paper'||kind==='rib'?'light':kind==='glass'||kind==='silk'||kind==='wood'||kind==='stone'?kind:kind==='cloth'||kind==='rug'?'cloth':'solid'
+    const group=kind==='light'||kind==='paper'||kind==='rib'?'light':
+      kind==='glass'||kind==='silk'||kind==='wood'||kind==='stone'?kind:
+      kind==='cloth'||kind==='rug'?'cloth':
+      kind==='metal'||kind==='iron'?metalBatch:'solid'
     bake(g,kind)
     const key=parent.name+'_'+group
     if(!bins.has(key))bins.set(key,{parent,geos:[],kind:group})
@@ -1095,7 +1099,7 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
   }
   for(const {parent,geos,kind} of bins.values()){
     const g=mergeGeometries(geos,false)
-    if(kind!=='iron'&&kind!=='metal')g.deleteAttribute('normal')
+    if(kind!=='iron')g.deleteAttribute('normal')
     const m=new T.Mesh(g,material(kind))
     if(kind==='light'||kind==='paper'||kind==='rib')m.userData.townShadow={cast:false}
     m.name=kind

@@ -227,6 +227,7 @@ export function buildRoomProps(ctx,room,kit){
   }
   flush(room,'Glazed one-door beverage case • wire racks and thermostat')
   const hinge=group(room,'Cold cabinet • hinge',cx-.308,1.058,front+.025)
+  hinge.userData.moving=true
   const pane=new T.Mesh(new T.PlaneGeometry(.638,1.421),new T.MeshBasicMaterial({
     color:0xabf6f2,transparent:true,opacity:.119,depthWrite:false,side:T.DoubleSide
   }))

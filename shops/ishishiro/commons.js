@@ -463,6 +463,7 @@ export function buildCommons(ctx,controls){
   roundedBoard(tote,-2.574,.492,.609,.569,.347,.034,.048,0x708987)
   basket(tote,-2.58,.509,.62)
   const starter=target(tote,'commons-laundry-bag',()=>controls.takeBag())
+  starter.userData.moving=true
   function canvasCloth(mesh){
     const geometry=mesh.geometry,p=geometry.attributes.position,n=geometry.attributes.normal,uv=[]
     for(let i=0;i<p.count;i++){
