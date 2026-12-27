@@ -2,11 +2,49 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {createResidentModel} from '../src/city/resident-model.js'
+import {makeGoods} from '../src/tsukimi/goods.js'
 import {createTrain} from '../src/city/train.js'
 import {disposeTree} from '../src/city/shop.js'
 import {createEnvironment} from '../src/render/environment.js'
 import {sunLayer} from '../src/render/sun.js'
 import {movingMaterial,addContact} from '../src/render/moving.js'
+
+test('小澪走近招手时缓动，减少动态效果和观察版倒放时立即就位',t=>{
+  const person=createResidentModel({id:'mio',coat:'#ffb53e'})
+  t.after(()=>person.dispose())
+  person.update(0,false,false)
+  const hand=person.parts.find(part=>part.rotation.z<0)
+  const rest=hand.rotation.z
+  person.update(.016,true,false)
+  const first=hand.rotation.z
+  person.update(.32,true,false)
+  assert.ok(rest>first&&first>hand.rotation.z)
+  person.update(0,false,false)
+  assert.equal(hand.rotation.z,rest)
+  person.update(1,true,true)
+  const raised=hand.rotation.z
+  person.update(2,true,true)
+  assert.ok(raised<rest)
+  assert.equal(hand.rotation.z,raised)
+})
+
+test('日用品保留原货架尺寸与单批次，压泵瓶和软管都可以点选正面标签',t=>{
+  const drawing=new Proxy({},{get:()=>()=>{}})
+  globalThis.document={createElement:()=>({getContext:()=>drawing})}
+  t.after(()=>{delete globalThis.document})
+  const goods=makeGoods()
+  t.after(()=>Object.values(goods).flat().forEach(({model})=>disposeTree(model)))
+  for(const [sku,dimensions] of [['daily-147',[106,149,63]],['daily-148',[69,163,48]]]){
+    const {model}=goods.daily.find(product=>product.sku===sku)
+    const bounds=new T.Box3().setFromObject(model)
+    assert.equal(model.children.length,1)
+    assert.ok(Math.abs(bounds.min.y)<.0001)
+    assert.deepEqual(bounds.getSize(new T.Vector3()).multiplyScalar(1000).round().toArray(),dimensions)
+    const hit=y=>new T.Raycaster(new T.Vector3(0,y,.2),new T.Vector3(0,0,-1)).intersectObject(model)[0]
+    assert.ok(Math.abs(hit(.065).uv.x-.25)<.001)
+    assert.ok(hit(.145).point.z<hit(.065).point.z*.5)
+  }
+})
 
 test('动态受光不绑定低画质阴影，经典模式保留预着色',()=>{
   const classic=movingMaterial(null)

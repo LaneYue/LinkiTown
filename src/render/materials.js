@@ -1,5 +1,7 @@
 import * as T from 'three'
 import {sunShadow} from './sun.js'
+import {paneGLSL} from './glazing.js'
+import {surfaceTile} from './surface-detail.js'
 import {finishes,townLightingEvalGLSL} from './surface.js'
 import {createReadOnlyHostUniforms,applyShadowFlags} from './shop-lighting.js'
 
@@ -194,42 +196,23 @@ export function resolveMaterialOptions(options={}){
 }
 
 const GRAIN_GLSL=`
-  float matHash(vec2 p){
-    vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
-    q+=dot(q,q.yzx+33.33);
-    return fract((q.x+q.y)*q.z);
-  }
-  float matGrain(vec2 p){
-    vec2 i=floor(p),s=fract(p);
-    s=s*s*(3.-2.*s);
-    return mix(mix(matHash(i),matHash(i+vec2(1.,0.)),s.x),
-               mix(matHash(i+vec2(0.,1.)),matHash(i+1.),s.x),s.y);
-  }
-  vec3 applySurfaceGrain(vec3 albedo,vec3 worldPos,vec3 n,float grainMode,float mottle,float grit){
-    vec2 p=abs(n.y)>.64?worldPos.xz:vec2(abs(n.x)>.65?worldPos.z:worldPos.x,worldPos.y);
+  uniform sampler2D aggregate;
+  vec3 applySurfaceGrain(vec3 albedo,vec2 p,float grainMode,vec4 grain){
+    vec4 g=grain-.5;
     if(grainMode>.5&&grainMode<1.5){
-      // Stone / plaster mineral variation
-      return albedo*(.90+.14*mottle+.06*grit);
+      return albedo*(1.+.35*g.g+.12*g.a+.12*g.b);
     }
     if(grainMode>1.5&&grainMode<2.5){
-      // Wood fibre grain
-      return albedo*(.88+.22*matGrain(p*vec2(4.,54.)));
+      return albedo*(.99+.58*g.r+.11*g.a);
     }
     if(grainMode>2.5&&grainMode<3.5){
-      // Subtle brushed metal micro-variation
-      return albedo*(.95+.09*matGrain(p*vec2(26.,6.)));
+      return albedo*(1.+.23*g.r+.065*g.b);
     }
     if(grainMode>3.5&&grainMode<4.5){
-      // Woven matte fabric grain
-      float weave=.5+.5*sin(p.x*180.)*sin(p.y*180.);
-      return albedo*(.92+.10*mottle+.05*weave);
+      vec2 weave=sin(p*560.)*exp(-fwidth(p)*165.);
+      return albedo*(1.+.14*weave.x*weave.y+.28*g.b+.16*g.g);
     }
-    if(grainMode>4.5){
-      // Foliage organic variation
-      vec3 w=n*n;
-      float leaf=dot(w,vec3(matGrain(worldPos.zy*20.),matGrain(worldPos.xz*18.),matGrain(worldPos.xy*20.)));
-      return albedo*(.82+.34*smoothstep(.18,.78,leaf*.7+.3*mottle));
-    }
+    if(grainMode>4.5)return albedo*(.82+.34*smoothstep(.18,.78,grain.g*.7+.3*grain.a));
     return albedo;
   }
 `
@@ -303,6 +286,9 @@ export function createBuildingMaterial(environment,options={}){
       #endif
       varying vec3 vWorldPos,vNormalWS;
       varying vec2 vUv;
+      #ifdef TOWN_GLASS
+        varying vec2 pane;
+      #endif
       void main(){
         #include <beginnormal_vertex>
         #include <defaultnormal_vertex>
@@ -313,6 +299,9 @@ export function createBuildingMaterial(environment,options={}){
         #endif
         vWorldPos=(modelMatrix*point).xyz;
         vUv=uv;
+        #ifdef TOWN_GLASS
+          pane=vec2(position.x+position.z,position.y);
+        #endif
         #ifdef USE_ALBEDO_VCOLOR
           vColor=color;
         #endif
@@ -340,6 +329,10 @@ export function createBuildingMaterial(environment,options={}){
       #endif
       varying vec3 vWorldPos,vNormalWS;
       varying vec2 vUv;
+      #ifdef TOWN_GLASS
+        varying vec2 pane;
+        ${paneGLSL}
+      #endif
       ${sunShadow}
       ${townLightingEvalGLSL}
       ${GRAIN_GLSL}
@@ -361,12 +354,11 @@ export function createBuildingMaterial(environment,options={}){
           if(alpha<uAlphaTest)discard;
         #endif
         vec2 gp=abs(n.y)>.64?vWorldPos.xz:vec2(abs(n.x)>.65?vWorldPos.z:vWorldPos.x,vWorldPos.y);
-        float grit=matGrain(gp*58.);
-        float mottle=matGrain(gp*4.2)*.75+matGrain(gp*19.)*.25;
+        vec4 grain=texture2D(aggregate,gp*.79);
         float wet=uWet*uWetResponse*smoothstep(-.1,.85,n.y);
-        float rough=clamp(mix(uRoughness,min(uRoughness,.24+.12*grit),wet),.04,1.);
+        float rough=clamp(mix(uRoughness,min(uRoughness,.24+.12*grain.g),wet),.04,1.);
         #ifndef USE_ALBEDO_MAP
-          albedo=applySurfaceGrain(albedo,vWorldPos,n,uGrainMode,mottle,grit);
+          albedo=applySurfaceGrain(albedo,gp,uGrainMode,grain);
         #endif
         #ifdef TOWN_GLASS
           float nv=max(dot(n,v),0.);
@@ -377,6 +369,9 @@ export function createBuildingMaterial(environment,options={}){
           vec3 specCol=uSunColor*(shine/(1.+2.5*shine))*max(dot(n,uSun),0.);
           vec3 color=albedo*(envRefl*.45)+envRefl*(.22+.65*fres)+specCol;
           alpha=clamp(alpha+fres*.52+uWet*uWetResponse*.10,0.,1.);
+          vec4 layer=windowLayer(pane,n,v,uDay,uWet,uPrecipitation);
+          color=mix(color,layer.rgb,.53);
+          alpha=min(1.,alpha+layer.a*uOpacity);
         #elif defined(TOWN_EMISSIVE)
           // Keep lightbox & sign graphics crisp and legible across day and rain presets.
           vec3 litBase=townEvaluateLighting(albedo,vWorldPos,n,v,rough,uMetalness,0.,0.,uNprParams.y,uNprParams.z,0.);
@@ -409,6 +404,7 @@ export function createBuildingMaterial(environment,options={}){
 
   // Expose shop-owned textures on material properties for standard disposeTree cleanup.
   // Never expose host shadow depth texture here.
+  material.uniforms.aggregate={value:surfaceTile(material)}
   if(spec.map)material.map=spec.map
   if(spec.emissiveMap)material.emissiveMap=spec.emissiveMap
   material.userData.townMaterial=Object.freeze({
@@ -429,7 +425,7 @@ export function createBuildingBatchedMaterial(environment,{receiveShadow=true,tr
   const {uniforms:hostUniforms,shadowActive}=createReadOnlyHostUniforms(environment,{receiveShadow})
   const defines={TOWN_LIGHTING:1}
   if(shadowActive)defines.TOWN_SHADOWS=1
-  return new T.ShaderMaterial({
+  const material=new T.ShaderMaterial({
     fog:true,
     clipping:true,
     transparent,
@@ -451,6 +447,7 @@ export function createBuildingBatchedMaterial(environment,{receiveShadow=true,tr
       #endif
       flat varying float vKind;
       varying vec3 vPigment,vWorldPos,vNormalWS;
+      varying vec2 pane;
       void main(){
         #include <beginnormal_vertex>
         vec4 point=vec4(position,1.);
@@ -466,6 +463,7 @@ export function createBuildingBatchedMaterial(environment,{receiveShadow=true,tr
         #include <defaultnormal_vertex>
         vNormalWS=normalize(inverseTransformDirection(transformedNormal,viewMatrix));
         vWorldPos=(modelMatrix*point).xyz;
+        pane=vec2(point.x+point.z,point.y);
         vec4 mvPosition=viewMatrix*vec4(vWorldPos,1.);
         gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
@@ -479,6 +477,8 @@ export function createBuildingBatchedMaterial(environment,{receiveShadow=true,tr
       uniform float uReceiveShadow,uOpacity;
       flat varying float vKind;
       varying vec3 vPigment,vWorldPos,vNormalWS;
+      varying vec2 pane;
+      ${paneGLSL}
       ${sunShadow}
       ${townLightingEvalGLSL}
       ${GRAIN_GLSL}
@@ -500,11 +500,10 @@ export function createBuildingBatchedMaterial(environment,{receiveShadow=true,tr
         else if(vKind==10.){rough=.08;wetResp=.48;grainMode=0.;isGlass=true;}
         else if(vKind==11.){rough=.88;wetResp=.12;trans=.06;grainMode=4.;}
         vec2 gp=abs(n.y)>.64?vWorldPos.xz:vec2(abs(n.x)>.65?vWorldPos.z:vWorldPos.x,vWorldPos.y);
-        float grit=matGrain(gp*58.);
-        float mottle=matGrain(gp*4.2)*.75+matGrain(gp*19.)*.25;
+        vec4 grain=texture2D(aggregate,gp*.79);
         float wet=uWet*wetResp*smoothstep(-.1,.85,n.y);
-        rough=clamp(mix(rough,min(rough,.24+.12*grit),wet),.04,1.);
-        albedo=applySurfaceGrain(albedo,vWorldPos,n,grainMode,mottle,grit);
+        rough=clamp(mix(rough,min(rough,.24+.12*grain.g),wet),.04,1.);
+        albedo=applySurfaceGrain(albedo,gp,grainMode,grain);
         vec3 color;
         if(isGlass){
           float nv=max(dot(n,v),0.);
@@ -514,6 +513,9 @@ export function createBuildingBatchedMaterial(environment,{receiveShadow=true,tr
           float shine=specular(n,v,uSun,rough,.06);
           color=albedo*(envRefl*.45)+envRefl*(.22+.65*fres)+uSunColor*(shine/(1.+2.5*shine))*max(dot(n,uSun),0.);
           alpha=clamp(min(alpha,.32)+fres*.52+uWet*wetResp*.10,0.,1.);
+          vec4 layer=windowLayer(pane,n,v,uDay,uWet,uPrecipitation);
+          color=mix(color,layer.rgb,.53);
+          alpha=min(1.,alpha+layer.a*uOpacity);
         }else if(isEmissive){
           color=townEvaluateLighting(albedo,vWorldPos,n,v,rough,0.,0.,0.,nprThresh,nprSoft,0.)*.16+albedo;
         }else{
@@ -524,6 +526,8 @@ export function createBuildingBatchedMaterial(environment,{receiveShadow=true,tr
         #include <colorspace_fragment>
       }`
   })
+  material.uniforms.aggregate={value:surfaceTile(material)}
+  return material
 }
 
 export {applyShadowFlags}

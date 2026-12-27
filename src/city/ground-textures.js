@@ -463,28 +463,35 @@ export function makeConcreteSidewalkTexture() {
   }, true)
 }
 
-// True-aspect 512x2048 Tsukimizaka sloped concrete texture (4.46m x 16.54m).
-// Clean dark wet concrete slabs with subtle transverse broom-finish anti-slip lines,
-// horizontal expansion joints & crisp white shoulder stripes — ZERO circles or baked puddles.
+// Broom-finished concrete with darker wheel paths and repaired expansion joints.
 export function makeSlopeORingTexture(widthM = 4.46, lengthM = 16.54) {
   return paint(512, 2048, (c, W, H) => {
     const rand = makeRand(9029)
 
-    // Clean uniform wet-slate concrete base matching the rainy-night street tone
-    c.fillStyle = '#2b3446'
-    c.fillRect(0, 0, W, H)
-
-    // Subtle transverse anti-slip concrete brushing (delicate horizontal grooves, zero circles)
-    for (let y = 8; y < H; y += 16) {
-      c.fillStyle = 'rgba(18,23,34,0.22)'
-      c.fillRect(26, y, W - 52, 2)
-      c.fillStyle = 'rgba(120,138,168,0.05)'
-      c.fillRect(26, y + 2, W - 52, 1)
+    const slabs = round(lengthM / 2.75)
+    for (let i = 0; i < slabs; i++) {
+      const t = rand() * 13
+      c.fillStyle = rgba(42+t, 51+t, 65+t)
+      c.fillRect(0, i*H/slabs, W, H/slabs + 1)
+    }
+    for (const side of [-1,1]) {
+      const x = W * (.5 + side * .79 / widthM)
+      const band = c.createLinearGradient(x-50,0,x+50,0)
+      band.addColorStop(0,'#11172500')
+      band.addColorStop(.5,'#10182a59')
+      band.addColorStop(1,'#11172500')
+      c.fillStyle = band
+      c.fillRect(x-50,0,100,H)
+    }
+    for (let y = 0; y < H; y += 5 + rand() * 4) {
+      c.fillStyle = '#1017204d'
+      c.fillRect(27, y, W - 54, 1.4)
+      c.fillStyle = '#c1cada2b'
+      c.fillRect(27, y + 1.5, W - 54, .8)
     }
 
-    // Crisp horizontal concrete slab expansion joints every ~3.3m
-    for (let s = 1; s < 5; s++) {
-      const jy = round((H / 5) * s)
+    for (let s = 1; s < slabs; s++) {
+      const jy = round((H / slabs) * s)
       c.fillStyle = 'rgba(16,21,32,0.68)'
       c.fillRect(24, jy, W - 48, 3.5)
       c.fillStyle = 'rgba(132,150,180,0.14)'
@@ -504,10 +511,20 @@ export function makeSlopeORingTexture(widthM = 4.46, lengthM = 16.54) {
     c.fillRect(26, 0, 11, H)
     c.fillRect(W - 37, 0, 11, H)
 
-    // Fine uniform concrete mineral grain
-    for (let i = 0; i < 1600; i++) {
-      c.fillStyle = rand() > .5 ? 'rgba(160,178,206,0.035)' : 'rgba(12,16,26,0.055)'
-      c.fillRect(rand() * W, rand() * H, 2, 2)
+    for (let y = 0; y < H; y += 66) {
+      for (const x of [0,W-22]) {
+        c.fillStyle = '#59647a'
+        c.fillRect(x+1,y+1,20,63)
+        c.fillStyle = '#141a27'
+        c.fillRect(x+7,y+5,8,4)
+        c.fillRect(x+7,y+56,8,4)
+        c.fillStyle = '#323a49a0'
+        c.fillRect((x===0?26:W-37)+5*rand(),y+rand()*58,6,2)
+      }
+    }
+    for (let i = 0; i < 26000; i++) {
+      c.fillStyle = rand() > .68 ? '#bec8d322' : '#10152344'
+      c.fillRect(rand() * W, rand() * H, 1+rand()*2, 1+rand()*1.5)
     }
   }, false)
 }

@@ -63,7 +63,6 @@ export function disposeTree(root){
 // knows its world offset. No camera, renderer or mutable city state is passed in.
 export function mountShop(info,createShop,announce,state={},checkout,{assets,openMenu:showMenu,storage=createStorage(),onCarrier,maxHeight:limitHeight,weather,environment}={}){
   const envWeather=weather??environment?.weather
-  const lighting=createShopLighting(environment)
   const meta=Object.freeze({...info,indoor:Object.freeze([...info.indoor]),
     ...(info.position && {position:Object.freeze({...info.position})}),
     ...(info.span && {span:Object.freeze([...info.span])})})
@@ -73,6 +72,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
   const within=(x,z)=>x>=-6.001 && x<=maxX && z>=-6.001 && z<=2.501
   const scene=createScene(meta.id,null,assets)
   const {root,signal,onDispose,loadModel}=scene
+  const lighting=createShopLighting(environment,root)
   const walls=[],cuboids=[],targets=new Map(),raycaster=new T.Raycaster()
   const player=new T.Vector3(),point=new T.Vector3(),origin=new T.Vector3()
   let live=true,building=true,hooks={}

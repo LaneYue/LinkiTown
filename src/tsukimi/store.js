@@ -142,6 +142,17 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
   box(1.34,.758,-1.553,2.46,.97,.734,walnut,true)
   for(let j=0;j<26;j++)box(.17+j*.0938,.78,-1.17,.08,.886,.048,oak)
   box(1.34,1.259,-1.553,2.537,.102,.826,latte,true)
+  // Countertop nosing, recessed kick and brushed guards around the fluted panels.
+  box(1.34,1.259,-1.136,2.537,.069,.014,0xc59258)
+  box(1.34,1.214,-1.136,2.538,.021,.015,0x6a4636)
+  box(1.34,.348,-1.145,2.45,.138,.043,ink)
+  box(1.34,.423,-1.126,2.46,.026,.018,0xb4b5a9)
+  for(const x of [.127,2.553]){
+    box(x,.793,-1.141,.059,.83,.062,walnut)
+    box(x,.793,-1.106,.021,.83,.012,0xe4b16a)
+  }
+  for(let i=0;i<8;i++)box(.107,.787,-1.222-i*.093,.031,.708,.078,oak)
+  box(1.31,.868,-1.142,1.391,.283,.006,0xe7bc74)
   for(const [x,z,w,d] of [[1.755,-1.60,.78,.61],[2.29,-1.63,.968,.927]])shade(x,1.311,z,w,d,.8)
   box(1.34,1.156,-1.137,2.486,.067,.027,cyan)
   panel(label('月見マート    24 H','#134a58','#ffffe7',8),1.31,.868,-1.138,1.336,.241)

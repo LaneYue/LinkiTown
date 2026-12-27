@@ -1,4 +1,5 @@
 import {openStore} from './store.js'
+import {diffusers} from './shelves.js'
 import {nightSky} from '../city/night.js'
 import {wetShader, createWetMaterial} from '../city/wet-shader.js'
 import {GROUND_PALETTE} from '../city/ground-textures.js'
@@ -6,10 +7,13 @@ import {cityBike} from './bike.js'
 import {vending} from './vending.js'
 import {plantPots} from './plants.js'
 import {createProfile} from '../runtime/storage/profile.js'
-import {surfaceMaterial} from '../render/surface.js'
+import {finishes,surfaceMaterial} from '../render/surface.js'
+import {createMeshBuilder} from '../render/mesh-builder.js'
+import {buildOrganicTree} from '../city/craft.js'
 import {sunLayer} from '../render/sun.js'
 import {addContact,movingMaterial} from '../render/moving.js'
 import {windowGlass} from '../render/probes.js'
+import {createShopLighting} from '../render/shop-lighting.js'
 import * as T from 'three'
 
 // The original corner occupies lot zero. Its shop interactions stay private to this module.
@@ -39,7 +43,7 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
   // Bake cel lighting into the static geometry, and batch the ink lines separately.
   const cube=new T.BoxGeometry(), ball=new T.IcosahedronGeometry(1,0)
   const tube=new T.CylinderGeometry(1,1,1,10), edges=new T.EdgesGeometry(cube)
-  let pos=[],rgb=[],ink=[],normals=[],unlit=[]
+  let pos=[],rgb=[],ink=[],normals=[],unlit=[],interior=null
   const up=new V(0,1,0),p=new V(),n=new V(),q=new T.Quaternion(),mat=new T.Matrix4()
   function shape(g,x,y,z,w,h,d,color,line=false,rotation){
     q.identity()
@@ -53,6 +57,12 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
       if(b.max.y>.30 && b.min.y<1.93)obstacles.push(b.expandByScalar(radius))
     }
     const a=g.attributes, base=col(color), normal=new T.Matrix3().getNormalMatrix(mat)
+    let kind
+    if(interior){
+      kind=interior.wood.has(color)?finishes.wood+(h>Math.max(w,d)?16:0):
+        interior.metal.has(color)?finishes.iron:interior.emit.has(color)?finishes.bulb:
+        y<.28?finishes.stone:finishes.paint
+    }
 
     for(let i=0;i<(g.index?.count??a.position.count);i++){
       const j=g.index?g.index.getX(i):i
@@ -60,13 +70,14 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
       n.fromBufferAttribute(a.normal,j).applyMatrix3(normal).normalize()
       const k=n.y>.65?1.18:n.y<-.6?.41:n.x>.5?.63:n.z>.5?.94:n.x<-.5?.76:.57
       pos.push(p.x,p.y,p.z)
+      if(interior)interior.tags.push(kind)
       const outside=parent===town && (p.y>4.45 || p.x>3.22 || p.x< -6.6 || p.z>1.25 || p.z< -6.5)
       if(environment&&parent.userData.moving){
         normals.push(n.x,n.y,n.z)
         rgb.push(base.r,base.g,base.b)
         continue
       }
-      if(environment&&parent===town){
+      if(environment&&parent===town&&!interior){
         normals.push(n.x,n.y,n.z)
         unlit.push(base.r,base.g,base.b,outside||p.z>.74||p.x>3?1:0)
       }
@@ -106,8 +117,14 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
     const g=geo(pos)
     g.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
     const material=unlit.length?surfaceMaterial(environment,{corner:true}):movingMaterial(normals.length?environment:null)
+    if(interior){
+      g.setAttribute('aFinish',new T.Uint8BufferAttribute(interior.tags,1))
+      lighting.finish(material,'mixed',[[-4.3,3.18,-2.45,2.5],[-1.1,3.18,-.6,-2.6],
+        [1.39,3.18,-2.45,2.2],[-1.1,3.18,-4.6,-3.2]])
+    }
     Object.assign(material,{polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1})
     const batch=new T.Mesh(g,material)
+    if(interior&&environment?.shadows)batch.layers.enable(sunLayer)
     if(normals.length){
       g.setAttribute('normal',new T.Float32BufferAttribute(normals,3))
       if(unlit.length){
@@ -168,6 +185,19 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
     disc(c,moon,x+r*.26,y-r*.21,r*.64)
     text(c,'✦',x+r*.33,y-r*.22,r*.76,'#fffbde')
   }
+  function lightbox(c,w){
+    const wash=c.createLinearGradient(0,0,0,160)
+    wash.addColorStop(0,'#17243e88')
+    wash.addColorStop(.17,'#40230008')
+    wash.addColorStop(.46,'#fffde81d')
+    wash.addColorStop(.9,'#17243e09')
+    wash.addColorStop(1,'#17243e88')
+    rect(c,wash,0,0,w,160)
+    for(let x=0;x<=w;x+=320){
+      rect(c,'#17243e68',x-1,0,2,160)
+      for(const y of [8,152])disc(c,'#44536b',x< w?x+6:x-6,y,1.4)
+    }
+  }
   const brand=texture(1600,160,(c,w,h)=>{
     rect(c,'#fffce3',0,0,w,h)
     for(const x of [0,1190]){
@@ -176,6 +206,7 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
     }
     logo(c,509,80,71)
     text(c,'月見マート',880,88,111,moon)
+    lightbox(c,w)
   })
   const sideBrand=texture(1280,160,(c,w,h)=>{
     rect(c,'#fffce3',0,0,w,h)
@@ -183,6 +214,7 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
       rect(c,mint,x,19,260,63);rect(c,lemon,x,90,260,19);rect(c,pink,x,117,260,24)
     }
     logo(c,359,80,71);text(c,'TSUKIMI',711,85,131,moon)
+    lightbox(c,w)
   })
   const logoSign=texture(512,576,(c,w,h)=>{
     rect(c,'#fffce6',0,0,w,h);logo(c,256,197,167)
@@ -334,8 +366,11 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
 
   // Interior
   const wood=0xd7884c,white=0xfff8db,coffee=0x6e4147
+  const lighting=createShopLighting(environment,town)
+  interior={tags:[],wood:new Set([wood,coffee,0x743e34,0xb76c43,0xae6a44,0xc59258,0xb27e51,0xaa6e42]),
+    metal:new Set([steel,metal,0x7794aa,0xb4b5a9]),emit:new Set([white,0xfffdef,0xdbffff,0xacefff])}
   box(-1.85,.21,-2.85,9.4,.1,6.7,0xdfb18d,true)
-  for(let i=0;i<13;i++)for(let j=0;j<9;j++)box(-6.19+i*.72,.266,-5.805+j*.738,.711,.015,.729,pick([0xffe7b3,0xf6cf99,0xffe0ad]))
+  for(let i=0;i<13;i++)for(let j=0;j<9;j++)box(-6.19+i*.72,.266,-5.805+j*.738,.715,.015,.733,pick([0xeedfc9,0xe5d5bf,0xeaddcb]))
   box(-1.85,1.86,-6.14,9.4,3.26,.15,0x616682,true)
   box(-6.48,1.86,-2.85,.15,3.26,6.7,metal,true)
   box(-5.7,1.86,.445,1.73,3.26,.12,0x90849a,true)
@@ -364,11 +399,51 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
     box(-.77,.28,-.48-i*.63,.35,.006,.075,0xf68443)
     for(let s of [-1,1])box(-.77+s*.09,.283,-.63-i*.63,.262,.007,.052,0xf68443,false,-s*.56)
   }
-  for(let z of [-.6,-2.45,-4.6])for(let x of [-4.3,-1.1,1.39]){
-    box(x,3.28,z,2.09,.14,.31,0xffcb7f,true)
-    box(x,3.187,z,2,.059,.258,white)
+  // Recessed twin diffusers sit below the rails of the suspended ceiling.
+  for(const z of diffusers.z)for(const x of diffusers.x){
+    box(x,3.271,z,2.09,.126,.337,0xd6c8af,true)
+    box(x,3.204,z,2.016,.018,.29,0x70655c)
+    for(const s of [-1,1]){
+      box(x,3.179,z+s*.07,1.97,.039,.117,0xfffdef)
+      box(x+s,3.18,z,.044,.064,.32,0xeee4d4)
+    }
     glow(x,3.11,z,3.8,1.7,0xffb14d,.43)
   }
+  for(let x=-6.35;x<2.72;x+=.9)box(x,3.315,-2.85,.016,.017,6.66,0xb9ad98)
+  for(let z=-5.97;z<.5;z+=.6)box(-1.85,3.314,z,9.34,.018,.016,0xc3b69f)
+  for(const x of [-4.1,-.5]){
+    box(x,3.294,-3.57,.82,.06,.55,white)
+    box(x,3.26,-3.57,.76,.018,.49,metal)
+    for(let j=-5;j<=5;j++)box(x,3.245,-3.57+j*.043,.76,.019,.023,0xdfdace)
+  }
+  // One continuous printed valance on the five-door refrigerated case.
+  const cooler=texture(1792,196,(c,w,h)=>{
+    const sea='#154257',cream='#fff4d1'
+    rect(c,sea,0,0,w,h)
+    for(let j=0;j<11;j++){
+      const x=j*186-36,y=168+29*sin(j*1.4)
+      disc(c,'#2b7880',x,y,89)
+      disc(c,'#25616b',x+84,y+56,108)
+    }
+    logo(c,132,88,68)
+    text(c,'ひとやすみ、月見坂。',720,81,84,cream)
+    text(c,'T S U K I M I    /    C O L D   D R I N K S',695,152,27,'#a0efdf')
+    for(let i=0;i<3;i++){
+      c.save();c.translate(1300+i*134,118);c.rotate((i-1)*.29)
+      rect(c,cream,-49,-48,98,160)
+      rect(c,['#ae562b','#75904e','#ee8931'][i],-43,-28,86,116)
+      logo(c,0,17,29)
+      rect(c,cream,-55,-61,110,11)
+      rect(c,'#ef7450',19,-111,10,62)
+      c.restore()
+    }
+    rect(c,'#e9b055',0,h-6,w,6)
+  })
+  box(-1.89,2.872,-5.79,5.69,.793,.48,0x785040)
+  box(-1.89,2.87,-5.54,5.625,.675,.058,dark)
+  panel(cooler,-1.89,2.87,-5.506,5.55,.606)
+  for(const y of [2.506,3.244])box(-1.89,y,-5.44,5.72,.049,.325,wood)
+  box(-1.89,2.478,-5.372,5.57,.019,.081,white)
   for(let i=0;i<3;i++){
     const x=-4.76+i*1.61
     for(let dx of [-.25,.25])cyl(x+dx,3.216,-2.37,.009,.232,metal)
@@ -377,6 +452,7 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
   box(-1.85,3.385,-2.85,9.4,.126,6.7,ivory)
   // Glass, transoms and sliding door tracks
   const glass=windowGlass(environment)
+  if(!environment)lighting.finish(glass,'glass')
   function windows(x,z,w,divs,a){
     local(x,0,z,a,()=>{
       mesh(new T.PlaneGeometry(w,3),glass,0,1.83,0)
@@ -390,18 +466,41 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
         box(X-.018,1.86,.068,.019,3.04,.018,steel)
       }
       for(const [y,h,color] of [[1.38,.061,teal],[1.31,.03,gold],[1.263,.032,red]])box(0,y,.082,w,h,.013,color)
+      box(0,2.994,.092,w,.503,.044,0x524440)
+      for(let i=0;i<6;i++)box(0,2.795+i*.08,.132,w-.035,.048,.08,0xaa6e42)
+      box(0,2.722,.121,w,.055,.145,dark)
+      box(0,.474,.094,w,.047,.159,steel)
     })
   }
   windows(-3.34,.51,3.04,2,0)
   windows(1.61,.51,2.48,2,0)
   windows(2.85,-1.46,3.94,3,H)
   box(-.725,3.027,.51,2.23,.52,.15,0x374766,true)
-  panel(label('いらっしゃいませ','#ff8532','#fff',8,.7),-.72,3.02,.594,2.1,.288)
   box(-.725,2.733,.633,2.38,.152,.15,steel,true)
   box(-.725,2.69,.745,.29,.096,.093,dark)
+  // Projecting entrance canopy, tied back to the fascia above the door tracks.
+  local(-.725,0,0,0,()=>{
+    box(0,2.823,1.18,2.87,.105,1.19,dark,true)
+    box(0,2.778,1.196,2.765,.035,1.084,0xb27e51)
+    for(let i=-6;i<=6;i++)box(i*.208,2.757,1.2,.012,.014,1.066,coffee)
+    box(0,2.813,1.785,2.88,.067,.037,teal)
+    box(0,2.949,1.746,1.979,.268,.091,dark)
+    panel(label('いらっしゃいませ','#dc652d','#fff',8,.7),0,2.948,1.796,1.931,.228)
+    for(const s of [-1,1]){
+      const x=s*1.218
+      rod(x,2.867,1.616,x,3.441,1.205,.017,metal)
+      rod(x,2.947,1.559,x,3.099,1.45,.032,steel)
+      box(x,3.443,1.25,.122,.122,.071,metal)
+      cyl(x,2.889,1.616,.047,.04,steel)
+      cyl(x*.61,2.75,1.438,.089,.033,dark)
+      cyl(x*.61,2.73,1.438,.067,.012,white)
+    }
+  })
   box(-.725,.225,.63,2.21,.117,.31,steel,true)
   const doors=[]
   flush()
+  interior=null
+  lighting.floorShadow(.2735,[-6.35,-6.02,2.68,.38])
   for(const sign of [-1,1]){
     const door=new T.Group()
     door.userData.moving=true
@@ -426,6 +525,11 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
   box(-1.85,3.44,-2.63,10.01,.169,7.73,0x283551,true)
   box(-1.85,3.99,-2.63,9.97,1,7.69,0x667496,true)
   box(-1.85,4.53,-2.63,10.02,.15,7.74,0x344264,true)
+  for(const y of [3.52,4.46]){
+    box(-1.85,y,1.243,10.06,.038,.055,steel)
+    box(3.154,y,-2.63,.055,.038,7.79,steel)
+  }
+  for(const x of [-6.825,3.126])box(x,3.988,1.218,.069,.946,.077,metal)
   const signs=[panel(brand,-1.85,3.99,1.225,9.95,.96),panel(sideBrand,3.144,3.99,-2.63,7.67,.96,H)]
   for(let x of [-6,-4,-2,0,2]){
     box(x,3.326,1,1.86,.065,.163,white)
@@ -520,6 +624,10 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
     cyl(x,5.067,-5.12,.436,.226,dark)
     cyl(x,5.21,-5.12,.507,.11,steel)
     cyl(x,5.286,-5.12,.402,.043,metal)
+    for(let j=0;j<14;j++){
+      const a=j*pi/7
+      box(x+.44*sin(a),5.059,-5.12+.44*cos(a),.039,.215,.026,steel,false,a)
+    }
   }
   for(let x of [-6.41,2.706])for(let z of [-6.27]){
     cyl(x,1.85,z,.091,3.46,steel)
@@ -707,27 +815,37 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
   wire([[4.215,eastHeight-1.535,-4.036],[4.384,5.385,-5.338],[4.33,4.7,-6.86]],.029,dark)
   wire([[-7.249,westHeight-1.535,-6.128],[-7.28,4.88,-2.8],[-7.168,4.76,.052],[-7.09,4.509,2.66]],.023,dark)
 
-  // Planting along the alley wall
-  function shrub(x,y,z,r,amount=32){
-    const colors=[0x176574,0x166669,0x20546a,0x338782,0x398d79,0x27787a]
-    shape(ball,x,y,z,r*.9,r*.88,r*.9,0x134560)
-    for(let i=0;i<amount;i++){
-      const a=rand()*pi*2,h=rand()*1.75-.75,d=Math.sqrt(1-h*h),s=r*(.13+rand()*.244)
-      shape(ball,x+cos(a)*d*r*.816,y+h*r*.86,z+sin(a)*d*r*.816,s,s*.949,s,pick(colors),false,[rand(),a,rand()])
-    }
-  }
-  for(const [x,z,r] of [[-3.74,-7.072,.72],[-1.21,-7.073,.76],[2.134,-7.061,.74],[-7.245,-3.673,.61]]){
-    cyl(x,2.18,z,.123,4.36,coffee)
-    for(let j=0;j<3;j++){
-      let X=x+.607*(j-1),Y=4.602+rand()*1.1
-      rod(x,2.527,z,X,Y,z,.089,coffee)
-      shrub(X,Y,z,r,58)
-    }
+  // Keep the original trunk footprint and align the crowns parallel to the narrow alley.
+  const wind={value:1}
+  const planting=createMeshBuilder(town,environment,{clock,wind})
+  for(const [x,z,height,id] of [[-3.74,-7.072,3.5,31],[-1.21,-7.073,3.8,32],[2.134,-7.061,3.6,33],[-7.245,-3.673,3.28,34]]){
+    cyl(x,1.15,z,.123,2.3,0x574231)
+    const west=x< -7
+    planting.withFrame({x,y:2.17,z,ry:west?H:0,sx:.83,sz:west?.22:.30},()=>{
+      buildOrganicTree(planting,0,0,0,{height,seed:id,trunkRadius:.14,barkColor:coffee,leanZ:-.53})
+    })
   }
   for(let i=0;i<12;i++){
-    const x=-6.623+i*.875
-    if(Math.abs(x-staffDoorX)>1.1)shrub(x,.425,-7.448,.342)
+    const x=-6.623+i*.875,z=-7.39
+    if(Math.abs(x-staffDoorX)<=1.1)continue
+    obstacles.push(new T.Box3(new V(x-.34,.16,z-.34),new V(x+.34,.79,z+.34)).expandByScalar(radius))
+    planting.withFrame({x,y:.36,z,ry:i*2.4},()=>{
+      planting.displacedDome(.31,.22,.29,7,4,{surface:finishes.leaf,color:0x214933,wobble:.24})
+      for(let j=0;j<8;j++){
+        const a=j*2.4
+        planting.grid(1,2,{botanical:1,surface:finishes.leaf,doubleSided:true,
+          color:[0x447744,0x315d44,0x537e45][(i+j)%3]},(u,v,o)=>{
+          const side=(u-.5)*.44,reach=v*(j%2?.36:.24)
+          o.x=cos(a)*reach-sin(a)*side
+          o.z=sin(a)*reach+cos(a)*side
+          o.y=v*(j%2?.12:.46)+.15*sin(v*pi)
+          o.ao=.52+.48*v
+          o.motion=.26*v
+        })
+      }
+    })
   }
+  planting.finish()
   plantPots({T,local,shape,cyl,rod,shade,ball})
   box(-1.717,.67,-7.88,12.1,1.11,.205,metal,true)
   for(let i=0;i<22;i++)box(-7.52+i*.541,1.59,-7.88,.035,.85,.041,steel)
@@ -740,6 +858,11 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
     box(0,1.819,.131,.923,.51,.042,0xffc86e,true)
     for(let i=-2;i<=2;i++)box(i*.177,1.819,.164,.023,.514,.026,dark)
     box(-.37,1.111,.17,.21,.067,.126,steel)
+    box(0,.286,.124,1.043,.283,.018,metal)
+    for(const y of [.356,1.155,2.113])cyl(.549,y,.129,.022,.14,steel)
+    box(-.3,2.219,.159,.37,.087,.062,metal)
+    rod(-.3,2.26,.2,-.1,2.333,.276,.016,steel)
+    rod(-.1,2.333,.276,.137,2.353,.083,.016,steel)
     panel(label('立入禁止','#20354d','white',4),0,1.301,.127,.724,.18)
     box(0,2.706,.035,1.18,.214,.276,dark,true)
     box(0,2.681,.188,.996,.123,.049,0xffe19b)
@@ -844,5 +967,5 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
     })
   }
 
-  return {ground,town,obstacles,radius,store,clock,reflection,riverReflection,mirrorY,mirror,city,moveRain,setLegacyRain,doors,signs,rand,wetShader,glowMap,storage:profile.storage,environment,setVendingGlow}
+  return {ground,town,obstacles,radius,store,clock,wind,reflection,riverReflection,mirrorY,mirror,city,moveRain,setLegacyRain,doors,signs,rand,wetShader,glowMap,storage:profile.storage,environment,setVendingGlow}
 }

@@ -59,7 +59,6 @@ function shapes(parent,environment) {
   const addBox = add(new T.BoxGeometry())
   const addStep = add(createBeveledStepGeometry({bevelZ: .065, bevelY: .16, bevelX: .012}))
   const addCyl = add(new T.CylinderGeometry(1, 1, 1, 10))
-  const addLeaf = add(new T.IcosahedronGeometry(1, 0))
   // Split wide horizontal boxes so no InstancedMesh scale ever exceeds 15m.
   function spanBox(x0, x1, y, z, h, d, rgb) {
     const total = x1 - x0
@@ -75,7 +74,6 @@ function shapes(parent,environment) {
     step: addStep,
     spanBox,
     cyl: (x, y, z, r, h, rgb, rx = 0, ry = 0, rz = 0) => addCyl(x, y, z, r, h, r, rgb, rx, ry, rz),
-    leaf: addLeaf,
     finish
   }
 }
@@ -94,18 +92,46 @@ function makeGlowSprite(home, color, x, y, z, scale, opacity) {
   return sprite
 }
 
-function addTexturedWallFace(objects, home, map, x0, x1, y0, y1, z, normalSignZ = 1) {
-  const w = x1 - x0, h = y1 - y0
+// Sample one vertical course in world metres, so both banks share a tide mark.
+const masonryBottom = BED_Y + .2
+const masonryHeight = MAIN_Y - .02 - masonryBottom
+function canalMasonry() {
+  const map = makeWeatheredStoneWallTexture({mossTop: true})
+  if (!map.image) return map
+  const {width, height} = map.image
+  const c = map.image.getContext('2d')
+  const tide = height * (1 - (WATER_Y - masonryBottom) / masonryHeight)
+  for (let x = 0; x < width; x += 2) {
+    const a = x / width * PI * 2
+    const high = tide - 53 - 19 * sin(a * 3) - 11 * cos(a * 7) - 7 * sin(a * 37)
+    const damp = c.createLinearGradient(0, high, 0, tide + 3)
+    damp.addColorStop(0, '#34482c00')
+    damp.addColorStop(.45, '#25392076')
+    damp.addColorStop(1, '#091827da')
+    c.fillStyle = damp
+    c.fillRect(x, high, 2, height - high)
+  }
+  return map
+}
+
+function addTexturedWallFace(objects, home, map, x0, x1, y0, y1, z, normalSignZ = 1, endY = y1) {
+  const w = x1 - x0, h = max(y1, endY) - y0
   if (w <= .05 || h <= .05) return
   const geo = new T.PlaneGeometry(w, h)
   const uv = geo.attributes.uv
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w / 5.2), uv.getY(i) * (h / 3.0))
+  for (let i = 0; i < uv.count; i++) {
+    const u = normalSignZ > 0 ? uv.getX(i) : 1 - uv.getX(i)
+    const y = uv.getY(i) ? T.MathUtils.lerp(y1, endY, u) : y0
+    geo.attributes.position.setY(i, y - y0 - h / 2)
+    uv.setXY(i, (x0 + u * w) / 5.2, (y - masonryBottom) / masonryHeight)
+  }
   const cloned = map.clone ? map.clone() : map
   cloned.needsUpdate = true
-  cloned.wrapS = cloned.wrapT = T.RepeatWrapping
+  cloned.wrapS = T.RepeatWrapping
+  cloned.wrapT = T.ClampToEdgeWrapping
   const material=home?.environment?surfaceMaterial(home.environment,{wallMap:cloned,canal:true}):new T.MeshBasicMaterial({map:cloned})
   const mesh = new T.Mesh(geo, material)
-  mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, z)
+  mesh.position.set((x0 + x1) / 2, y0 + h / 2, z)
   if (normalSignZ < 0) mesh.rotation.y = PI
   objects.add(mesh)
 }
@@ -266,6 +292,50 @@ function addWeepingWillow(craft, x, y, z, leanZ = 0, seed = 1) {
   })
 }
 
+function addWaterline(craft, obj) {
+  // Recessed outfalls and a maintenance ladder, entirely on the water side.
+  for (const x of [13.1, 24.1, 34.95]) {
+    const y = WATER_Y + .87
+    craft.bevelBox(x, y, 24.64, .92, .84, .2, {surface: finishes.stone, color: stoneMid, bevel: .04})
+    obj.cyl(x, y, 24.75, .332, .13, iron, PI / 2)
+    obj.cyl(x, y, 24.82, .272, .012, 0x070d13, PI / 2)
+    for (let i = -2; i <= 2; i++) obj.box(x + i * .1, y, 24.84, .024, .56 - i * i * .045, .025, bronze)
+    for (const d of [-.26, .26]) for (const h of [-.26, .26]) obj.cyl(x+d, y+h, 24.75, .033, .06, iron, PI / 2)
+  }
+  for (const x of [15.74, 16.26]) {
+    obj.cyl(x, -1.66, 24.9, .034, 3.68, iron)
+    for (const y of [-.2, -1.55, -2.94]) obj.cyl(x, y, 24.75, .035, .35, iron, PI / 2)
+  }
+  for (let i = 0; i < 12; i++) obj.cyl(16, .08 - i * .3, 24.9, .026, .52, bronze, 0, 0, PI / 2)
+
+  // Narrow riprap pockets and reed clumps break up the stone edge without hiding the lamps.
+  for (const [x, z, side] of [[1.7,26.82,1],[10.8,24.63,1],[18.8,24.63,1],[31.7,24.63,1],
+    [38.1,24.63,1],[.3,33.56,-1],[8.3,33.56,-1],[21.1,33.56,-1],[32.1,33.56,-1],[44,33.56,-1]]) {
+    for (let i = 0; i < 9; i++) {
+      const phase = x + i * 2.4
+      const r = .23 + .097 * sin(phase)
+      craft.withFrame({x: x + i*.3 - 1.2, y: WATER_Y - .06, z: z + side*(.26 + .17*cos(phase)), ry: phase}, () => {
+        craft.displacedDome(r*1.28,r*.86,r,7,4,{
+          color: i%3 === 0 ? 0x404c40 : 0x353941, surface: finishes.stone, wobble:.25, phase, aoBottom:.46
+        })
+        if (i%3 !== 1) return
+        for (let j = 0; j < 15; j++) {
+          const angle = j * 2.4, height = .45 + .22 * sin(phase + j)
+          craft.grid(1,3,{color: j%3 === 0 ? 0x819353 : 0x466d48, surface: finishes.leaf, doubleSided:true, fine:true}, (u,v,o) => {
+            const run = .08 + v*v * (.2 + .12*cos(j))
+            const across = (u-.5) * .042 * (1 - .96*v)
+            o.x = cos(angle)*run - sin(angle)*across
+            o.z = sin(angle)*run + cos(angle)*across
+            o.y = height*v
+            o.ao = .48 + .52*v
+            o.motion = v*v*.58
+          })
+        }
+      })
+    }
+  }
+}
+
 function bridgeHeight(z, archLift) {
   if (z <= 26.8 || z >= 33.8) return RIVER_Y + .005
   // Matches the 3-segment smooth ramp/crest profile used in Rapier physics
@@ -290,7 +360,7 @@ export function createCanal({ground, water, objects, home, layout}) {
     seed: 709
   })
   const stoneTex = makeAshlarFlagstoneTexture({tone: 'waterfront'})
-  const wallTex = makeWeatheredStoneWallTexture({mossTop: false})
+  const wallTex = canalMasonry()
   const timberTex = makeWetCedarDeckTexture()
 
   // 1. Riverbed, Bold 3.4m North Canal Embankment & 1.0m South Cut-Stone Canal Wall
@@ -404,6 +474,26 @@ export function createCanal({ground, water, objects, home, layout}) {
     }
   }
 
+  addWaterline(craft, obj)
+  // Reflective rescue rings mounted outside the promenade railing.
+  for (const x of [9.83, 32.29]) {
+    obj.box(x, RIVER_Y + 1.1, 33.72, .058, 1.04, .058, iron)
+    craft.withFrame({x, y: RIVER_Y + 1.36, z: 33.63}, () => {
+      craft.grid(48,8,{surface:finishes.paint, wrapU:true, wrapV:true}, (u,v,o) => {
+        const a = 2*PI*u, t = 2*PI*v, r = .272 + .065*cos(t)
+        o.x = r*cos(a)
+        o.y = r*sin(a)
+        o.z = .065*sin(t)
+        o.color = abs(sin(2*a)) < .3 ? 0xffedcb : 0xe45026
+      })
+      const rope = Array.from({length: 49}, (_, i) => {
+        const angle = i * PI / 24
+        const r = .332 + .04 * sin(2 * angle)**2
+        return [r*cos(angle), r*sin(angle), 0]
+      })
+      craft.tube(rope, .01, 5, {surface: finishes.fabric, color: 0xcaba90, fine: true})
+    })
+  }
   // Lush drooping weeping willows overhanging the canal from the south waterfront promenade
   for (const [i, wx] of [4.8, 15.6, 26.8, 38.4, 46.8].entries()) {
     addWeepingWillow(craft, wx, RIVER_Y, 34.18, -1, i + 1)
@@ -446,6 +536,7 @@ export function createCanal({ground, water, objects, home, layout}) {
   const westRun = WEST_LANDING_X0 - WEST_STAIR_X0 // 8.4m
   const westTread = westRun / westSteps
   const westRise = (MAIN_Y - RIVER_Y) / westSteps
+  addTexturedWallFace(objects, home, wallTex, WEST_STAIR_X0, WEST_LANDING_X0, masonryBottom, RIVER_Y - .2, 26.797, 1, MAIN_Y - .2)
   for (let i = 0; i < westSteps; i++) {
     const sx0 = WEST_STAIR_X0 + i * westTread
     const topY = RIVER_Y + (i + 1) * westRise
@@ -492,6 +583,7 @@ export function createCanal({ground, water, objects, home, layout}) {
   const eastLen = hypot(eastRun, MAIN_Y - RIVER_Y)
   const eastMidX = (EAST_LANDING_X1 + EAST_RAMP_X1) / 2
   const eastMidY = (MAIN_Y + RIVER_Y) / 2
+  addTexturedWallFace(objects, home, wallTex, EAST_LANDING_X1, EAST_RAMP_X1, masonryBottom, MAIN_Y - .15, 26.807, 1, RIVER_Y - .15)
   // Solid sloped masonry under-slab + stepped core plunging cleanly into riverbed (zero bars poking through!)
   obj.box(eastMidX, eastMidY - .18, 25.5, eastLen + .08, .32, 2.6, stoneDark, 0, 0, eastAngle)
   for (let i = 0; i < 8; i++) {

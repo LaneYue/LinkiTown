@@ -1,4 +1,4 @@
-import type { BufferGeometry, ColorRepresentation, Group, InstancedMesh, IUniform, Material, Mesh, Object3D, ShaderMaterial, Side, Texture, Vector3 } from 'three'
+import type { BufferGeometry, ColorRepresentation, Group, InstancedMesh, IUniform, Material, Mesh, MeshBasicMaterial, Object3D, ShaderMaterial, Side, Texture, Vector3 } from 'three'
 import type { PurchaseReceipt } from '../sdk/module-api'
 
 /** 以米为单位。Y 向上，正 Z 面向街道。 */
@@ -213,6 +213,9 @@ export interface ShopShaderMaterialOptions {
   forceSinglePass?: boolean
 }
 
+export type ShopFinish = 'stone' | 'step' | 'wood' | 'iron' | 'leaf' | 'flower' | 'bulb' | 'strip'
+  | 'lacquer' | 'paint' | 'glass' | 'fabric' | 'bark'
+
 /** 宿主向店铺暴露的只读共享光照与自定义 Shader 接入接口（P0-3）。 */
 export interface ShopLighting {
   /** 实验渲染预设是否启用（`classic` 模式或独立旧宿主预览时为 `false`）。 */
@@ -234,6 +237,13 @@ export interface ShopLighting {
   readonly skyLight: readonly [number, number, number]
   /** 线性空间地面反弹补光 `[r, g, b]`，只读快照。 */
   readonly groundBounce: readonly [number, number, number]
+  /** 合批网格的 aFinish 编号。木纹换向时加 16。 */
+  readonly finishes?: Readonly<Record<ShopFinish, number>>
+  /** 首次绘制前为顶点着色材质添加表面细节。最多四盏铺位局部灯，强度正暖负冷。 */
+  finish?<T extends MeshBasicMaterial>(material: T, kind: ShopFinish | 'mixed',
+    lights?: readonly (readonly [x: number, y: number, z: number, power: number])[], crossGrain?: boolean): T
+  /** 固定家具装配后，在指定楼层生成接触影。范围使用铺位局部米制坐标。 */
+  floorShadow?(y: number, bounds: readonly [minX: number, minZ: number, maxX: number, maxZ: number]): Mesh
   /** 与公共材质一致的 GLSL 片段（坐标/法线变换、阴影采样、光照与线性输出）。 */
   readonly chunks: Readonly<{
     vertexPars: string
