@@ -187,6 +187,7 @@ function addHydrangeaBush(craft, x, y, z, radius = .65, seed = 1) {
   buildHydrangeaBush(craft, x, y, z, {
     radius,
     seed,
+    planted: y === HILL_Y,
     foliageColors,
     flowerColors: hydrangeaColors
   })
@@ -196,6 +197,7 @@ function addHillsideTree(craft, x, y, z, h = 4.2, seed = 1) {
   buildOrganicTree(craft, x, y, z, {
     height: h,
     seed,
+    planted: true,
     trunkRadius: .15,
     barkColor: 0x4f3641,
     foliageColors
@@ -255,35 +257,44 @@ function addKamakuraLamp(craft, objects, home, x, y, z) {
 }
 
 function addCascadingIvy(craft, x, y, z, width, length, seed) {
-  const col1 = foliageColors[seed % foliageColors.length]
-  const col2 = foliageColors[(seed + 2) % foliageColors.length]
-  craft.withFrame({x, y, z}, () => {
-    // Organic draping foliage cluster + swaying trailing vines (fine LOD)
-    craft.displacedDome(width * .55, length * .36, .16, 6, 3, {
-      color: col1,
-      surface: finishes.leaf,
-      wobble: .22,
-      phase: seed * 1.7,
-      aoBottom: .56,
-      aoTop: .96,
-      motion: .22
-    })
-    for (let k = -1; k <= 1; k++) {
-      const vx = k * width * .26
-      const vLen = length * (.75 + ((seed + k + 3) % 3) * .16)
-      craft.grid(1, 3, {
-        color: k === 0 ? col2 : col1,
-        surface: finishes.leaf,
-        doubleSided: true,
-        fine: true
+  craft.withFrame({x, y: y + .18, z, anchorCell: true}, () => {
+    const count = 5 + seed % 4
+    for (let k = 0; k < count; k++) {
+      const offset = k / (count - 1) - .5
+      const phase = seed * 3.7 + k * 2.4
+      const drop = length * (1.06 + .43 * sin(phase) - .54 * abs(offset))
+      const grain = .5 + .5 * cos(phase)
+      const nodes = []
+      for (let j = 0; j <= 9; j++) {
+        const t = j / 9
+        nodes.push([width * (offset * (1 + t * .45) + sin(phase + 5 * t) * .1),
+          (j === 0 ? .035 : .08) - drop * t, j === 0 ? -.1 : .16 + .05 * sin(phase + t * PI)])
+      }
+      craft.grid(1, 9, {
+        color: 0x446448, surface: finishes.leaf, grain, flip: true, doubleSided: true, fine: true
       }, (u, v, o) => {
-        const w = .14 * (1 - v * .55)
-        o.x = vx + (u - .5) * 2 * w + sin(v * PI + seed + k) * .04
-        o.y = -v * vLen
-        o.z = .07 + sin(v * PI * .7) * .08
-        o.ao = .62 + .34 * (1 - v * .35)
-        o.motion = .15 + .55 * v * v
+        const [cx, cy, cz] = nodes[Math.round(v * 9)]
+        o.x = cx + (u - .5) * .009
+        o.y = cy
+        o.z = cz
+        o.motion = v * .25
       })
+      // Each folded leaf starts on a stem node and shares its wind phase.
+      for (const [j, [cx, cy, cz]] of nodes.entries()) {
+        const size = (.165 - .007 * j) * (1 + .27 * sin(j + phase))
+        const lean = (j % 2 ? 1 : -1) * (.54 + grain * .83)
+        craft.grid(2, 2, {
+          color: [0x52834c,0x41754b,0x336a47,0x7a9b55][(seed + k + j) % 4],
+          surface: finishes.leaf, grain, flip: true, doubleSided: true, botanical: 3
+        }, (u, v, o) => {
+          const side = (u * 2 - 1) * .81
+          o.x = cx + size * (side + lean * v)
+          o.y = cy - size * (v * (j === 0 ? .45 : 1.45) - lean * side * .42)
+          o.z = cz + size * (v * (j === 0 ? 2.3 : .4) + .21 * sin(v * PI) - .27 * abs(side))
+          o.ao = .65 + .32 * v
+          o.motion = j / 36 + v * .12
+        })
+      }
     }
   })
 }
@@ -291,6 +302,11 @@ function addCascadingIvy(craft, x, y, z, width, length, seed) {
 function addUtilityPole(obj, x, baseY, z, h = 7.4, yaw = 0) {
   obj.cyl(x, baseY + h / 2, z, .11, h, poleGrey)
   obj.cyl(x, baseY + .75, z, .135, 1.1, dark)
+  for (let i = 0; i < 4; i++) obj.cyl(x, baseY + .34 + i*.24, z, .138, .1, 0xd29432)
+  for (const dy of [1.41,2.04,2.63]) obj.cyl(x, baseY + dy, z, .122, .046, steel)
+  obj.box(x-.13, baseY+2.32, z, .21,.45,.25, stoneMid)
+  obj.box(x-.24, baseY+2.32, z, .024,.39,.22, poleGrey)
+  obj.cyl(x-.16, baseY+1.18, z, .022,1.9, ink)
   const cosY = cos(yaw), sinY = sin(yaw)
   for (const cy of [baseY + h - 1.55, baseY + h - .42]) {
     obj.box(x, cy, z, 1.42, .09, .09, stoneMid, 0, yaw)
@@ -299,6 +315,128 @@ function addUtilityPole(obj, x, baseY, z, h = 7.4, yaw = 0) {
     }
   }
   return {x, y: baseY + h, z}
+}
+
+// Wall-mounted fittings stay inside the existing retaining wall collision band.
+function wallFittings(objects, obj, craft) {
+  function mount(x, y, w, h, map) {
+    craft.bevelBox(x,y,-8.251,w+.07,h+.07,.22,{
+      color:cedarDark,surface:finishes.wood,bevel:.014
+    })
+    const face = new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map}))
+    face.position.set(x,y,-8.137)
+    objects.add(face)
+    for (const sign of [-1,1]) {
+      obj.box(x+sign*(w/2+.024),y,-8.14,.048,h+.08,.042,cedar)
+      obj.box(x,y+sign*(h/2+.013),-8.14,w+.05,.035,.048,cedar)
+    }
+    obj.box(x,y+h/2+.062,-8.19,w+.18,.055,.27,ink,.125)
+    obj.box(x,y+h/2+.024,-8.098,w*.82,.015,.025,warmLed)
+  }
+
+  for (const [x,name] of [[9.78,'月見坂'],[45.16,'石段横丁']]) {
+    const map = paint(160,512,c=>{
+      c.fillStyle='#143442'
+      c.fillRect(0,0,160,512)
+      c.strokeStyle='#daba80'
+      c.lineWidth=3
+      c.strokeRect(9,9,142,494)
+      c.fillStyle='#edc882'
+      c.beginPath();c.arc(80,60,30,0,PI*2);c.fill()
+      c.fillStyle='#143442'
+      c.beginPath();c.arc(92,49,25,0,PI*2);c.fill()
+      c.fillStyle='#ffefcc'
+      c.font='bold 72px "Yu Mincho",serif'
+      c.textAlign='center'
+      Array.from(name).forEach((ch,i)=>c.fillText(ch,80,118+(i+.71)*355/name.length))
+    })
+    mount(x,1.37,.32,1.024,map)
+    craft.tube([[x+.43,.12,-8.215],[x+.43,1.83,-8.215],[x+.43,1.95,-8.23],[x+.43,2.01,-8.33]],
+      .046,8,{color:0x535e60,surface:finishes.iron})
+    for (const y of [.33,1.02,1.73]) {
+      obj.box(x+.43,y,-8.29,.15,.04,.15,stoneMid)
+      obj.cyl(x+.43,y,-8.215,.055,.045,steel)
+    }
+  }
+
+  // Printed neighborhood notices, including the same river and post route seen in town.
+  const board = paint(896,512,c=>{
+    c.fillStyle='#32322b'
+    c.fillRect(0,0,896,512)
+    c.textAlign='center'
+    const text=(str,x,y,size,color)=>{
+      c.font='bold '+size+'px "Yu Gothic","Microsoft YaHei",sans-serif'
+      c.fillStyle=color;c.fillText(str,x,y)
+    }
+    text('月見坂  ·  町内掲示板',448,52,34,'#e9d5ad')
+    for(const [i,paper] of ['#f7eed8','#243860','#e9e0cb'].entries()){
+      c.save()
+      c.translate(157+291*i,287)
+      c.rotate([-.036,.018,-.022][i])
+      c.fillStyle='#12161b';c.fillRect(-130,-197,270,414)
+      c.fillStyle=paper;c.fillRect(-135,-200,270,410)
+      if(i===0){
+        text('あじさい散歩',0,-121,37,'#294c63')
+        text('石 段 横 丁',0,-74,26,'#4a6269')
+        for(let k=0;k<64;k++){
+          const r=89*Math.sqrt(k/64),a=k*2.4
+          c.fillStyle=['#5c75b4','#a18ec4','#7a9fcc','#57796a'][k%4]
+          c.beginPath();c.arc(r*cos(a),42+r*sin(a),15,0,PI*2);c.fill()
+        }
+        text('月見丘まで歩こう',0,176,20,'#294c63')
+      }else if(i===1){
+        text('月見川',0,-106,54,'#ffdda9')
+        text('灯りの夕べ',0,-61,25,'#fff1cd')
+        c.fillStyle='#ffe4ad'
+        c.beginPath();c.arc(0,29,61,0,PI*2);c.fill()
+        for(let k=0;k<9;k++){
+          c.fillStyle=k%2?'#6487a2':'#ebae69'
+          c.fillRect(-98+sin(k)*21,91+9*k,189-6*k,4)
+        }
+      }else{
+        text('夜の郵便',0,-109,43,'#ae4932')
+        c.lineWidth=6;c.strokeStyle='#b74936'
+        c.strokeRect(-84,-51,168,113)
+        c.beginPath();c.moveTo(-84,-51);c.lineTo(0,11);c.lineTo(84,-51);c.stroke()
+        text('小澪の配達便',0,120,27,'#413939')
+        text('月見マート前',0,166,22,'#765546')
+      }
+      for(const x of [-109,109]){
+        c.fillStyle='#c79050'
+        c.beginPath();c.arc(x,-177,7,0,PI*2);c.fill()
+      }
+      c.restore()
+    }
+  })
+  mount(39.13,1.38,1.82,1.04,board)
+}
+
+function stairRail(craft, obj, x, z0, material) {
+  const rail = [[x,.71,z0],[x,.91,z0],[x,.95,z0-.10],
+    [x,HILL_Y+.92,-23.9],[x,HILL_Y+.9,-24],[x,HILL_Y+.70,-24]]
+  craft.tube(rail,.041,10,{color:material,surface:finishes.iron,capTop:true,capBottom:true})
+  for (let i = 0; i <= 8; i++) {
+    const t = (i+.1)/8.2
+    const z = z0 - t*(24+z0), y = HILL_Y*t
+    obj.cyl(x,y+.46,z,.023,.98,ink)
+    obj.cyl(x,y+.92,z,.043,.054,steel)
+    obj.cyl(x,y+.22,z,.042,.18,stoneMid)
+  }
+}
+
+function stairTrim(obj, x, y, z, width, depth, index) {
+  const front = z+depth/2
+  for (const side of [-1,1]) {
+    const px = x+side*(width/2-.24)
+    obj.box(px,y-.075,front+.008,.268,.068,.026,ink)
+    obj.box(px,y-.074,front+.023,.205,.025,.009,warmLed)
+  }
+  const stones = Math.ceil(width)
+  for (let i = 1; i < stones; i++) {
+    const joint = x-width/2+(i-(index%2)*.5)*width/stones
+    obj.box(joint,y+.001,z,.009,.003,depth-.09,stoneDark)
+  }
+  obj.box(x,y+.002,front-.082,width-.16,.004,.023,0x273043)
 }
 
 export function createTerrain({ground, objects, home, layout}) {
@@ -382,7 +520,6 @@ export function createTerrain({ground, objects, home, layout}) {
   // West Hillside Garden (X in [-8.0, 2.95], Z in [-24.0, -12.0], y = +4.2m) directly behind 月見マート
   obj.box((-8.0 + 2.95) / 2, (HILL_Y - .8) / 2, -18.0, 10.95, HILL_Y + .8, 12.0, stoneDark)
   addTiledWetPlane(ground, home, -8.0, 2.95, -24.0, CLIFF_Z, HILL_Y + .005, stoneLightTex, 5.8, true)
-  addRetainingSideFace(objects, wallFaceMat, 2.96, -24.0, CLIFF_Z, -.4, HILL_Y, 1)
   obj.spanZBox(2.92, HILL_Y - .02, -24.0, CLIFF_Z, .22, .12, stoneLight)
   addRailSegment(obj, westMinX + .15, 2.95, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
   addZRailSegment(obj, 2.95, -24.0, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
@@ -397,7 +534,6 @@ export function createTerrain({ground, objects, home, layout}) {
   // (1, -2) + Extended Center Overlook Terrace「月见展望台」(X in [9.4, 24.4], Z in [-35.64, -12.0], y = +4.2m)
   obj.box(16, (HILL_Y - .8) / 2, -29.82, SIDE, HILL_Y + .8, 11.64, stoneDark)
   obj.box((9.4 + 24.4) / 2, (HILL_Y - .8) / 2, -18.0, 15.0, HILL_Y + .8, 12.0, stoneDark)
-  addRetainingSideFace(objects, wallFaceMat, 9.39, -24.0, CLIFF_Z, -.4, HILL_Y, -1)
   obj.spanZBox(9.45, HILL_Y - .02, -24.0, CLIFF_Z, .22, .12, stoneLight)
   addTiledWetPlane(ground, home, 8.0, 24.0, -35.64, -31.0, HILL_Y + .005, stoneLightTex, 5.8, true)
   // Left stone transition receiving Tsukimizaka's top road edge (X in [8.0, 9.4], Z in [-31.0, -24.0])
@@ -442,7 +578,6 @@ export function createTerrain({ground, objects, home, layout}) {
   // East Hillside Garden (X in [24.4, 40.25], Z in [-24.0, -12.0], y = +4.2m) directly behind 月見鳥
   obj.spanBox(24.4, 40.25, (HILL_Y - .8) / 2, -18.0, HILL_Y + .8, 12.0, stoneDark)
   addTiledWetPlane(ground, home, 24.4, 40.25, -24.0, CLIFF_Z, HILL_Y + .005, stoneLightTex, 5.8, true)
-  addRetainingSideFace(objects, wallFaceMat, 40.26, -24.0, CLIFF_Z, -.4, HILL_Y, 1)
   obj.spanZBox(40.2, HILL_Y - .02, -24.0, CLIFF_Z, .22, .12, stoneLight)
   addRailSegment(obj, 24.45, 40.25, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
   addZRailSegment(obj, 40.25, -24.0, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
@@ -472,7 +607,6 @@ export function createTerrain({ground, objects, home, layout}) {
   // Far East Terrace garden beside the top of 石阶横丁
   obj.spanBox(44.75, eastMaxX, (HILL_Y - .8) / 2, -18.0, HILL_Y + .8, 12.0, stoneDark)
   addTiledWetPlane(ground, home, 44.75, eastMaxX, -24.0, CLIFF_Z, HILL_Y + .005, stoneLightTex, 5.8, true)
-  addRetainingSideFace(objects, wallFaceMat, 44.74, -24.0, CLIFF_Z, -.4, HILL_Y, -1)
   obj.spanZBox(44.8, HILL_Y - .02, -24.0, CLIFF_Z, .22, .12, stoneLight)
   addRailSegment(obj, 44.75, eastMaxX - .15, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
   addZRailSegment(obj, 44.75, -24.0, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
@@ -529,10 +663,24 @@ export function createTerrain({ground, objects, home, layout}) {
   slopeRoadMesh.rotation.x = -PI / 2 + slopeAngle
   ground.add(slopeRoadMesh)
 
-  // Transverse iron drainage grate across the base of Tsukimizaka slope (Z = -8.15)
-  obj.box(roadCX, .018, -8.15, roadW - .14, .024, .34, ink)
-  for (let gx = SLOPE_ROAD_X0 + .22; gx < SLOPE_ROAD_X1 - .18; gx += .24) {
-    obj.box(gx, .034, -8.15, .045, .016, .28, stoneMid)
+  // Drain frames and slats follow the road plane, including the uphill edge.
+  function grate(x,z,w,d,slots,across) {
+    const y = slopeRoadMesh.position.y - (z+16)*HILL_Y/16
+    obj.box(x,y,z,w,.012,d,ink,slopeAngle)
+    for (const edge of [-1,1]) {
+      const t = edge*(d/2-.012)
+      obj.box(x,y+.013-t*sin(slopeAngle),z+t*cos(slopeAngle),w,.016,.024,steel,slopeAngle)
+    }
+    for (let j=0;j<slots;j++) {
+      const f = (j+.5)/slots-.5
+      const t = across ? 0 : d*f
+      obj.box(x+(across ? w*f : 0),y+.012-t*sin(slopeAngle),z+t*cos(slopeAngle),
+        across ? .026 : w-.016,.014,across ? d-.034 : .021,stoneMid,slopeAngle)
+    }
+  }
+  grate(roadCX,-8.21,roadW-.08,.32,64,true)
+  for (const z of [-10.2,-14.6,-19.5,-22.8]) {
+    for (const gx of [SLOPE_ROAD_X0+.1,SLOPE_ROAD_X1-.1]) grate(gx,z,.18,.55,9,false)
   }
   // East curb stringer & uphill streetlamps hugging the east curb of Tsukimizaka road
   obj.box(SLOPE_ROAD_X1 + .1, HILL_Y / 2 + .1, -16.0, .2, .22, slopeLen, stoneLight, slopeAngle, 0, 0)
@@ -571,16 +719,11 @@ export function createTerrain({ground, objects, home, layout}) {
     const baseH = max(.1, topY - treadH + .64)
     obj.box(sideCX, -.6 + baseH / 2, cz, sideW - .02, baseH, sideTread + .01, stoneDark)
     obj.step(sideCX, topY - treadH / 2, cz, sideW, treadH, sideTread + .02, i % 2 ? stoneMid : stoneLight, 0, 0, 0, finishes.step)
-    // Recessed warm amber LED step riser strip
-    obj.box(sideCX, topY - .038, cz + sideTread / 2 + .01, sideW - .24, .042, .035, warmLed)
+    stairTrim(obj,sideCX,topY,cz,sideW,sideTread,i)
   }
   // West stone cheek wall & dark angled handrail along side staircase
   obj.box(SLOPE_STAIR_X0 - .1, HILL_Y / 2 + .35, -16.1, .22, .85, slopeLen, stoneDark, slopeAngle, 0, 0)
-  obj.box(SLOPE_STAIR_X0 + .08, HILL_Y / 2 + .92, -16.1, .065, .065, slopeLen, cedarDark, slopeAngle, 0, 0)
-  for (let i = 0; i <= 6; i++) {
-    const t = i / 6
-    obj.box(SLOPE_STAIR_X0 + .08, HILL_Y * t + .46, sideZ0 - (sideZ0 - sideZ1) * t, .055, .92, .055, ink)
-  }
+  stairRail(craft,obj,SLOPE_STAIR_X0+.08,sideZ0,cedarDark)
 
   // 2C. (3, -1)「石阶横丁」Stair Alley (X in [40.5, 44.5], Z: -8.0 -> -24.0, y: 0 -> +4.2m, 22 wide steps + mid-landing)
   const alleyW = STAIR_ALLEY_X1 - STAIR_ALLEY_X0
@@ -597,7 +740,7 @@ export function createTerrain({ground, objects, home, layout}) {
     const stepColor = (i === 10 || i === 11) ? stoneLight : (i % 2 ? stoneMid : mossStone)
     obj.box(alleyCX, -.6 + baseH / 2, cz, alleyW - .02, baseH, alleyTread + .01, stoneDark)
     obj.step(alleyCX, topY - treadH / 2, cz, alleyW, treadH, alleyTread + .02, stepColor, 0, 0, 0, finishes.step)
-    obj.box(alleyCX, topY - .038, cz + alleyTread / 2 + .01, alleyW - .45, .038, .035, warmLed)
+    stairTrim(obj,alleyCX,topY,cz,alleyW,alleyTread,i)
   }
   // Mossy cut-stone cheek walls + beveled coping + dark metal side handrails on both sides of 石阶横丁
   for (const [cx, hx] of [[STAIR_ALLEY_X0 - .18, STAIR_ALLEY_X0 + .08], [STAIR_ALLEY_X1 + .18, STAIR_ALLEY_X1 - .08]]) {
@@ -605,11 +748,7 @@ export function createTerrain({ground, objects, home, layout}) {
     craft.bevelBox(cx, HILL_Y / 2 + .78, -16.0, .44, .10, slopeLen, {
       color: stoneLight, surface: finishes.stone, rx: slopeAngle, bevel: .022, aoBottom: .74, aoTop: 1
     })
-    obj.box(hx, HILL_Y / 2 + .92, -16.0, .06, .06, slopeLen, ink, slopeAngle, 0, 0)
-    for (let i = 0; i <= 6; i++) {
-      const t = i / 6
-      obj.box(hx, HILL_Y * t + .46, -8.0 - 16.0 * t, .05, .92, .05, ink)
-    }
+    stairRail(craft,obj,hx,-8,0x705038)
   }
   // 4 warm hanging Japanese paper lanterns (提灯) with lathe oval globes + lush hydrangeas spilling over cheek walls
   for (const [idx, [lx, lz]] of [
@@ -626,6 +765,12 @@ export function createTerrain({ground, objects, home, layout}) {
     const cx = lx + dir * .44, cy = baseY + 2.46
     lanterns.push(new T.Vector3(cx, cy, lz))
     craft.withFrame({x: cx, y: cy, z: lz}, () => {
+      craft.tube([[0,.244,0],[0,.293,0]],.017,6,{color:ink,surface:finishes.iron})
+      for (let i = -5; i <= 5; i++) {
+        const py = i*.036
+        const r = .179 - .086*(py/.21)**2
+        craft.lathe([[r,py-.004],[r,py+.004]],14,{color:0xb67344,surface:finishes.wood,fine:true})
+      }
       craft.lathe([
         [.09, -.21, .92, .22],
         [.155, -.13, .98, .18],
@@ -647,21 +792,27 @@ export function createTerrain({ground, objects, home, layout}) {
       ], 10, {color: vermilionDark, surface: finishes.lacquer, fine: true})
     })
     objects.add(makeGlowSprite(home, 0xffa648, cx, cy, lz, 2.5, .56))
-    // Hydrangea perched cleanly on upper terrace / mid-ledge without clipping the side retaining face
-    const bushY = lz <= CLIFF_Z ? HILL_Y + .02 : max(baseY + .55, 2.15)
-    addHydrangeaBush(craft, lx - dir * .96, bushY, lz, .62, 50 + idx)
+    if (lz <= CLIFF_Z) addHydrangeaBush(craft, lx - dir * .96, HILL_Y, lz, .62, 50 + idx)
   }
 
   // 2D. Close, Dramatic 2-Tier Cut-Stone Retaining Wall (切石石垣) Right Behind z = 0 Shops (Z in [-12.0, -8.3], y: -0.8 -> +4.2m)
   const wallSpans = [
-    [westMinX, 2.98],
-    [9.28, 40.30],
-    [44.70, eastMaxX]
+    [westMinX, 2.95],
+    [9.4, 40.25],
+    [44.75, eastMaxX]
   ]
   for (const [spanIdx, [x0, x1]] of wallSpans.entries()) {
     const w = x1 - x0
     if (w <= .2) continue
     const cx = (x0 + x1) / 2
+
+    // Wrap each open end in masonry, right up to both courses of coping.
+    for (const [edge, dir] of [[x0,-1],[x1,1]]) {
+      if (edge === westMinX || edge === eastMaxX) continue
+      const x = edge + dir*.01
+      addRetainingSideFace(objects, wallFaceMat, x, -24, -10.03, -.4, HILL_Y, dir)
+      addRetainingSideFace(objects, wallFaceMat, x, -10.03, -8.32, -.4, 2.1, dir)
+    }
 
     // Lower Battered Cut-Stone Tier (Z = -8.3..-9.9, rising y = -0.8 -> +2.1m)
     obj.spanBox(x0, x1, .65, -9.15, 2.9, 1.6, stoneDark)
@@ -670,20 +821,19 @@ export function createTerrain({ground, objects, home, layout}) {
     const lfuv = lowerFaceGeo.attributes.uv
     for (let i = 0; i < lfuv.count; i++) lfuv.setXY(i, lfuv.getX(i) * (w / 6.0), lfuv.getY(i) * 1.05)
     const lowerFace = new T.Mesh(lowerFaceGeo, wallFaceMat)
-    lowerFace.position.set(cx, .66, -8.34)
-    lowerFace.rotation.x = -.08
+    lowerFace.position.set(cx, .66, -8.314)
+    lowerFace.rotation.x = -.017
     objects.add(lowerFace)
 
     // Upper Battered Cut-Stone Tier (Z = -10.1..-11.8, rising y = +2.0 -> +4.2m) + solid lower backing
-    obj.spanBox(x0, x1, .65, -10.95, 2.9, 1.9, 0x1b2333)
-    obj.spanBox(x0, x1, 3.1, -10.95, 2.2, 1.75, stoneDark)
-    obj.spanBox(x0, x1, HILL_Y - .02, -11.0, .14, 1.9, stoneLight)
+    obj.spanBox(x0, x1, 1.7, -11.04, 5, 1.92, stoneDark)
+    obj.spanBox(x0, x1, HILL_Y - .02, -11.0, .14, 2, stoneLight)
     const upperFaceGeo = new T.PlaneGeometry(w, 2.24)
     const ufuv = upperFaceGeo.attributes.uv
     for (let i = 0; i < ufuv.count; i++) ufuv.setXY(i, ufuv.getX(i) * (w / 6.0), ufuv.getY(i) * .85)
     const upperFace = new T.Mesh(upperFaceGeo, wallFaceMat)
-    upperFace.position.set(cx, 3.1, -10.04)
-    upperFace.rotation.x = -.08
+    upperFace.position.set(cx, 3.1, -10.03)
+    upperFace.rotation.x = -.022
     objects.add(upperFace)
 
     // Subtle chamfered stone masonry buttress pilaster blocks breaking up long battered retaining faces
@@ -696,15 +846,32 @@ export function createTerrain({ground, objects, home, layout}) {
       })
     }
 
-    // Dense, lush continuous hedge of vibrant blue/violet/periwinkle hydrangeas (紫阳花) & organic cascading ivy on y = +2.1m ledge
+    // A recessed planting strip ties the flowering shrubs to the masonry ledge.
+    obj.spanBox(x0 + .08, x1 - .08, 2.17, -9.21, .11, 1.26, 0x332e2b)
+    obj.spanBox(x0 + .04, x1 - .04, 2.19, -8.55, .14, .11, stoneMid)
     let plantIdx = 0
-    for (let px = x0 + .85; px < x1 - .65; px += 1.75) {
+    for (let px = x0 + .78; px < x1 - .55; px += 1.38 + .23 * sin(plantIdx * 2.1)) {
       plantIdx++
       const seed = spanIdx * 200 + plantIdx
-      addHydrangeaBush(craft, px, 2.15, -9.45 - (plantIdx % 2) * .28, .64 + (plantIdx % 3) * .09, seed)
+      addHydrangeaBush(craft, px, 2.21, -9.21 + .21 * sin(seed * 4.1), .82 + .16 * cos(seed * 1.63), seed)
+      for (let j = 0; j < 5; j++) {
+        const tilt = sin(j + seed) * .18
+        const base = px + .12 + .64 * cos(j * 2.4)
+        craft.grid(1, 2, {
+          color: foliageColors[(seed + j) % foliageColors.length], surface: finishes.leaf,
+          doubleSided: true, botanical: 1
+        }, (u, v, o) => {
+          o.x = base + (u - .5) * .62 + tilt * v
+          o.y = 2.22 + (.2 + .12 * sin(seed + j * 4)) * v + .18 * sin(v * PI)
+          o.z = -8.92 + v * (.3 + tilt) + (u - .5) * tilt
+          o.ao = .48 + .45 * v
+          o.motion = .2 * v
+        })
+      }
       // Organic cascading green ivy draping down the lower battered cut-stone masonry
-      if (plantIdx % 2 === 0) {
-        addCascadingIvy(craft, px + .25, 2.02, -8.32, .72, 1.15, seed)
+      const nearFixture = abs(px-39.13)<1.57 || abs(px-45.16)<.94 || abs(px-9.78)<.94
+      if (!nearFixture && sin(seed * 1.33) > -.5) {
+        addCascadingIvy(craft, px + .12, 2.02, -8.32, .76, 1.12 + .25 * cos(seed), seed)
       }
       // Upper crown hydrangea accents & ivy peeking below the +4.2m cliff railing
       if (plantIdx % 2 === 1) {
@@ -715,6 +882,8 @@ export function createTerrain({ground, objects, home, layout}) {
   }
 
   // =========================================================================
+  wallFittings(objects,obj,craft)
+
   // 3. T0 Active East Terrace Pads (unoccupied cells in row = 0, 1, e.g. (3,0) & (3,1))
   // =========================================================================
   for (let col = 0; col <= layout.activeMaxX; col++) {

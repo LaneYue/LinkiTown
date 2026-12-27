@@ -1,7 +1,55 @@
 import * as T from 'three'
+import {surfaceTile} from '../render/surface-detail.js'
 
 const pi=Math.PI,H=pi/2
 const ink=0x24324b,cream=0xffedc7,wood=0xae6a44,steel=0x7794aa
+export const diffusers={x:[-4.3,-1.1,1.39],z:[-.6,-2.45,-4.6]}
+
+// Trace the ceiling strips analytically. Condensation stays on the sliding pane.
+function coolerGlass(){
+  const pane=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,clipping:true,
+    vertexShader:`
+      #include <clipping_planes_pars_vertex>
+      varying vec3 eye;
+      varying vec2 st;
+      void main(){
+        vec4 world=modelMatrix*vec4(position,1.);
+        eye=cameraPosition-world.xyz;
+        st=uv;
+        vec4 mvPosition=viewMatrix*world;
+        gl_Position=projectionMatrix*mvPosition;
+        #include <clipping_planes_vertex>
+      }`,
+    fragmentShader:`
+      #include <clipping_planes_pars_fragment>
+      uniform sampler2D detail;
+      varying vec3 eye;
+      varying vec2 st;
+      float nearest(vec3 d){return min(d.x,min(d.y,d.z));}
+      void main(){
+        #include <clipping_planes_fragment>
+        vec3 v=normalize(eye);
+        vec3 r=vec3(-v.xy,v.z);
+        vec3 p=cameraPosition-eye;
+        vec2 hit=p.xz+r.xz*(3.18-p.y)/max(.035,r.y);
+        float x=nearest(abs(hit.x-vec3(${diffusers.x})));
+        float z=nearest(abs(hit.y-vec3(${diffusers.z})));
+        vec2 soft=min(vec2(.16),.042+fwidth(hit));
+        float strip=(1.-smoothstep(.98-soft.x,.98+soft.x,x))*
+          (1.-smoothstep(.056-soft.y,.056+soft.y,abs(z-.07)))*smoothstep(.02,.19,r.y);
+        vec2 edge=min(st,1.-st)*vec2(1.,1.63);
+        vec4 film=texture2D(detail,st*vec2(1.,1.63));
+        float mist=exp(-min(edge.x,edge.y)*17.)*(.32+.68*film.a)*(.4+film.b);
+        float rim=pow(1.-abs(v.z),3.);
+        vec3 tint=mix(vec3(.17,.49,.62),vec3(1.,.97,.81),strip);
+        gl_FragColor=vec4(tint+.26*mist,.049+.15*rim+.22*strip+.24*mist);
+        #include <colorspace_fragment>
+      }`
+  })
+  pane.uniforms.detail={value:surfaceTile(pane)}
+  return pane
+}
 
 // The origin of a bay is on its centreline. Its customer side faces local +Z.
 export function arrangeShelves({goods,put,shelfPrice,town,local,box,panel,shade,glow,texture,rect,disc,text,logo}){
@@ -16,11 +64,12 @@ export function arrangeShelves({goods,put,shelfPrice,town,local,box,panel,shade,
       text(c,sub,w*.56,98,22,'#fff1ba',700)
     })
   }
-  const pane=new T.MeshBasicMaterial({color:0x87edff,transparent:true,opacity:.077,depthWrite:false,side:T.DoubleSide})
+  const pane=coolerGlass()
   const handle=new T.MeshBasicMaterial({color:ink})
   const highlight=new T.MeshBasicMaterial({color:0xa7d2dc})
   function door(x,z,a,offset,width,height,direction,track){
     const leaf=new T.Group()
+    leaf.userData.moving=true
     const depth=.34+track*.041
     leaf.position.set(x+offset*Math.cos(a)+depth*Math.sin(a),.274+height/2,z-offset*Math.sin(a)+depth*Math.cos(a))
     leaf.rotation.y=a

@@ -127,6 +127,21 @@ test('兼容路径保留 RGBA8，高动态范围使用独立深度，按设备�
   assert.equal(t.texture.generateMipmaps,true)
 })
 
+test('经典雨夜按需解析接触阴影，保持原有颜色格式和商品检查通道',()=>{
+  const {renderer,scene,frame}=fixture()
+  let uniforms
+  renderer.render=node=>{if(node.isMesh)uniforms=node.material.uniforms}
+  for(const classicContact of [true,false]){
+    const output=film(renderer,{classicContact})
+    output(scene,frame.view,false,0,null)
+    assert.equal(uniforms.picture.value.type,T.UnsignedByteType)
+    assert.equal(Boolean(uniforms.sceneDepth.value),classicContact)
+    output(scene,frame.view,true,0,null)
+    assert.equal(uniforms.focus.value,1)
+    output.dispose()
+  }
+})
+
 test('主场景异常时移除交互遮罩并恢复透明度',()=>{
   const {renderer,scene,frame}=fixture()
   let alpha=.25

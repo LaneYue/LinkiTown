@@ -244,6 +244,7 @@ function addHydrangea(b, lx, lz, radius = .64, seed = 1) {
   buildHydrangeaBush(b.craft, p.x, b.baseY, p.z, {
     radius,
     seed,
+    planted: true,
     foliageColors,
     flowerColors: hydrangeaColors
   })
@@ -254,6 +255,7 @@ function addGardenTree(b, lx, lz, h = 3.9, seed = 1) {
   buildOrganicTree(b.craft, p.x, b.baseY, p.z, {
     height: h,
     seed,
+    planted: true,
     trunkRadius: .13,
     barkColor: 0x4d3540,
     foliageColors
@@ -615,10 +617,13 @@ function buildHillPocketPark(plot, b, seed) {
 }
 
 function buildRiverWillowPlaza(plot, b, ground, home, timberTex, seed) {
-  // Warm cedar waterfront timber deck flush with the -2.4m + SIDEWALK pad
-  const deckGeo = new T.PlaneGeometry(11.6, 8.6)
+  // The west deck has a shelter. Eastward, alternate open viewing decks with stone gardens.
+  const garden = plot.col % 2 !== 0
+  const depth = plot.col === 0 ? 8.6 : garden ? 4.2 : 6.6
+  const width = garden ? 7.6 : 11.6
+  const deckGeo = new T.PlaneGeometry(width, depth)
   const duv = deckGeo.attributes.uv
-  for (let i = 0; i < duv.count; i++) duv.setXY(i, duv.getX(i) * (11.6 / 3.2), duv.getY(i) * (8.6 / 3.2))
+  for (let i = 0; i < duv.count; i++) duv.setXY(i, duv.getX(i) * (width / 3.2), duv.getY(i) * (depth / 3.2))
   const dMap = timberTex.clone ? timberTex.clone() : timberTex
   dMap.needsUpdate = true
   dMap.wrapS = dMap.wrapT = T.RepeatWrapping
@@ -626,24 +631,60 @@ function buildRiverWillowPlaza(plot, b, ground, home, timberTex, seed) {
     deckGeo,
     createWetMaterial(home, dMap, true, {polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1})
   )
-  const dp = b.worldPt(0, -1.5)
+  const dp = b.worldPt(0, 2.8 - depth / 2)
   deckMesh.position.set(dp.x, b.baseY + .012, dp.z)
   deckMesh.rotation.order = 'YXZ'
   deckMesh.rotation.y = b.yaw
   deckMesh.rotation.x = -PI / 2
   ground.add(deckMesh)
 
-  // Two beveled wooden benches facing the illuminated canal (+Z local = north toward water)
-  for (const bx of [-2.4, 1.6]) {
-    b.lBevel(bx, .44, .45, 2.2, .085, .54, {
-      color: cedar, surface: finishes.wood, bevel: .018, aoBottom: .72, aoTop: 1
+  for (const bx of garden ? [-2.35] : [-3.2, 3.2]) {
+    for (const dz of [-.18, 0, .18]) b.lBevel(bx, .44, .45 + dz, 2.2, .075, .165, {
+      color: cedar, surface: finishes.wood, bevel: .013, aoBottom: .72
     })
-    b.lBevel(bx, .76, .18, 2.2, .38, .075, {
-      color: cedar, surface: finishes.wood, bevel: .016, rx: -.10, aoBottom: .78, aoTop: 1
+    for (const h of [.65,.82]) b.lBevel(bx, h, .18, 2.2, .15, .065, {
+      color: cedar, surface: finishes.wood, bevel: .012
     })
-    for (const sx of [-.86, .86]) b.lBox(bx + sx, .24, .45, .1, .42, .48, ink)
+    for (const sx of [-.86, .86]) {
+      b.lBox(bx + sx, .24, .45, .1, .42, .48, ink)
+      b.lBox(bx + sx, .64, .12, .07, .47, .06, ink)
+    }
     b.lSolid(bx, .4, 2.26, .66, .9)
   }
+  for (const bx of [-5.2, 5.2]) addBollardLamp(b, bx, 2.45)
+  function planter(x, z, id) {
+    addHydrangea(b, x, z, .73, id)
+    b.lSolid(x, z, .9, .9, .58)
+  }
+  if (garden) {
+    addWeepingWillow(b, -4.35, -1.8, seed)
+    addStoneLantern(b, 2.05, -2.6)
+    // The stepping stones stay flush with the path. A low stone bed frames the lantern.
+    for (let i = 0; i < 6; i++) {
+      const x = -.35 + .26 * sin(i * 1.7)
+      b.lBevel(x, .016, -1.86 - i * .77, 1.02, .045, .6, {
+        color: stoneMid, surface: finishes.stone, bevel: .017, ry: .13 * cos(i * 2.2), skipBottom: true
+      })
+    }
+    for (const [x,z,r] of [[1.45,-3.9,.54],[2.1,-4.3,.39],[1.87,-4.85,.28]]) {
+      b.lFrame(x, r*.27, z, () => b.craft.displacedDome(r, r*.97, r*.85, 9, 5, {
+        color: GROUND_PALETTE.mossStoneHex, surface: finishes.stone, wobble:.26, phase:x*3, aoBottom:.46
+      }))
+      b.lSolid(x, z, r*1.7, r*1.6, r*1.24)
+    }
+    for (const [i, [x,z]] of [[4.9,.75],[4.3,-.62],[4.55,-2.05],[3.8,-3.28],[3.45,-4.67],[-3.72,-4.5]].entries()) {
+      planter(x, z, seed + i)
+    }
+    return
+  }
+  addWeepingWillow(b, 3.9, -3.1, seed * 13 + 3)
+  if (plot.col !== 0) {
+    addWeepingWillow(b, -4.3, -3.5, seed)
+    for (const x of [-2, 2]) planter(x, -3.55, seed + x)
+    return
+  }
+  planter(-3.6, -5.45, seed * 13 + 1)
+  planter(.8, -5.0, seed * 13 + 2)
 
   // Small timber pergola / canopy shelter with beveled eaves & swaying chochin lantern at rear-left
   const px0 = -4.6, px1 = -.6, pcx = (px0 + px1) / 2
@@ -681,16 +722,6 @@ function buildRiverWillowPlaza(plot, b, ground, home, timberTex, seed) {
   b.lSolid(px1, pz0, .35, .35, 2.8)
   b.lSolid(px0, pz1, .35, .35, 2.8)
   b.lSolid(px1, pz1, .35, .35, 2.8)
-
-  // Low amber lathe-capped waterside bollard lamps at frontage corners
-  for (const bx of [-5.2, 5.2]) {
-    addBollardLamp(b, bx, 2.45)
-  }
-
-  // Stone planters with hydrangeas + cascading weeping willow at rear-right
-  addHydrangea(b, -4.4, -5.2, .72, seed * 13 + 1)
-  addHydrangea(b, .8, -5.0, .68, seed * 13 + 2)
-  addWeepingWillow(b, 3.9, -3.1, seed * 13 + 3)
 }
 
 export function createInfill({ground, objects, home, layout}) {

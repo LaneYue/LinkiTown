@@ -1,12 +1,28 @@
 import * as T from 'three'
 import {sunShadow} from './sun.js'
 import {probeGLSL} from './probes.js'
+import {surfaceTile} from './surface-detail.js'
 
 // Surface tags are per instance, not extra draw calls. Base color is the
 // instance pigment, never the legacy vertex brightness multiplied into it.
 export const finishes=Object.freeze({
-  stone:0,step:1,wood:2,iron:3,leaf:4,flower:5,bulb:6,strip:7,lacquer:8,paint:9,glass:10,fabric:11
+  stone:0,step:1,wood:2,iron:3,leaf:4,flower:5,bulb:6,strip:7,lacquer:8,paint:9,glass:10,fabric:11,bark:12
 })
+
+// Fine foliage shares a single cutout atlas. Discarding clear texels keeps normal depth sorting.
+export const botanicalFragment=`
+  varying vec3 plantUV;
+  uniform sampler2D foliage;
+  vec3 plantTint(){
+    if(plantUV.z<.5)return vec3(1.);
+    vec2 st=vec2((plantUV.x+plantUV.z-1.)*.2,plantUV.y);
+    vec4 texel=texture2D(foliage,st,-.35);
+    if(texel.a<.32)discard;
+    vec3 tone=texel.rgb/max(texel.a,.66);
+    if(abs(plantUV.z-2.)<.5)return 1.55*tone*tone;
+    return tone*vec3(.97,1.11,1.2);
+  }
+`
 
 export const broadLightGLSL=`
   float broadLight(float nl){
@@ -114,6 +130,7 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         attribute vec3 aColor;
         attribute float aSurface;
         attribute vec4 aMeta;
+        varying vec3 plantUV;
       #endif
       #ifdef CORNER
         attribute vec4 unlit;
@@ -148,6 +165,7 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
           vAo=clamp(aMeta.x,.25,1.);
           vGrain=aMeta.y;
           swayWeight=aMeta.z;
+          plantUV=vec3(uv,aMeta.w);
           localMetres=vec3(0.);
         #elif defined(CORNER)
           kind=9.;
@@ -182,7 +200,10 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
       #include <clipping_planes_pars_fragment>
       uniform vec3 uSun,uSunColor,uSkyLight,uBounce,lanterns[4];
       uniform float uDay,uLamps,uWet;
-      uniform sampler2D wallMap;
+      uniform sampler2D wallMap,aggregate;
+      #ifdef PARAMETRIC
+        ${botanicalFragment}
+      #endif
       #ifdef CORNER
         varying vec4 original;
       #endif
@@ -233,28 +254,32 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         float dist=length(toCam);
         vec3 v=toCam/max(dist,.0001);
         vec3 albedo=pigment;
+        #ifdef PARAMETRIC
+          albedo*=plantTint();
+        #endif
         #ifdef STONE_WALL
           albedo=texture2D(wallMap,wallUV).rgb;
         #endif
         vec2 p=(abs(n.y)>.64?world.xz:vec2(abs(n.x)>.65?world.z:world.x,world.y))+vec2(vGrain*19.3,vGrain*31.7);
-        float grit=grain(p*61.);
-        float mottle=grain(p*4.2)*.75+grain(p*19.)*.25;
+        vec4 fleck=texture2D(aggregate,p*.74);
+        float grit=mix(fleck.g,fleck.b,.48);
+        float mottle=mix(fleck.a,grain(p*3.6),.42);
         float wet=uWet*smoothstep(-.1,.85,n.y);
         float rough=.76,edge=0.,bumpH=0.,bumpStrength=0.;
         vec3 emitted=vec3(0.);
         if(kind<=1.){
           #ifdef STONE_WALL
             bumpH=dot(albedo,vec3(.3,.5,.2))*.75+grit*.25;
-            bumpStrength=.028;
+            bumpStrength=.016;
           #endif
           // Desaturate the original night stone pigments before relighting.
           float l=dot(albedo,vec3(.2126,.7152,.0722));
           albedo=mix(albedo,l*vec3(1.17,1.04,1.),.68)*2.55;
-          albedo*=.74+.37*mottle+.15*grit;
+          albedo*=.66+.36*mottle+.16*grit+.16*fleck.g;
           rough=mix(.81,.29+.15*grit,wet);
           #ifndef STONE_WALL
             bumpH=mottle*.55+grit*.25;
-            bumpStrength=.020;
+            bumpStrength=.009;
           #endif
           if(kind==1.){
             // Keep slab joints continuous from the tread over the front bevel.
@@ -270,19 +295,31 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
             else albedo*=mix(.48,1.,smoothstep(.01,.18,localMetres.y));
             albedo*=1.+edge*.36;
             bumpH=mix(bumpH-.45,bumpH,seam);
-            bumpStrength=.026;
+            bumpStrength=.012;
           }
+        }else if(kind==12.){
+          float cracks=grain(p*vec2(52.,5.)+mottle*2.8);
+          rough=.88;
+          albedo*=.57+.76*cracks+.44*mottle;
+          bumpH=cracks*.75+grit*.25;
+          bumpStrength=.006;
         }else if(kind==2.||kind==8.){
           rough=kind==2.?.59:.34;
-          float fiber=grain(p*vec2(4.,68.));
-          albedo*=kind==2.?1.85*(.84+.28*fiber):.79;
+          float fiber=fleck.r;
+          albedo*=kind==2.?1.85*(.69+.58*fiber):.79;
           bumpH=kind==2.?fiber*.72+grit*.28:grit;
           bumpStrength=kind==2.?.018:.004;
         }else if(kind==3.){
-          rough=.32;
-          albedo*=1.64;
-          bumpH=grit;
+          rough=.24+.15*fleck.r;
+          albedo*=1.64*(.87+.26*fleck.r);
+          bumpH=fleck.r;
           bumpStrength=.004;
+        #ifdef PARAMETRIC
+        }else if(plantUV.z>.5){
+          // Let the painted veins and florets carry the detail instead of repeating world noise.
+          albedo*=kind==4.?vec3(.71,.82,.83):vec3(1.03,.97,1.);
+          rough=.85;
+        #endif
         }else if(kind==4.||kind==5.){
           vec3 weight=n*n;
           float leaf=dot(weight,vec3(grain(world.zy*24.+vGrain*7.),grain(world.xz*20.+vGrain*11.),grain(world.xy*22.+vGrain*13.)));
@@ -302,9 +339,13 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
           albedo=vec3(.115,.089,.067);
           emitted=vec3(.34,.146,.044)*uLamps;
         }else{
-          albedo*=mix(1.63,.68,uDay);
+          albedo*=mix(1.63,.68,uDay)*(.86+.20*fleck.g+.08*fleck.b);
+          bumpH=fleck.g;
+          bumpStrength=.0018;
         }
         float bumpFade=1.-smoothstep(18.,38.,dist);
+        // Offset the shadow lookup along the surface, never the fine relief.
+        float visibility=sunVisibility(world,n,dot(n,uSun));
         n=bumpNormal(n,world,bumpH,bumpStrength*bumpFade);
         float nl=dot(n,uSun);
         float nv=max(dot(n,v),0.);
@@ -312,7 +353,6 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         vec3 fill=indirectLight(mix(uBounce,uSkyLight,sky),townProbe(world),uDay)*vAo;
         if(kind==1.&&world.x>40.5&&world.x<44.5)
           fill*=mix(.55,1.,smoothstep(0.,.25,min(world.x-40.5,44.5-world.x)));
-        float visibility=sunVisibility(world,n,nl);
         vec3 key=uSunColor*broadLight(nl)*visibility;
         fill*=.82+.18*visibility;
         float sheen=pow(1.-nv,4.);
@@ -369,5 +409,6 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
   })
   // Expose the shared texture to the normal scene cleanup.
   if(wallMap)material.map=wallMap
+  material.uniforms.aggregate={value:surfaceTile(material)}
   return material
 }

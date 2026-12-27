@@ -4,61 +4,66 @@ import {skyDome} from '../render/sky.js'
 // Distant windows behind the street, fading out for the high aerial view.
 export function nightSky(texture,rect,disc,light,rand,pick,environment){
   const sky=texture(4096,1536,(c,w,h)=>{
+    // The cylinder spans 360 degrees. Keep distant upper storeys in the narrow band above the roofs.
     const air=c.createLinearGradient(0,0,0,h)
-    for(const [t,col] of [[0,'#080f25'],[.27,'#263963'],[.51,'#665882'],[.61,'#1c294d'],[1,'#0c1730']])air.addColorStop(t,col)
+    for(const [t,col] of [[0,'#060f1f'],[.29,'#132341'],[.405,'#253955'],[.48,'#545572'],[.507,'#485470'],[.57,'#172439'],[1,'#091126']])air.addColorStop(t,col)
     rect(c,air,0,0,w,h)
-    for(let i=0;i<390;i++){
-      const x=w*rand(),y=180+rand()*475
-      light(c,x,y,100+rand()*500,12+rand()*58,pick(['#6887c017','#1d284624','#71286a15']))
+    for(let i=0;i<420;i++){
+      const x=w*rand(),y=230+rand()*475
+      light(c,x,y,85+rand()*485,6+rand()*43,pick(['#7586b314','#121c3336','#b8898a0a']))
     }
-    function tower(x,y,width,k){
-      rect(c,['#3f4b76','#293c65','#1d2b50'][k],x,y,width,866-y)
-      rect(c,'#13254b80',x,y,width*.21,866-y)
-      rect(c,'#0a112c80',x-2,y-4,width+4,7)
-      rect(c,'#19264b88',x+width*.38,y-18,width*.38,16)
-      rect(c,'#233054',x+width*.41,y-47,1.8,43)
-      if(rand()<.41){
-        disc(c,'#ff7d77',x+width*.41,y-47,1.9)
-        light(c,x+width*.41,y-47,22,22,'#ff4b5175')
-      }
-      for(let j=y+15;j<830;j+=13+k*8){
-        if(k===2)rect(c,'#152449',x,j+11,width,6)
-        for(let i=x+width*.24;i<x+width-11;i+=10+k*7){
-          const lit=rand()>.66
-          const color=lit?pick(['#ffd69a','#8fcded','#d2d4ff','#fda89f']):'#425884'
-          rect(c,color+(lit?'be':'44'),i,j,5+k*4,4+k*3)
-          if(lit)light(c,i,j,19,13,color+'45')
+    for(let x=0;x<w;x+=110+rand()*235)light(c,x,751,270,93,pick(['#f4ab803e','#91d4df23','#f4b4972e']))
+    const windows=['#ffda9d','#ffd198','#ffbe8a','#fde7c7','#b3d6e5']
+    for(let layer=0;layer<3;layer++){
+      const pitch=3+layer*1.5
+      for(let x=-12;x<w;){
+        const width=Math.round(3+rand()*6)*pitch
+        const height=16+rand()*41+(rand()<.19?28+rand()*55:0)
+        const top=Math.round(760+layer*12-height-12*Math.sin(x*.018))
+        const wall=['#414865','#343e58','#222e49'][layer]
+        rect(c,wall,x,top,width,835-top)
+        rect(c,'#0f192e54',x,top,width*.19,835-top)
+        rect(c,'#141e3480',x-1,top-1,width+2,1)
+        if(rand()<.64){
+          rect(c,wall,x+width*.23,top-pitch,width*.39,pitch)
+          if(height>79){
+            rect(c,wall,x+width*.42,top-pitch-9,1,9)
+            light(c,x+width*.42,top-pitch-9,5,5,'#f95a554f')
+            disc(c,'#fb9b88',x+width*.42,top-pitch-9,.65)
+          }
         }
+        const density=.1+rand()*.34
+        for(let y=top+pitch*.7;y<804;y+=pitch){
+          for(let col=x+width*.22;col<x+width-pitch*.45;col+=pitch*.84){
+            const lit=rand()<density
+            const shade=lit?pick(windows)+(layer?'8a':'54'):'#899dc21c'
+            rect(c,shade,col,y,pitch*.46,pitch*.36)
+          }
+        }
+        x+=width+rand()*(layer?22:6)
       }
     }
-    for(let k=0;k<3;k++){
-      for(let x=0;x<w;){
-        const width=(16+rand()*56)*(k+1)
-        tower(x,Math.round(700-(1.2-k*.47)*rand()*221),width,k)
-        x+=width+rand()*9
-      }
-    }
-    rect(c,'#192945',0,777,w,800)
-    for(let x=12;x<w;x+=98+rand()*99){
-      const y=776+rand()*10,col=pick(['#ffaa54','#85f0ff','#f85a61','#ffd394'])
-      rect(c,'#132344',x,655,6,144)
-      rect(c,'#1a233b',x-13,675,34,4)
-      c.strokeStyle='#121a37';c.lineWidth=2
-      for(const d of [0,6,23]){
-        c.beginPath();c.moveTo(x,675+d);c.quadraticCurveTo(x+125,708+d,x+280,675+d);c.stroke()
-      }
-      for(let i=0;i<9;i++){
-        const X=x+rand()*126
-        light(c,X,y,50,47,col+'55')
-        disc(c,col,X,y,2+rand()*4)
-        light(c,X,829,5+rand()*13,41+rand()*79,col+'52')
-      }
-      light(c,x,y-60,148,134,col+'37')
-    }
+    const mist=c.createLinearGradient(0,611,0,849)
+    for(const [p,col] of [[0,'#23375300'],[.5,'#777b9328'],[.8,'#1b2849b9'],[1,'#14213b']])mist.addColorStop(p,col)
+    rect(c,mist,0,611,w,238)
+    rect(c,'#14213b',0,849,w,h-849)
     const buffer=document.createElement('canvas')
     buffer.width=w;buffer.height=h
-    buffer.getContext('2d').drawImage(c.canvas,0,0)
-    c.filter='blur(2.6px)';c.drawImage(buffer,0,0);c.filter='none'
+    const edge=buffer.getContext('2d')
+    edge.drawImage(c.canvas,0,0)
+    c.filter='blur(.85px)';c.drawImage(buffer,0,0);c.filter='none'
+    // Blend the two ends of the classic skyline where the cylinder closes over the river.
+    if(!environment){
+      edge.drawImage(c.canvas,w-96,0,96,h,0,0,96,h)
+      const fade=edge.createLinearGradient(0,0,96,0)
+      fade.addColorStop(0,'transparent')
+      fade.addColorStop(1,'black')
+      edge.globalCompositeOperation='destination-in'
+      edge.fillStyle=fade
+      edge.fillRect(0,0,96,h)
+      c.scale(-1,1)
+      c.drawImage(buffer,0,0,96,h,-96,0,96,h)
+    }
   })
   if(environment)return skyDome(environment,sky)
   const horizon=new T.Mesh(new T.CylinderGeometry(18,18,41,96,1,true),

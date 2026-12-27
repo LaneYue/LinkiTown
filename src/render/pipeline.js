@@ -5,9 +5,9 @@ import {compactMirror} from './mirror-lod.js'
 
 // A view may need several draws. Simulation and shop updates belong to the
 // caller and happen only once, before the first reflection.
-export function createPipeline({renderer,scene,home,street,hdr=false}){
+export function createPipeline({renderer,scene,home,street,hdr=false,classicContact=false}){
   const {reflection,riverReflection,mirrorY,mirror,city,environment}=home
-  const output=film(renderer,{hdr,environment})
+  const output=film(renderer,{hdr,environment,classicContact})
   const sun=environment?.shadows&&output.hdr?createSunMap(renderer,scene,environment.uniforms):null
   const lowMirror=environment&&!output.hdr?compactMirror(renderer,scene,mirror):null
   const lastView=new T.Matrix4(),look=new T.Vector3()

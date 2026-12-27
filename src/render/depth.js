@@ -1,4 +1,4 @@
-// Device depth -> view metres. Only the experimental HDR pass samples depth.
+// Device depth -> view metres, independent of the colour attachment format.
 // Do not darken the sky or reuse the product outline channel for occlusion.
 export const depthEffects=`
   uniform sampler2D sceneDepth;
@@ -14,8 +14,7 @@ export const depthEffects=`
   float occluder(vec2 uv,vec3 p,vec3 n){
     vec3 delta=toEye(uv)-p;
     float d=max(.001,length(delta));
-    // Reject self-occlusion and depth discontinuities outside the local 32 cm.
-    return max(0.,dot(delta,n)/d-.08)*(1.-smoothstep(.05,.32,d));
+    return max(0.,dot(delta,n)/d-.075)*(1.-smoothstep(.035,.52,d));
   }
   // Study-only focus. Keep the sharp side of foreground silhouettes from
   // contaminating samples behind them. Gameplay leaves uFocusMetres at zero.
@@ -44,27 +43,40 @@ export const depthEffects=`
   }
   vec3 applyDepth(vec3 color,vec2 uv){
     vec3 p=toEye(uv);
-    vec3 normal=cross(dFdx(p),dFdy(p));
-    normal*=inversesqrt(max(dot(normal,normal),1.e-18));
     float distanceZ=-p.z;
     if(distanceZ<18.&&uContact>0.){
       vec2 pixels=vec2(textureSize(sceneDepth,0));
-      float r=clamp(.125*pixels.y/(max(distanceZ,.01)*invProjection[1][1]),3.,16.);
-      vec2 span=r/pixels;
+      // At a silhouette choose the neighbour on our own side of the depth
+      // break. A forward difference alone smears thin legs onto the wall.
+      vec2 dx=vec2(1./pixels.x,0.),dy=vec2(0.,1./pixels.y);
+      vec3 left=p-toEye(uv-dx),right=toEye(uv+dx)-p;
+      vec3 down=p-toEye(uv-dy),up=toEye(uv+dy)-p;
+      vec3 normal=cross(abs(left.z)<abs(right.z)?left:right,abs(down.z)<abs(up.z)?down:up);
+      normal*=inversesqrt(max(dot(normal,normal),1.e-18));
+      float r=clamp(.145*pixels.y/(max(distanceZ,.01)*invProjection[1][1]),5.,52.);
       float sum=0.;
-      for(int i=0;i<8;i++){
-        float angle=float(i)*.78539816;
-        vec2 delta=vec2(cos(angle),sin(angle))*span*mix(.42,1.,mod(float(i),2.));
+      // Interleave near and wide radii in a deterministic spiral. No time
+      // jitter or random pixels on signage when the camera comes to rest.
+      vec2 dir=vec2(1.,0.);
+      for(int i=0;i<16;i++){
+        float t=(float(i)+.5)/16.;
+        vec2 delta=dir*max(1.45,r*t*(.34+.66*t))/pixels;
         sum+=occluder(uv+delta,p,normal);
+        dir=mat2(-.737369,.67549,-.67549,-.737369)*dir;
       }
-      float amount=min(.36,sum*.159)*(1.-smoothstep(10.,18.,distanceZ));
-      color*=1.-uContact*amount;
+      float amount=(1.-exp(-sum*.156))*(1.-smoothstep(10.,18.,distanceZ));
+      float emitter=smoothstep(.64,1.38,dot(color,vec3(.2126,.7152,.0722)));
+      color*=1.-uContact*min(.61,amount)*(1.-emitter);
     }
+    #ifdef TOWN_STYLE
     // A local layer above the river only. The regular distance fog stays in
     // each material. Leave the horizon, nearby shop interiors and sky alone.
     vec3 world=(eyeWorld*vec4(p,1.)).xyz;
     float bank=(1.-smoothstep(0.,3.6,world.y+2.6))*(1.-smoothstep(6.,17.,abs(world.z-29.1)));
     float mist=bank*smoothstep(7.,36.,distanceZ)*(1.-smoothstep(65.,120.,distanceZ));
     return mix(color,uHorizon*.88,mist*(.14+.13*uWet+.055*uDay));
+    #else
+      return color;
+    #endif
   }
 `
