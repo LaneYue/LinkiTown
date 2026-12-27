@@ -70,7 +70,7 @@ export async function openStudio(canvas){
   let pending=false
   function draw(){
     pending=false
-    if(canvas.hidden)return
+    if(canvas.hidden||renderer.getContext().isContextLost())return
     // Keep the distant backdrop outside the orbit, so it cannot hide the building.
     scenery.visible=room
     render(camera)
@@ -78,6 +78,11 @@ export async function openStudio(canvas){
   function request(){
     if(!pending){pending=true;requestAnimationFrame(draw)}
   }
+  canvas.addEventListener('webglcontextrestored',()=>{
+    // Three restores the settings, but the cached shadow map was lost.
+    renderer.shadowMap.needsUpdate=true
+    request()
+  })
   function resize(){
     const w=canvas.clientWidth,h=canvas.clientHeight
     if(!w||!h)return
