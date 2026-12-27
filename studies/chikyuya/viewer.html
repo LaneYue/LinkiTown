@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>地球屋 · 坡上的古董店</title>
+<style>
+:root{--paper:#f6f3ea;--ink:#1a3d37;--gold:#a45930;--faint:#d3cbbb;--muted:#746f62}
+*{box-sizing:border-box}body{height:100vh;height:100dvh;margin:0;overflow:hidden;display:flex;flex-direction:column;background:var(--paper);color:var(--ink);font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif}
+header,nav,footer,.modes,.walk,.brand,.tools{display:flex;align-items:center;justify-content:center;gap:6px}
+header{justify-content:space-between;min-height:72px;padding:9px 2.8vw;flex-wrap:wrap;position:relative;z-index:2}
+.brand{gap:12px}.brand svg{width:38px;height:38px;color:var(--gold)}
+h1{font:700 23px/1.2 "Songti SC","SimSun",serif;letter-spacing:.1em;margin:0}
+.brand small{font:10px Georgia;letter-spacing:.17em;color:var(--muted)}
+button{border:1px solid transparent;background:none;color:inherit;font:inherit;font-weight:550;white-space:nowrap;cursor:pointer;padding:8px 14px;border-radius:7px}
+button:hover{background:#1b3a3411}button[aria-pressed=true]{background:var(--ink);color:#fff}
+button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.modes{border:1px solid var(--faint);padding:3px;gap:0;border-radius:9px}
+.modes button{font-size:13px;padding:6px 12px}
+.group button{border-radius:0;border-bottom:2px solid transparent;color:#656d64}
+.group [aria-pressed=true]{border-bottom-color:var(--gold);color:var(--ink);background:none}
+main{isolation:isolate;position:relative;flex:1 1 0;overflow:hidden;background:#e7e4dc;min-height:100px}
+canvas,#plate{height:100%;width:100%;object-fit:contain;display:block;touch-action:none}
+canvas{cursor:grab}canvas:active{cursor:grabbing}#plate{user-select:none;cursor:zoom-in;transform-origin:center}#plate.enlarged{cursor:zoom-out;object-fit:contain}
+body:has(#plate:not([hidden])) main{background:#172220}
+@media(max-aspect-ratio:4/5){body:has(#plate:not([hidden])) main{background:#e8e3d9}#plate:not([hidden]){filter:drop-shadow(0 7px 18px #39292220)}}
+.tools{position:absolute;top:14px;right:14px;flex-wrap:wrap;max-width:calc(100% - 28px);z-index:3}
+.tools button{box-shadow:0 2px 10px #15291f21;background:#f6f3eaea;font-size:13px;color:var(--ink);border:1px solid #ffffff44;padding:7px 12px}
+.tools button:hover{background:#fff}
+.walk{gap:10px;position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:min(640px,94%);padding:9px 14px;background:#12231ee8;color:white;border-radius:10px}
+.walk input{min-width:64px;flex:1;accent-color:#e5a668}.walk output{min-width:82px;text-align:right;font-size:13px}
+footer{min-height:84px;flex-direction:column;padding:9px 12px 11px;gap:6px}
+#views{flex-wrap:wrap;gap:3px}#views button{font-size:14px;font-weight:500;padding:6px 14px}
+#help{font-size:13px;color:var(--muted);text-align:center}
+#wait{position:absolute;top:46%;width:100%;text-align:center;color:#373e34}
+[hidden]{display:none!important}
+@media(max-width:930px){header{padding:7px 11px;gap:4px}.brand{gap:7px}.brand svg{width:30px}.brand small{display:none}
+.group{order:3;width:100%}.group button{padding:5px 10px;font-size:13px}h1{font-size:21px}.modes button{font-size:12px;padding:5px 9px}
+#views button{font-size:13px;padding:5px 8px}.tools{right:7px;top:8px;gap:4px}.tools button{padding:6px 8px}.walk{gap:6px;font-size:12px;padding:8px}#help{font-size:12px}}
+@media(max-height:560px) and (orientation:landscape){header{min-height:43px;flex-wrap:nowrap;padding:3px 10px}.brand small,.brand svg,#help{display:none}.group{width:auto;order:0}.group button{padding:4px 7px}footer{min-height:43px;padding:4px}.tools button{font-size:11px;padding:4px 8px}}
+</style>
+</head>
+<body>
+<header>
+<div class="brand">
+<svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><g transform="rotate(-24 24 24)"><circle cx="24" cy="24" r="15"/><ellipse cx="24" cy="24" rx="7.4" ry="15"/><ellipse cx="24" cy="24" rx="22" ry="5.7"/><path d="M24 4v40M10 18Q24 22 38 18M10 30Q24 26 38 30"/></g></svg>
+<div><h1>地球屋</h1><small>CHIKYUYA</small></div>
+</div>
+<nav class="group" aria-label="空间"></nav>
+<div class="modes"><button id="still">效果图</button><button id="live">3D 模型</button><button id="tour">走楼梯</button></div>
+</header>
+<main>
+<img id="plate" alt="" draggable="false" hidden>
+<canvas id="model" aria-label="地球屋交互建筑模型" hidden></canvas>
+<div id="wait" role="status">正在准备地球屋…</div>
+<div class="tools">
+<button id="trace" hidden>看动线</button><button id="night" hidden>看黄昏</button>
+<button id="isolate" hidden>隐藏树木</button>
+<button id="home" hidden>恢复视角</button>
+</div>
+<div class="walk" hidden><span>店门</span><input type="range" min="0" max="1000" value="0" id="path" aria-label="从街面古董店走到下层工坊"><span>下层阳台</span><output for="path"></output></div>
+</main>
+<footer><nav id="views" aria-label="模型机位"></nav><div id="help" role="status"></div></footer>
+<!-- data -->
+</body>
+</html>
