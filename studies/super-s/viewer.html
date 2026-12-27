@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>スーパーS · 独立建筑预览</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,"Microsoft YaHei",sans-serif;background:#0b1325;color:#ebf2ff}
+*{box-sizing:border-box}body{margin:0;overflow:hidden}canvas{display:block;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+nav,aside{display:flex;position:fixed;gap:3px;padding:5px;box-shadow:0 4px 28px #03061238;background:#0c1626d9;backdrop-filter:blur(18px);border:1px solid #bcd9ff33;border-radius:14px}
+nav{display:grid;grid-template-columns:repeat(8,1fr);bottom:max(22px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%)}
+aside{top:max(18px,env(safe-area-inset-top));right:18px}
+button{min-height:36px;white-space:nowrap;border:0;background:transparent;color:inherit;border-radius:9px;padding:0 clamp(12px,1.15vw,21px);font:500 14px system-ui;cursor:pointer}
+button:hover{background:#ffffff22}button[aria-pressed=true]{color:#17233e;background:#f1f6ff}
+button:focus-visible{outline:2px solid #ffc46c}
+small,p{position:fixed;text-shadow:0 1px 4px #060916;pointer-events:none}
+small{top:22px;left:24px;font-size:13px;letter-spacing:.02em}b{font-size:19px}p{top:45%;width:100%;text-align:center}
+button:disabled{opacity:.5;cursor:default}
+@media(max-width:850px){nav{width:calc(100% - 20px);max-width:410px;grid-template-columns:repeat(4,1fr)}nav button{padding:0 2px}aside{right:10px}small{left:14px}small span{display:none}aside button{padding:0 8px;font-size:13px}}
+@media(max-height:500px){
+  nav{display:flex;overflow-x:auto;scrollbar-width:thin;width:max-content;max-width:calc(100% - 20px);bottom:max(8px,env(safe-area-inset-bottom))}
+  nav button{flex:none;padding:0 10px}
+}
+</style>
+<body>
+<p>正在载入建筑…</p>
+<small><b>スーパーS</b><span>　拖动旋转　·　滚轮缩放　·　右键平移</span></small>
+<nav aria-label="查看机位"><button data-view="front">正面</button><button data-view="door">入口</button><button data-view="air">鸟瞰</button><button data-view="inside">店内</button><button data-view="rear">后场</button><button data-view="match">正对货台</button><button data-view="side">侧看</button><button data-view="cutaway">去顶俯视</button>
+<button data-view="hero">2 号台</button><button data-view="customer">顾客侧</button><button data-view="staff">店员侧</button><button data-view="register">收银机</button><button data-view="pay">付款终端</button><button data-view="basket">购物篮</button><button data-view="return">回收篮</button><button data-view="solo">单独看台</button></nav>
+<aside aria-label="环境"><button id="isolate" aria-pressed="false">仅模型</button><button data-light="night">夜晚</button><button data-light="day">白天</button></aside>
+<!-- scene -->
+</body></html>
