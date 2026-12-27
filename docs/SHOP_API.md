@@ -87,7 +87,7 @@ export function createShop(ctx) {
 | `ctx.meta` | 只读清单，含 ID、店名、店主、地块号和室内范围 |
 | `ctx.root` | 本店 Three.js Group。可添加自己的 Mesh 或 Group，不要修改根节点的父子归属、位置、旋转或缩放 |
 | `ctx.weather?` | 可选的只读天气数据。三个值都在 0–1 之间，`daylight` 控制室外日光，`rain` 表示当前降雨量，`wetness` 表示地表和玻璃残留湿度。雨停时可以仍然潮湿。兼容模式与旧主机不提供此对象，此时沿用店铺原先表现。可在 update 或材质 uniform 的 getter 内读取最新值。与交易时钟无关 |
-| `ctx.lighting?` | 只读共享光照与阴影接入对象。提供主光方向/颜色、天空与地面补光只读快照、GLSL 片段 `chunks`、`createShaderMaterial(options)` 及 `markShadow(object, options)`。低画质或无浮点支持时自动关闭阴影且不绑定无效采样器 |
+| `ctx.lighting?` | 共享光照接口。提供主光、天空和地面补光只读快照、`chunks`、`createShaderMaterial`、`markShadow`、`finish` 及 `floorShadow`。低画质或无浮点支持时关闭主光阴影图 |
 | `ctx.material?(options)` | 创建公共 PBR/NPR 建筑受光材质供自建 Mesh 复用；支持八大材质预设、参数覆盖、`colorSpace`、柔边 NPR 高光分段与阴影声明；兼容模式自动回退为基础材质 |
 | `ctx.materials?` | 只读的八大公共材质预设默认参数表（`stone`、`wood`、`lacquer`、`metal`、`glass`、`fabric`、`foliage`、`emissive` 及 `paint`） |
 | `ctx.batches?(options)` | 创建公共多材质实例合批器，按基础几何将多种材质合并为单次 `InstancedMesh` 绘制并自动应用投影声明 |
@@ -277,7 +277,13 @@ ctx.interact(chair,()=>ctx.rest?.([1.5,1.19,-1],[1.5,.91,-2]))
 
 ### 8.2 自定义 Shader 共享光照与阴影（最小样例）
 
-宿主持有渲染器、相机与主光阴影深度图；店铺通过 `ctx.lighting` 只读读取光照参数，不可写入宿主状态。自定义 Shader 必须按以下约定编写：
+已有顶点烘焙色的店铺可以直接使用以下接口。
+
+- `ctx.lighting?.finish?.(material, kind, lights = [], crossGrain = false)` 在首次绘制前调用一次，返回同一个 `MeshBasicMaterial`。保留原贴图与着色钩子。常用表面有 `wood`、`stone`、`paint`、`iron`、`lacquer`、`fabric` 和 `glass`。金属与亮漆需要保留法线。外窗玻璃使用透明材质并关闭深度写入。木材默认沿原贴图 U 方向或铺位水平轴走纹，传入 `true` 改用铺位横向投影。
+- `lights` 最多四组 `[x,y,z,强度]`，位置使用铺位局部米制坐标，强度正值为暖灯、负值为冷灯。对合批网格传 `'mixed'` 并设置逐顶点 `aFinish` 属性，取值见 `ctx.lighting.finishes`。同一三角形使用相同编号，木纹换向可在编号上加 16。玻璃单独绘制。
+- 固定家具装好后，每层地板调用一次 `ctx.lighting?.floorShadow?.(地面高度,[最小X,最小Z,最大X,最大Z])`。范围最多 32 × 16 米，返回的投影网格随店铺卸载。标有 `userData.moving=true` 的组、动态网格、透明材质、实例和蒙皮不参与投影。应在烘焙前标记门扇和可取走的陈设。
+
+宿主持有渲染器、相机与主光阴影深度图。店铺通过 `ctx.lighting` 只读读取光照参数，不可写入宿主状态。自定义 Shader 必须按以下约定编写。
 
 1. **坐标与法线**：使用 `ctx.lighting.chunks.vertexWorld` 将铺位局部坐标与法线变换到世界空间（内部复用 `defaultnormal_vertex` 与 `inverseTransformDirection`，兼容四种朝向、三层台地高程、非等比缩放和镜面反射相机）。
 2. **光照与阴影**：使用 `ctx.lighting.chunks.fragmentPars` 提供的 `uSun`、`uSunColor`、`uSkyLight`、`uBounce`、`townShadowVisibility()`、`townEvaluateSurface()` 等只读输入与辅助函数；低画质或缺少浮点支持时自动关闭 `TOWN_SHADOWS` 且不绑定 `uSunDepth`。

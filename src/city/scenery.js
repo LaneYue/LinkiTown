@@ -334,7 +334,7 @@ function furniture(objects, home, meta, plot, block, random, alleys) {
   // All furniture stays in side/rear verges; keep front sidewalk & 4m same-side roji open.
   const leaves = [0x1d4956, 0x27595c, 0x267064, 0x417c69, 0x2c625c]
   let treeIdx = 0
-  function tree(x, z, h) {
+  function tree(x, z, h, ry = 0) {
     treeIdx++
     const size = alleys ? .69 : 1.26
     block(x, z, size, size)
@@ -346,13 +346,16 @@ function furniture(objects, home, meta, plot, block, random, alleys) {
       color: steel, surface: 0, bevel: .022, aoBottom: .78, aoTop: 1
     })
     box(x, .585, z, size - .11, .03, size - .11, ink)
-    buildOrganicTree(craft, x, .54, z, {
+    // Train the canopy along the verge, leaning away from the 6 m shop envelope.
+    craft.withFrame({x, z, ry}, () => buildOrganicTree(craft, 0, .54, 0, {
       height: h,
+      wallZ: verge - 6.08,
+      leanZ: -h * .15,
       seed: (meta.lot | 0) * 131 + treeIdx * 19,
       trunkRadius: .118,
       barkColor: 0x56384c,
       foliageColors: leaves
-    })
+    }))
     // Low organic planter-base shrub tufts
     for (let i = 0; i < 4; i++) {
       const a = i * PI / 2 + treeIdx * .7
@@ -375,13 +378,13 @@ function furniture(objects, home, meta, plot, block, random, alleys) {
   const verge = alleys ? ALLEY_EDGE - .4 : 7
   // Topology-aware organic tree placement: rear verge trees with subtle variation,
   // and side trees only along outer/vacant verges (never blocking 4m narrow alleys or intersections).
-  if (leftOpen) tree(-verge, -.38 - (random() - .5) * .9, 3.35 + random() * .5)
+  if (leftOpen) tree(-verge, -.38 - (random() - .5) * .9, 3.35 + random() * .5, PI/2)
   for (let cell = 0; cell < spanX; cell++) {
     const ox = cell * SIDE
     tree(-4.76 + ox + (random() - .5) * .6, -verge, 4.2 + random() * .75)
     tree(1.72 + ox + (random() - .5) * .6, -verge, 3.85 + random() * .65)
   }
-  if (rightOpen) tree(localMaxX - (SIDE / 2 - verge), -4.72 + (random() - .5) * .9, 3.7 + random() * .55)
+  if (rightOpen) tree(localMaxX - (SIDE / 2 - verge), -4.72 + (random() - .5) * .9, 3.7 + random() * .55, -PI/2)
 
   if (!alleys) {
     const totalW = spanX * SIDE

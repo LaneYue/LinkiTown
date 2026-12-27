@@ -15,10 +15,13 @@ export function filmTarget(renderer,hdr){
   return new T.WebGLRenderTarget(1,1,options)
 }
 
-export function film(renderer,{hdr=false,environment}={}){
+export function film(renderer,{hdr=false,environment,classicContact=false}={}){
   const target=filmTarget(renderer,hdr)
   const highRange=target.texture.type===T.HalfFloatType
-  const depth=highRange&&environment
+  // Desktop classic retains its RGBA8 colour buffer. Resolve the depth it
+  // already renders so furniture also makes contact with the floor at night.
+  if(classicContact&&!target.depthTexture)target.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
+  const depth=classicContact||highRange&&environment
   const size=new T.Vector2(),eye=new T.Camera()
   // Indoors the frame is opaque. Mark just the visible part of one package
   // in its alpha channel after the shelf has written depth. Keep RGB intact.
@@ -32,7 +35,7 @@ export function film(renderer,{hdr=false,environment}={}){
   const mat=new T.ShaderMaterial({
     defines:{TOWN_HDR:highRange,TOWN_STYLE:!!environment},
     uniforms:{picture:{value:target.texture},focus:{value:0},flash:{value:0},outline:{value:0},
-      ...environment?.uniforms,sceneDepth:{value:target.depthTexture},invProjection:{value:null},eyeWorld:{value:null}},
+      uContact:{value:1},...environment?.uniforms,sceneDepth:{value:target.depthTexture},invProjection:{value:null},eyeWorld:{value:null}},
     vertexShader:'varying vec2 v; void main(){v=uv; gl_Position=vec4(position.xy,0.,1.);}',
     fragmentShader:`
       uniform sampler2D picture;
@@ -54,7 +57,7 @@ export function film(renderer,{hdr=false,environment}={}){
       ${depth?depthEffects:''}
       void main(){
         vec4 a=textureLod(picture,v,focus*2.75);
-        ${depth?'if(uFocusMetres>0.&&focus==0.&&outline==0.)a.rgb=focusAt(v,a.rgb);':''}
+        ${depth&&environment?'if(uFocusMetres>0.&&focus==0.&&outline==0.)a.rgb=focusAt(v,a.rgb);':''}
         vec4 b=textureLod(picture,v,3.);
         vec4 c=textureLod(picture,v,5.);
         vec3 glow=max(b.rgb-.49,0.)*.14+max(c.rgb-.25,0.)*.18;

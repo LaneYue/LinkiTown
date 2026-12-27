@@ -229,6 +229,11 @@ test('Phase 3.2 四类片区微景观占位、实店自动让位与「新店筹�
   assert.ok(categories.has('hill-bamboo-garden'), 'has T+1 bamboo/hydrangea garden')
   assert.ok(categories.has('hill-pocket-park'), 'has T+1 stone pocket park')
   assert.ok(categories.has('river-willow-plaza'), 'has T-1 waterfront willow plaza')
+  // river-0 has a pergola, river-2 has a clear viewing deck, river-3 a stone lantern.
+  assert.equal(street.infill.canWalk(4.6, 49.8), false)
+  assert.equal(street.infill.canWalk(32 + 4.6, 49.8), true)
+  assert.equal(street.infill.canWalk(48 - 2.05, 50.6), false)
+  for (const x of [0, 32, 48]) for (let z = 44; z < 49; z += .5) assert.ok(street.canWalk(x, z))
 
   // Default 2 hoardings assigned to preferred prime slots hill-s2 and river-1
   const hoardings = street.infill.entries.filter(e => e.category === 'hoarding')
@@ -294,6 +299,10 @@ test('Phase 3.3 无缝远景与弹性东翼：建筑严避核心区，跳跃认�
   assert.equal(layout1.activeMaxX, 3)
   assert.ok(Math.abs(street1.horizon.eastBarrierX - (56 - .55)) < 1e-6)
   assert.ok(street1.horizon.buildings.length > 100, 'generated lush horizon city: ' + street1.horizon.buildings.length)
+  const {buildings} = street1.horizon
+  assert.deepEqual(new Set(buildings.map(b => b.stories)), new Set([1, 2, 3, 4]))
+  assert.ok(buildings.filter(b => Math.max(-24 - b.x, b.x - 88, Math.abs(b.z) - 56) < 2 * SIDE)
+    .every(b => b.stories <= 2), 'the two rows around the planned town keep low rooflines')
 
   // Zero horizon buildings inside default core [-24, 56] x [-56, 56]
   for (const b of street1.horizon.buildings) {
@@ -317,6 +326,8 @@ test('Phase 3.3 无缝远景与弹性东翼：建筑严避核心区，跳跃认�
   assert.equal(layout2.activeMaxX, 5)
   assert.ok(Math.abs(street2.horizon.eastBarrierX - (88 - .55)) < 1e-6, 'east roadwork barrier slid to X=87.45')
   for (const b of street2.horizon.buildings) {
+    assert.deepEqual(b, buildings.find(old => old.x === b.x && old.z === b.z),
+      'expansion preserves the remaining lots and floor counts')
     const insideExpanded = b.x + b.w / 2 > -24 && b.x - b.w / 2 < 88 && b.z + b.d / 2 > -56 && b.z - b.d / 2 < 56
     assert.equal(insideExpanded, false, `horizon building failed to yield at (${b.x.toFixed(1)}, ${b.z.toFixed(1)})`)
   }
@@ -324,6 +335,27 @@ test('Phase 3.3 无缝远景与弹性东翼：建筑严避核心区，跳跃认�
   // mirrorPass hides horizonGround while keeping horizonObjects visible
   const horizonNode = scene1.getObjectByName('horizon')
   const [horizonGround, horizonObjects] = horizonNode.children
+  const batches = horizonObjects.children.filter(node => node.isInstancedMesh)
+  assert.equal(batches.length, 3)
+  const homes = horizonObjects.getObjectByName('neighborhood-panels')
+  const yards = horizonGround.getObjectByName('neighborhood-panels')
+  assert.equal(homes.material.map, yards.material.map)
+  assert.equal(yards.geometry.index.count, buildings.length * 6, 'one paved yard per home')
+  for (const {geometry} of [homes, yards]) {
+    assert.ok(geometry.attributes.uv.array.every(t => t >= 0 && t <= 1))
+    assert.ok(geometry.attributes.position.array.every(Number.isFinite))
+  }
+  const slopes = new Set()
+  const m = new T.Matrix4(), up = new T.Vector3()
+  for (const batch of batches) {
+    for (let i = 0; i < batch.count; i++) {
+      batch.getMatrixAt(i, m)
+      up.setFromMatrixColumn(m, 1).normalize()
+      if (Math.abs(up.x) > .3) slopes.add(up.x > 0 ? 'east' : 'west')
+      if (Math.abs(up.z) > .3) slopes.add(up.z > 0 ? 'south' : 'north')
+    }
+  }
+  assert.equal(slopes.size, 4, 'paired roof slopes face both streets')
   street1.mirrorPass(true)
   assert.equal(horizonGround.visible, false)
   assert.equal(horizonObjects.visible, true)

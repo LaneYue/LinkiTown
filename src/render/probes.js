@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {toLocal} from '../city/layout.js'
+import {paneGLSL} from './glazing.js'
 
 // Each probe stores the fraction of obscured sky, warm light spilling out of
 // the doorway, and the floor/roof heights. Bake geometry only. Weather and the
@@ -84,7 +85,9 @@ export function windowGlass(environment){
       #include <fog_pars_vertex>
       #include <clipping_planes_pars_vertex>
       varying vec3 world,norm;
+      varying vec2 pane;
       void main(){
+        pane=position.xy;
         world=(modelMatrix*vec4(position,1.)).xyz;
         norm=inverseTransformDirection(normalMatrix*normal,viewMatrix);
         vec4 mvPosition=viewMatrix*vec4(world,1.);
@@ -96,8 +99,10 @@ export function windowGlass(environment){
       #include <fog_pars_fragment>
       #include <clipping_planes_pars_fragment>
       varying vec3 world,norm;
+      varying vec2 pane;
       uniform vec3 uBounce,uSkyLight,uHorizon;
-      uniform float uWet,uDay;
+      uniform float uWet,uDay,uPrecipitation;
+      ${paneGLSL}
       ${probeGLSL}
       void main(){
         #include <clipping_planes_fragment>
@@ -106,7 +111,8 @@ export function windowGlass(environment){
         float edge=pow(1.-clamp(abs(dot(n,v)),0.,1.),4.);
         vec3 tint=mix(uBounce,uSkyLight,smoothstep(-.18,.44,reflected.y));
         tint=mix(tint,uHorizon,.27*exp(-7.*abs(reflected.y)));
-        gl_FragColor=vec4(indirectLight(tint,townProbe(world),uDay),.078+.24*edge+.028*uWet);
+        vec4 layer=windowLayer(pane,n,v,uDay,uWet,uPrecipitation);
+        gl_FragColor=vec4(mix(indirectLight(tint,townProbe(world),uDay),layer.rgb,.66),.066+.15*edge+.02*uWet+layer.a);
         #include <fog_fragment>
         #include <colorspace_fragment>
       }`

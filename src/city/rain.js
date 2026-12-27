@@ -166,8 +166,8 @@ export function createWorldRain({root, layout, loaded, groundHeightAt}) {
       #include <fog_pars_vertex>
       void main() {
         float f = fract(uTime * aRate.x + aSplash.w);
-        vOpacity = (1.0 - f) * 0.56 * clamp(uRain, 0.0, 1.0) * aRate.y;
-        vec3 worldPos = aSplash.xyz + position * (0.018 + f * 0.19);
+        vOpacity = (1.0 - f) * 0.31 * clamp(uRain, 0.0, 1.0) * aRate.y;
+        vec3 worldPos = aSplash.xyz + position * (0.012 + f * 0.135);
         vec4 mvPosition = viewMatrix * vec4(worldPos, 1.0);
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>

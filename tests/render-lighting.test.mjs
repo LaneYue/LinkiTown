@@ -5,10 +5,28 @@ import {createEnvironment} from '../src/render/environment.js'
 import {finishes} from '../src/render/surface.js'
 import {createTerrain} from '../src/city/terrain.js'
 import {createCanal} from '../src/city/canal.js'
+import {createHorizon} from '../src/city/horizon.js'
 import {createLayout} from '../src/city/layout.js'
 import {disposeTree} from '../src/city/shop.js'
 import {createWetMaterial} from '../src/city/wet-shader.js'
 import {surfaceMaterial} from '../src/render/surface.js'
+import {createBuildingMaterial,createBuildingBatchedMaterial} from '../src/render/materials.js'
+
+test('路面、石阶、单体和批量店面复用同一张带 mip 的线性纹理',()=>{
+  const environment=createEnvironment('day')
+  const road=createWetMaterial({environment,reflection:{texture:new T.Texture()}},null,false)
+  const stone=surfaceMaterial(environment)
+  const wood=createBuildingMaterial(environment,{surface:'wood'})
+  const facade=createBuildingBatchedMaterial(environment)
+  const tile=road.uniforms.aggregate.value
+  assert.equal(tile.colorSpace,T.NoColorSpace)
+  assert.equal(tile.minFilter,T.LinearMipmapLinearFilter)
+  for(const m of [stone,wood,facade]){
+    assert.equal(m.uniforms.aggregate.value,tile)
+    m.dispose()
+  }
+  road.dispose()
+})
 
 test('只有准备了深度比较纹理的高画质路径才启用投影采样器',()=>{
   for(const shadows of [false,true]){
@@ -46,6 +64,24 @@ test('雨后没有雨丝但路面仍湿，切换环境保持同一份光照输�
   assert.equal(uSunColor.value,original)
   env.select('unknown')
   assert.equal(env.id,'night')
+})
+
+test('远景窗灯在切换日夜的首帧上传前更新，同一预设不重复上传',t=>{
+  const objects=new T.Group(),ground=new T.Group(),environment=createEnvironment('day')
+  const layout=createLayout([],{terraced:true})
+  const horizon=createHorizon({objects,ground,layout,home:{environment,glowMap:new T.Texture()}})
+  t.after(()=>{disposeTree(objects);disposeTree(ground)})
+  const uv=objects.getObjectByName('neighborhood-panels').geometry.attributes.uv
+  const daylight=uv.array.slice(),initial=uv.version
+  environment.select('night')
+  horizon.update(0,{reducedMotion:true})
+  assert.equal(uv.version,initial+1)
+  assert.ok(uv.array.some((u,i)=>u!==daylight[i]))
+  horizon.update(1)
+  assert.equal(uv.version,initial+1)
+  environment.select('day')
+  horizon.update(1)
+  assert.deepEqual(uv.array,daylight)
 })
 
 function mount(environment){
@@ -95,6 +131,22 @@ test('台地保留合批和碰撞，只对实验材质提供法线、逐实例�
     assert.equal(mesh.material.uniforms.uSun,env.uniforms.uSun)
   }
   assert.equal(types.filter(k=>k===finishes.step).length,44)
+  // 坡底横沟的上坡端和下坡端都要露出路面。
+  const frame=new T.Matrix4()
+  let drains=0
+  for(const batch of lit){
+    for(let i=0;i<batch.count;i++){
+      batch.getMatrixAt(i,frame)
+      if(Math.abs(frame.elements[14]+8.21)>.001||frame.elements[0]<4)continue
+      drains++
+      for(const end of [-.5,.5]){
+        const p=new T.Vector3(0,.5,end).applyMatrix4(frame)
+        const gap=p.y-study.terrain.groundHeightAt(p.x,p.z)
+        assert.ok(gap>0 && gap<.015)
+      }
+    }
+  }
+  assert.equal(drains,1)
   const lamps=lit[0].material.uniforms.lanterns.value
   assert.equal(lamps.length,4)
   assert.ok(lamps.every(p=>study.objects.children.some(o=>o.isSprite&&o.position.distanceTo(p)<1e-5)))
