@@ -68,6 +68,7 @@ export function createShop(ctx){
     cafe:order,pickup
   }
   const shell=buildShell(ctx),stations=buildStations(ctx,controls),commons=buildCommons(ctx,controls)
+  ctx.lighting?.floorShadow?.(.026,[-4.36,-5.5,4.36,.9])
   function useHeld(finish=false){
     if(state.foodStage==='held'){if(finish)void store.run(wash.consume);else foodCarry?.taste();return}
     if(state.hand==='empty')return

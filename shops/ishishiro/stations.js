@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {glazing} from './finishes.js'
+import {glazing,spots} from './finishes.js'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { phaseAt, PRERINSE_SECONDS } from './wash.js'
@@ -307,6 +307,8 @@ export function buildStations(ctx,controls){
  const glEdge=surface(0xc3d1d0,.45,.28), drumEdge=surface(0xa1acaf,.63,.37), deepSeal=surface(0x485355,.05,.74), tea=surface(0xbba182,.05,.82), indigo=surface(0x596c73,.02,.92), linen=surface(0xd8dbcf,.02,.91), shoe=surface(0xf2ebda,.0,.82)
  const handle=surface(0x972e22,.12,.58)
  const copper=surface(0xa18a6b,.48,.48)
+ for(const m of [satin,bright,smoke,drumMat,bezel,glEdge,drumEdge,copper])ctx.lighting?.finish?.(m,'iron',spots)
+ for(const m of [indigo,linen,tea])ctx.lighting?.finish?.(m,'fabric',spots)
  // Shared galvanized extraction trunk returns through the rear service wall instead of blind-ended pipes.
  use(fixed,box(.245,.175,4.85),satin,-3.99,2.227,-3.015)
  for(const z of [-4.96,-4.01,-3.06,-2.11,-1.16]){

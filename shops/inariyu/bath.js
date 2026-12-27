@@ -50,6 +50,14 @@ export function baths(s,visit){
     const X=d*2.858
     panel(g,X,2.426,-5.681,5.46,2.306,paint.scenes[d===1?1:0])
     for(const y of [1.246,3.606])b(g,X,y,-5.683,5.53,.066,.073,sea,enamel)
+    // A band of stepped turquoise tiles under the painted waterline.
+    b(g,X,1.138,-5.692,5.496,.134,.041,0x227e8e,mosaic)
+    for(let j=-15;j<=15;j++){
+      const at=X+j*.174
+      b(g,at,1.135,-5.664,.084,.084,.013,0xe7e6b9,enamel,[0,0,PI/4])
+      b(g,at,1.135,-5.654,.039,.039,.011,storm,enamel,[0,0,PI/4])
+    }
+    for(const h of [1.067,1.211])b(g,X,h,-5.668,5.505,.015,.052,0x185672,enamel)
     for(const x of [.096,5.619])b(g,d*x,2.431,-5.688,.072,2.398,.078,sea,enamel)
     for(const x of [.51,5.207]){
       b(g,d*x,2.373,-5.597,.103,.595,.126,storm,metal)
@@ -107,6 +115,16 @@ function basin(s,v,d,at,z,w,l,i){
     b(side,x+k*(w*.5-.059),Y-.06,z,.116,.1,l-.215,0x526677,stone,0,.018)
     b(side,x,Y-.129,z+k*(l*.5-.009),w,.022,.038,0x9abfbe,enamel)
   }
+  // Coping stones and coved skirting meet the vertical mosaic face.
+  b(side,x,.197,front+.006,w-.017,.061,.028,storm,enamel)
+  b(side,x,.237,front+.006,w-.018,.019,.026,porcelain,enamel)
+  const stones=Math.ceil(w/.396)
+  for(let j=1;j<stones;j++)
+    b(side,x+w*(j/stones-.5),Y-.06,front-.056,.009,.106,.125,0xa9b7b2,stone)
+  for(const k of [-1,1]){
+    b(side,x+k*(w/2-.063),.371,front+.013,.024,.241,.026,0x9fbfbb,enamel)
+    cyl(side,x+k*.266,.408,front+.023,.009,.008,chrome,metal,.009,[half,0,0],8)
+  }
   const tag=unit(g,x,.404,front+.019)
   const text=jp+(i===3?'':' '+[37,42,46][i]+'°')
   const bg=['#195954','#154960','#933d27','#285773'][i]
@@ -115,7 +133,7 @@ function basin(s,v,d,at,z,w,l,i){
   if(i<3){
     // Mechanical wall thermometers above the taps leave the view clear
     // from water level. The larger type on the front rim faces the aisle.
-    const gauge=unit(g,x+d*.36,1.002,-5.654)
+    const gauge=unit(g,x+d*.36,.95,-5.654)
     cyl(gauge,0,0,0,.102,.067,chrome,metal,.102,[half,0,0])
     cyl(gauge,0,0,.04,.088,.021,cream,enamel,.088,[half,0,0])
     for(let k=-5;k<=5;k++){
@@ -143,11 +161,16 @@ function basin(s,v,d,at,z,w,l,i){
     vapour(s,g,x,Y-.047,z-.333,w*1.07,1.276+.23*i,.25)
     const dx=x+d*(w/2-.18)
     for(const zz of [front-.205,back+.258]){
+      cyl(g,dx,Y-.047,zz,.053,.04,storm,metal,.037)
+      cyl(g,dx,Y-.023,zz,.039,.039,chrome)
+      cyl(g,dx,.819,zz,.026,.155,0x476476,enamel)
       rod(g,[dx,.512,zz],[dx,.917,zz],.023,chrome)
       ball(g,dx,.919,zz,.026,.026,.026,chrome,metal)
     }
     rod(g,[dx,.919,front-.205],[dx,.919,back+.258],.024,chrome)
     const spout=unit(g,x-d*.392,.864,-5.46)
+    b(spout,0,.009,-.22,.293,.216,.055,copper,metal,0,.02)
+    b(spout,0,.009,-.187,.247,.157,.064,storm,metal,0,.017)
     b(spout,0,.01,-.097,.189,.087,.292,chrome,metal,0,.018)
     b(spout,0,-.017,.046,.147,.039,.024,ink,metal)
     for(let j=0;j<5;j++)rod(spout,[(j-2)*.025,-.036,.05],[(j-2)*.022,-.285,.076],.014,0xa4e7ed,enamel)
@@ -159,10 +182,30 @@ function basin(s,v,d,at,z,w,l,i){
     tick(({time})=>{foam.scale.y=1+.362*Math.sin(time*18+i)})
     for(const t of [-1,1]){
       const x0=x+t*.193
+      cyl(g,x0,.727,-5.68,.082,.046,storm,metal,.059,[half,0,0])
       cyl(g,x0,.727,-5.658,.047,.088,chrome,metal,.047,[half,0,0])
-      ring(g,x0,.727,-5.608,.036,.01,storm,metal,0)
+      ring(g,x0,.727,-5.608,.054,.01,t<0?0xae3626:0x16678c,enamel,0,12)
+      for(let j=0;j<3;j++){
+        const a=j*PI*2/3
+        rod(g,[x0,.727,-5.604],[x0+.053*Math.cos(a),.727+.053*Math.sin(a),-5.604],.006,chrome,metal,.006,6)
+      }
+      cyl(g,x0,.727,-5.602,.017,.03,copper,metal,.017,[half,0,0],8)
     }
+    if(i===1)hinokiPail(s,g,x-d*(w/2-.017),Y-.008,front-.185)
   }
+}
+
+// A rinsing pail sits across the two neighbouring coping stones.
+function hinokiPail({turned,rod,ring,box:b},g,x,y,z){
+  turned(g,x,y,z,[[0,0],[.112,0],[.137,.159],[.124,.159],[.102,.015],[0,.015]],0xe8bb75,wood,0,16)
+  for(let j=0;j<16;j++){
+    const a=j*PI/8,c=Math.cos(a),t=Math.sin(a)
+    rod(g,[x+.112*c,y,z+.112*t],[x+.137*c,y+.157,z+.137*t],.002,0x704130,wood,.002,4)
+  }
+  for(const h of [.029,.119])ring(g,x,y+h,z,.113+.15*h,.006,0x97532c,metal,[half,0,0],16)
+  b(g,x,y+.17,z,.192,.029,.279,porcelain,cloth,0,.013)
+  b(g,x,y+.123,z+.141,.192,.106,.026,porcelain,cloth,0,.011)
+  for(const h of [.085,.094])b(g,x,y+h,z+.155,.189,.005,.003,sea,cloth)
 }
 
 function washing(s,v,d,xx,z,outside){

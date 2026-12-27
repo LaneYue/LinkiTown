@@ -162,6 +162,70 @@ export function house(s){
     for(let y of [.31,1.8,3.49,4.91])ring(shell,x,y,y>3?1.4:1.36,.054,.012,brass)
   }
   for(const y of [2.69,5.49])line(shell,[-5.1,y,y>3?1.93:2.276],[5.1,y,y>3?1.93:2.276],.063,ink)
+  elevations(s)
+}
+
+function elevations({shell:g,box:b,cyl,line,ring}){
+  const frame=0x4d3229,zinc=0x516a66
+  // A round lattice window above the entrance, under the deep eave.
+  cyl(g,0,4.28,1.304,.548,.046,0xffce8c,paper,.548,[PI/2,0,0],48)
+  for(const [r,k] of [[.556,.045],[.507,.014]])ring(g,0,4.28,1.346,r,k,frame,wood,0)
+  for(let i=-3;i<=3;i++){
+    const d=i*.133,span=2*Math.sqrt(.51**2-d*d)
+    b(g,d,4.28,1.341,.018,span,.026,cedar)
+    if(i%2===0)b(g,0,4.28+d,1.355,span,.024,.023,frame)
+  }
+  // Paired bamboo blinds, rolled to different heights over the shoji.
+  for(const side of [-1,1]){
+    const x=side*2.97
+    b(g,x,5.23,1.401,2.546,.064,.297,frame)
+    b(g,x,3.536,1.346,2.524,.091,.38,cedar)
+    for(const a of [-1,1]){
+      const xx=x+a*1.09
+      b(g,xx,3.484,1.349,.101,.132,.278,frame)
+      line(g,[xx,3.231,1.184],[xx,3.43,1.45],.058,frame,wood,.058,4)
+      b(g,xx,3.814,1.37,.067,.548,.086,frame)
+      b(g,xx,4.102,1.37,.086,.042,.1,brass,metal)
+      const at=x+a*.573,n=a===side?(side>0?19:11):5
+      for(let j=0;j<n;j++)b(g,at,5.146-j*.038,1.45,1.113,.033,.024,j%3?0xb77f4b:0xcf9b64)
+      line(g,[at-.561,5.1-n*.038,1.464],[at+.561,5.1-n*.038,1.464],.064,oak,wood)
+      for(const v of [-.445,0,.445])b(g,at+v,5.149-n*.019,1.467,.022,n*.038+.14,.017,frame)
+    }
+    // Ridge ends and verge timbers close off the two gables.
+    for(const d of [-1,1]){
+      line(g,[side*4.927,6.571,-1.89],[side*4.927,5.547,-1.89+d*3.469],.098,frame,wood,.098,4)
+    }
+    line(g,[side*5.045,6.853,-1.89],[side*5.298,6.876,-1.89],.109,0x394155,slate,.123)
+    for(let j=-2;j<=2;j++)b(g,side*4.922,6.04-Math.abs(j)*.162,-1.89+j*1.12,.083,1.11-Math.abs(j)*.323,.099,frame)
+    b(g,side*5.017,5.522,-1.896,.337,.127,6.98,frame)
+    b(g,side*5.017,6.86,-1.89,.264,.127,.319,0x374452,slate)
+  }
+  // Rear service bays are screened, with the existing garden window left open.
+  for(const y of [2.887,3.485,5.128,5.459])b(g,0,y,-5.363,9.864,.118,.135,frame)
+  for(const x of [-4.819,-3.905,-1.36,.728,1.948,4.039,4.819])b(g,x,4.143,-5.382,.128,2.721,.141,frame)
+  for(const [x,w] of [[-3.097,3.391],[2.774,3.942]]){
+    for(let i=0;i<5;i++)b(g,x,3.001+i*.099,-5.364,w,.095,.067,i%2?0x774935:0x714733)
+    b(g,x,3.541,-5.491,w,.063,.33,zinc,metal,[-.13,0,0])
+  }
+  for(const [x,w] of [[-2.633,2.37],[2.991,1.933]]){
+    b(g,x,4.303,-5.382,w,1.463,.093,ink)
+    b(g,x,4.307,-5.437,w-.09,1.359,.026,0x756452)
+    for(const a of [-1,1]){
+      const at=x+a*w*.25
+      b(g,at,4.292,-5.46,w*.479,1.384,.031,a>0?0xe5bb89:0xbac4b2,paper)
+      for(let j=-4;j<=4;j++)b(g,at+j*w*.051,4.295,-5.506,.034,1.401,.047,cedar)
+    }
+    for(const y of [3.602,4.515,5.014])b(g,x,y,-5.532,w,.069,.077,frame)
+    for(const a of [-1,0,1])b(g,x+a*w*.486,4.307,-5.514,.068,1.477,.086,frame)
+    b(g,x,5.128,-5.511,w+.209,.081,.429,zinc,metal,[-.194,0,0])
+  }
+  for(let j=0;j<8;j++)b(g,1.335,4.165+j*.093,-5.409,.896,.076,.12,cedar,wood,[-.35,0,0])
+  line(g,[-5.11,5.491,-5.778],[5.11,5.491,-5.778],.067,zinc)
+  for(const x of [-4.684,4.684]){
+    line(g,[x,5.491,-5.77],[x,5.169,-5.45],.045,zinc)
+    line(g,[x,5.169,-5.45],[x,.13,-5.45],.045,zinc)
+    for(const y of [3.076,4.769])ring(g,x,y,-5.45,.048,.012,brass)
+  }
 }
 
 export function shoji(s,g,x,y,z,w,h){

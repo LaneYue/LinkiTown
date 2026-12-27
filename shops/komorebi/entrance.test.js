@@ -80,4 +80,9 @@ test('one pair on a single outer track, no inner door, clear passage and a skyli
     const ray=new T.Raycaster(new T.Vector3(x,1.84,-5),new T.Vector3(0,1,0))
     assert.match(ray.intersectObject(root,true)[0].object.name,/glazing/)
   }
+  // Sight lines through gaps in the timber fins must meet glazing, not a solid tile wall.
+  for(const x of [-4.018,-2.668]){
+    const ray=new T.Raycaster(new T.Vector3(x,5.49,-5.8),new T.Vector3(0,0,1))
+    assert.match(ray.intersectObject(root,true)[0].object.name,/glazing/)
+  }
 })

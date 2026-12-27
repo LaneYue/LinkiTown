@@ -10,19 +10,19 @@ const H=Math.PI/2, UPPER=3.06, STREET=.012
 function finishMap(){
   // Four repeatable height/colour channels: quarter sawn oak, upholstery,
   // variation at larger scales and the small grooves on spun metal.
-  const n=256, bytes=new Uint8Array(n*n*4)
+  const n=512, bytes=new Uint8Array(n*n*4)
   let seed=737
   const next=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
   const noise=Float32Array.from({length:n*n},()=>next()-.5)
-  const rnd=(a,b)=>noise[(a&255)+((b&255)<<8)]
+  const rnd=(a,b)=>noise[(a&(n-1))+(b&(n-1))*n]
   const {cos,sin,floor,PI}=Math
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-    const x=i*PI/128,y=j*PI/128, offset=4*(i+j*n)
+    const x=i*2*PI/n,y=j*2*PI/n, offset=4*(i+j*n)
     const cloud=sin(3*x-2*y)+cos(6*y+.4*sin(x))+cos(y+2*x)
     const curl=sin(11*y+sin(x*3))*.45+sin(y*2+x)*.8+cloud*.3
-    const line=y*31+curl*1.5
-    bytes[offset]=T.MathUtils.clamp(158+35*rnd(floor(i/55),j)+19*sin(line)+11*cos(line*3)+
-      21*rnd(i>>4,j)+21*rnd(i,j)+10*cloud-27*Math.max(0,sin(line*2)-.61),0,255)
+    const line=y*28+curl*1.5+1.8*sin(x+sin(y*4))
+    bytes[offset]=T.MathUtils.clamp(158+35*rnd(floor(i/55),j)+23*sin(line)+11*cos(line*3)+
+      26*rnd(i>>4,j)+21*rnd(i,j)+10*cloud-42*Math.max(0,sin(line*2)-.62),0,255)
     bytes[offset+1]=160+82*rnd(i,j)+27*rnd(i>>1,j>>1)+14*cloud
     bytes[offset+2]=140+24*cloud+26*rnd(i,j)
     bytes[offset+3]=165+31*rnd(1,j)+22*rnd(i,j)
@@ -32,7 +32,7 @@ function finishMap(){
   map.generateMipmaps=true
   map.magFilter=T.LinearFilter
   map.minFilter=T.LinearMipmapLinearFilter
-  map.anisotropy=2;map.needsUpdate=true
+  map.anisotropy=4;map.needsUpdate=true
   return map
 }
 
@@ -86,7 +86,15 @@ function finish(ctx){
         vec2 plank=vec2(p.x+p.z*abs(n.x),p.z*abs(n.y)+p.y*(1.-abs(n.y)));
         if(k>1.5&&k<2.5)plank=vec2(p.y,p.x+p.z*abs(n.x));
         if(k>2.5&&k<3.5)plank=vec2(p.z,p.x*abs(n.y)+p.y*(1.-abs(n.y)));
-        vec4 map=texture2D(grain,plank*vec2(.84,2.0));
+        vec4 map=texture2D(grain,plank*vec2(.62,1.24));
+        // A grazing highlight should break along the cut of the wood.
+        float micro=mix(map.r,map.g,step(3.5,k));
+        float polishDepth=k<.5?0.:k<3.5?.00074:k<4.5?.00054:k<6.5?.00023:.00043;
+        vec3 dpdx=dFdx(p),dpdy=dFdy(p);
+        vec3 grad=cross(dpdy,n)*dFdx(micro)+cross(n,dpdx)*dFdy(micro);
+        vec3 offset=grad*polishDepth/max(length(cross(dpdx,dpdy)),1.e-8);
+        n=normalize(n-clamp(offset,vec3(-.19),vec3(.19)));
+        r=reflect(-view,n);
         float bar=pool(vec2(stride(p.x+4.56,.88)*4.05,(p.z+.43)*2.25));
         float tables=pool(vec2(stride(p.x-2.76,1.68)*2.4,(p.z+.56)*2.12));
         float upper=pool(vec2(stride(p.x+4.45,1.38)*2.3,(p.z+.25)*2.0));
@@ -102,7 +110,7 @@ function finish(ctx){
         float lamp=pool(vec2(stride(q.x+4.45,1.38)*2.4,(q.y+.25)*2.4))*step(.12,r.y);
         float shade=.57+.35*n.y+.115*n.z-.067*n.x;
         shade*=.57+.43*smoothstep(0.,.84,height);
-        vec3 illumination=vec3(.42,.36,.335)+vec3(1.,.758,.49)*light*1.14;
+        vec3 illumination=vec3(.35,.31,.307)+vec3(1.,.731,.457)*light*1.32;
         #ifdef TOWN_LIGHTING
           float nlW=dot(Nw,uSun);
           float visW=townShadowVisibility(vTownWorldPos,Nw,nlW);
@@ -145,12 +153,12 @@ function finish(ctx){
           col+=vec3(.024,.016,.008)*fres*fres;
         }else if(k>3.5&&k<4.5){
           vec4 hide=texture2D(grain,plank*5.);
-          col*=.49+.71*hide.g;
+          col*=.41+.85*hide.g+.14*(map.b-.5);
           float seam=.42+.58*smoothstep(.408,.46,height);
           col*=.76+.23*seam;
           float ripple=.02*hide.b+.08*hide.g;
           float sheen=line(r.y-.53+ripple,125.)+line(r.y+.23-ripple,150.)*.46;
-          col+=vec3(.15,.17,.15)*(.018+fres*fres*.42+polish*.35+sheen*.20)*(.45+hide.g);
+          col+=vec3(.15,.17,.15)*(.012+fres*fres*.67+polish*.28+sheen*.29)*(.45+hide.g);
           col+=vec3(.17,.118,.070)*lamp*.45;
         }else if(k>4.5&&k<5.5){
           float strip=line(abs(r.y+.08)-.53,240.)+.52*line(r.y-.2,310.);
@@ -171,7 +179,7 @@ function finish(ctx){
             col+=uSunColor*specG*townShadowVisibility(vTownWorldPos,Nw,dot(Nw,uSun))*(onTerrace?.9:.35*uDay);
           #endif
         }else if(k>6.5&&k<7.5){
-          col*=.13+1.37*map.r;
+          col*=.036+1.52*map.r;
           col+=vec3(.94,.60,.34)*polish*(.066+.11*fres)*(.4+map.r);
           col+=vec3(.09,.092,.099)*fres*fres;
           col+=vec3(1.,.78,.49)*mix(.75*bulb,.28*lamp,upstairs)*(.55+map.r);
@@ -194,6 +202,15 @@ function finish(ctx){
           #ifdef TOWN_LIGHTING
             if(onTerrace)col=townEvaluateLighting(albedo,vTownWorldPos,Nw,Vw,.66,0.,1.,0.,.22,.12,.24);
           #endif
+        }
+        if(k>.5&&k<8.5){
+          // Reflection of the street-facing mullions in lacquered tables.
+          vec2 hit=vec2(p.x,height)+r.xy*(.96-p.z)/max(.04,r.z);
+          float glass=(1.-smoothstep(4.72,5.56,abs(hit.x)))*(1.-smoothstep(.72,1.23,abs(hit.y-1.6)));
+          float rail=smoothstep(.012,.116,abs(stride(hit.x+.06,1.38)));
+          float viewWindow=smoothstep(.045,.45,r.z)*glass*(.29+.71*rail);
+          float clearcoat=k>6.5&&k<7.5?.111:k>4.5&&k<5.5?.25:.039;
+          col+=mix(vec3(.14,.23,.38),vec3(.68,.84,1.),daylight)*viewWindow*(clearcoat+.24*fres*fres);
         }
         gl_FragColor=vec4(col,1.);
         ${chunks?chunks.fragmentTail:'#include <colorspace_fragment>'}
@@ -520,10 +537,12 @@ export function buildInterior(ctx){
     solid(x,base+(top-base)/2,z,2*r-.04,top-base,2*r-.04)
     return separate('Sonder · '+name,()=>{
       const label=base>1?0x9a6340:0xa4623a
-      profile(x,base,z,[[.001,.012],[.215,.012],[.224,.019],[.213,.032],[.107,.064],
+      profile(x,base,z,[[.001,0],[.215,0],[.224,.019],[.213,.032],[.107,.064],
         [.049,.08],[.035,.094],[.033,top-base-.08],[.125,top-base-.05]],STEEL,METAL,28)
       profile(x,top,z,[[.001,-.049],[r-.017,-.049],[r,-.035],[r,-.010],[r-.009,0],[0,0]],label,SHINE,42)
       ring(x,top-.035,z,r-.001,.003,BRASS,METAL)
+      ring(x,top-.002,z,r-.035,.004,COCOA,WOOD)
+      ring(x,base+.102,z,.034,.005,BRASS,METAL)
     })
   }
 
@@ -534,11 +553,17 @@ export function buildInterior(ctx){
     const mesh=separate('Sonder · '+id,()=>{
       bevel(x,base+.191,z,w-.034,.178,.62,.024,0x995e3c,WOOD)
       bevel(x,base+.341,z,w-.014,.164,.656,.064,PINE,HIDE)
-      bevel(x,base+.632,dz(.275),w-.014,.593,.181,.061,PINE,HIDE,.085*face)
+      // Individually padded channels terminate behind the lumbar roll and share the seat hit mesh.
+      const count=Math.round(w/.19),pitch=(w-.014)/count
+      bevel(x,base+.632,dz(.314),w-.014,.593,.103,.041,0x12382e,HIDE,.085*face)
+      for(let i=0;i<count;i++){
+        const cx=x+(i-(count-1)/2)*pitch
+        bevel(cx,base+.737,dz(.24),pitch-.004,.371,.148,.044,PINE,HIDE,.085*face)
+      }
       bevel(x,base+.516,dz(.166),w-.033,.169,.113,.048,0x1d4e40,HIDE)
       // Contrasting piping is deliberately broken at each cushion joint.
       rod(x-w/2+.044,base+.337,dz(-.331),x+w/2-.044,base+.337,dz(-.331),.008,STITCH,HIDE)
-      rod(x-w/2+.05,base+.879,dz(.218),x+w/2-.05,base+.879,dz(.218),.007,STITCH,HIDE)
+      rod(x-w/2+.05,base+.897,dz(.181),x+w/2-.05,base+.897,dz(.181),.008,STITCH,HIDE)
       for(const s of [-1,1])for(const a of [-1,1])
         disc(x+s*(w*.5-.101),base+.066,dz(a*.22),.037,.132,.037,0x9c9385,METAL)
     })
@@ -547,8 +572,12 @@ export function buildInterior(ctx){
     setSeat(id,mesh,x,base+1.16,z,table,tableMesh)
   }
   function bolster(x,y,z){
-    disc(x,y,z,.207,.516,.207,0x1a493b,HIDE,H)
-    for(const s of [-1,1])ring(x,y,z+.245*s,.103,.006,0x122f2d,HIDE,0)
+    disc(x,y,z,.207,.516,.207,0xb98851,FELT,H)
+    for(const s of [-1,1]){
+      ring(x,y,z+.256*s,.103,.006,0x76573c,HIDE,0)
+      for(const d of [.146,.185])disc(x,y,z+d*s,.21,.018,.21,0xe6d6ad,FELT,H)
+      disc(x,y,z+.259*s,.034,.009,.034,0x73543c,FELT,H)
+    }
   }
 
   // The L bar: a real recessed foot space, fluted oak, narrow brass inlay,

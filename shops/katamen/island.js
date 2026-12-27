@@ -61,7 +61,7 @@ function circleLabel(i){
  * Rebuilt island. Only the east long side is listening furniture;
  * sleeves lie flat on the rest, preserving the view of the folded sculpture.
  */
-export function island(ctx,controls){
+export function island(ctx,controls,spots){
  const root=new T.Group();root.name='katamen-island';ctx.root.add(root)
  const m=surfaceMaps()
  const mats={
@@ -76,6 +76,9 @@ export function island(ctx,controls){
   orange:new T.MeshBasicMaterial({color:0xc38550,vertexColors:true})
  }
  const batches=new Map(),turntables=[],headsets=[],sources=new Map()
+ ctx.lighting?.finish?.(mats.wood,'wood',spots,true)
+ ctx.lighting?.finish?.(mats.rug,'fabric',spots)
+ ctx.lighting?.finish?.(mats.steel,'iron',spots)
  let requestedDeck=-1
  const art=Array.from({length:6},(_,i)=>{
   const map=artwork(i)
@@ -155,16 +158,44 @@ export function island(ctx,controls){
  // Furniture body is below both player eyes and does not swallow deck targets.
  block(0,.0055,-2.16,2.78,.006,3.29,mats.dark)
  block(0,.0085,-2.16,2.75,.008,3.26,mats.rug)
+ for(const sign of [-1,1]){
+  for(const [inset,width,mat] of [[.037,.024,mats.dark],[.067,.009,mats.orange]]){
+   block(sign*(1.375-inset),.013,-2.16,width,.002,3.26-2*inset,mat)
+   block(0,.013,-2.16+sign*(1.63-inset),2.75-2*inset,.002,width,mat)
+  }
+ }
  shadow(0,.017,-2.16,2.59,3.1)
  for(const x of [-.56,.56])for(const y of [-.53,1.32]){
   pillar(x,.376,Z(y),.128,.731,mats.wood,{r1:.122})
   pillar(x,.029,Z(y),.131,.022,mats.wood)
+  pillar(x,.065,Z(y),.130,.033,mats.orange)
+  pillar(x,.663,Z(y),.129,.07,mats.ink)
   shadow(x,.018,Z(y),.62,.59)
  }
  block(0,.792,-2.16,1.58,.155,2.55,mats.wood,.064)
  block(0,.708,-2.16,1.472,.020,2.457,mats.wood,.009)
+ block(0,.654,-2.16,1.281,.086,2.237,mats.ink,.016)
+ block(0,.613,-2.16,1.285,.011,2.241,mats.orange)
  block(.792,.792,Z(.82),.023,.020,1.035,mats.steel,.007)
  fallbackBox(0,.438,-2.16,1.55,.875,2.52)
+ // The street cases face out behind fixed glass. Keep the motorized leaves
+ // clear of the display and reuse the six original sleeves as framed prints.
+ for(const side of [-1,1]){
+  const x=side*2.18
+  fallbackBox(x,.32,1.858,1.902,.64,.428)
+  block(x,.297,1.858,1.784,.524,.368,mats.wood,.012)
+  block(x,.564,1.858,1.902,.056,.428,mats.wood,.016)
+  block(x,.537,2.045,1.78,.014,.025,mats.orange)
+  for(let i=-1;i<=1;i++){
+   const px=x+i*.569,slot=i+1+(side>0?3:0)
+   block(px,.286,2.049,.548,.407,.018,mats.ink)
+   block(px,.287,2.061,.516,.384,.018,mats.wood)
+   block(px,.816,1.946,.420,.444,.03,mats.ink)
+   block(px,.817,1.964,.396,.409,.01,mats.paper)
+   place(new T.PlaneGeometry(.362,.362),art[slot],[px,.817,1.970])
+   block(px,.611,1.943,.45,.035,.09,mats.wood)
+  }
+ }
  // Exact coordinate proportions from the approved front view, now with sheet thickness.
  const lighterSteel=new T.MeshBasicMaterial({map:m.metal,color:0xefece3,vertexColors:true})
  const steelWeb=new T.MeshBasicMaterial({map:m.metal,color:0xbbc5ca,vertexColors:true})
@@ -292,6 +323,13 @@ export function island(ctx,controls){
   block(x,level+.057,z,.517,.005,.376,finish,.003)
   for(const a of [-1,1])for(const b of [-1,1])pillar(x+.247*a,level+.007,z+.17*b,.029,.014,mats.ink)
   const X=x-.075
+  // Recessed pitch fader, speed selector and a metal collar at the tonearm.
+  block(x+.247,level+.060,z+.004,.036,.004,.227,mats.ink)
+  for(let i=-4;i<=4;i++)block(x+.217,level+.061,z+.004+i*.024,i?.012:.021,.003,.003,mats.paper)
+  block(x+.247,level+.068,z+.004,.056,.015,.020,mats.steel)
+  for(const s of [-1,1])pillar(x+.105+s*.023,level+.064,z+.158,.014,.012,mats.ink,{segments:12})
+  pillar(x+.171,level+.068,z-.134,.045,.020,mats.ink)
+  pillar(x+.171,level+.081,z-.134,.039,.007,mats.orange)
   const spin=new T.Group();spin.position.set(X,level+.078,z);spin.name='katamen-deck-spin-'+id;root.add(spin)
   pillar(0,-.004,0,.160,.023,mats.steel,{separate:true,parent:spin})
   const matDisc=pillar(0,.009,0,.156,.009,mats.dark,{separate:true,name:'island-deck-'+id,parent:spin,segments:56})

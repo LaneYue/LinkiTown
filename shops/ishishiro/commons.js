@@ -4,7 +4,7 @@ import * as T from 'three'
 import {mark,bagPrint} from './identity.js'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
-import {oakMaterial,glazing} from './finishes.js'
+import {oakMaterial,glazing,spots} from './finishes.js'
 import {PRERINSE_SECONDS,awaitingPickup} from './wash.js'
 
 const saturate=x=>Math.max(0,Math.min(1,x))
@@ -60,8 +60,8 @@ function roundedBoard(p,x,y,z,w,d,h,r,c){
   bake(p,g,x,y-h/2,z,c)
 }
 // The shelf, both serving points and the foreground use the same profiles.
-function turned(p,x,y,z,profile,color){
-  bake(p,new T.LatheGeometry(profile.map(([r,h])=>new T.Vector2(r,h)),40),x,y,z,color)
+function turned(p,x,y,z,profile,color,segments=28){
+  bake(p,new T.LatheGeometry(profile.map(([r,h])=>new T.Vector2(r,h)),segments),x,y,z,color)
 }
 function cup(p,x,y,z,level=3){
   // Folded foot, double wall with a rolled lip, and a slipped kraft sleeve.
@@ -310,6 +310,7 @@ export function buildCommons(ctx,controls){
   const root=new T.Group(); root.name='ishishiro-commons';ctx.root.add(root)
   const staticParts=[],glassParts=[]
   const solid=new T.MeshBasicMaterial({vertexColors:true})
+  ctx.lighting?.finish?.(solid,'paint',spots)
   const glass=glazing(),veneer=[],shadows=[]
   function wood(x,y,z,w,h,d,color,vertical=h>Math.max(w,d)){
     box(veneer,x,y,z,w,h,d,color)
@@ -322,7 +323,7 @@ export function buildCommons(ctx,controls){
     geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
   }
   function shade(x,y,z,w,d,strength=.36){
-    const geo=new T.PlaneGeometry(w,d,10,10).rotateX(-PI/2).translate(x,y,z)
+    const geo=new T.PlaneGeometry(w,d,6,6).rotateX(-PI/2).translate(x,y,z)
     const uv=geo.attributes.uv,alpha=[]
     for(let i=0;i<uv.count;i++){
       const u=uv.getX(i)*2-1,v=uv.getY(i)*2-1
@@ -382,6 +383,32 @@ export function buildCommons(ctx,controls){
   for(const x of [-.489,.489])for(const z of [-3.333,-1.537])shade(x,.027,z,.213,.208,.33)
   fixed(0,.362,-2.435,1.065,.724,1.89)
   let ci=1;for(const z of [-2.985,-1.887])for(const side of [-1,1])pivotChair(ci++,side,z)
+  // A small reading stack and a glazed bud vase in the shared centre of
+  // the table. Keep the seats, the sightline across them and the ends clear.
+  shade(.041,.777,-2.33,.63,.61,.41)
+  for(let i=0;i<3;i++){
+    const x=.089-i*.012,y=.778+i*.023,z=-2.204+i*.012,turn=.14-i*.124
+    const cover=[0x87462e,0x335552,0xc4b088][i]
+    box(staticParts,x,y,z,.283,.003,.326,cover,0,turn)
+    box(staticParts,x,y+.011,z,.276,.019,.321,0xe5d8bd,0,turn)
+    box(staticParts,x,y+.021,z,.283,.003,.326,cover,0,turn)
+  }
+  box(staticParts,.067,.848,-2.181,.226,.003,.171,C.seal,0,-.108)
+  for(let i=0;i<3;i++)box(staticParts,.034,.849,-2.054-i*.010,.136,.003,.004,0x614638,0,-.108)
+  const vaseX=-.082,vaseZ=-2.654
+  shade(vaseX,.777,vaseZ,.281,.244,.49)
+  turned(staticParts,vaseX,.776,vaseZ,[[0,0],[.055,0],[.073,.026],[.066,.106],[.035,.138],[.031,.212],[.023,.214],[.021,.155]],0x467778,16)
+  ring(staticParts,vaseX,.985,vaseZ,.03,.003,0xae9c76,PI/2,16)
+  for(let i=0;i<5;i++){
+    const dir=i*2.36,dx=Math.sin(dir),dz=Math.cos(dir),h=.179+.037*i
+    const stem=t=>[vaseX+dx*t*t*.148,.966+h*t,vaseZ+dz*t*t*.148]
+    tube(staticParts,[stem(0),stem(.5),stem(1)],.0028,0x666e49,4)
+    for(let j=0;j<3;j++){
+      const [x,y,z]=stem(.4+j*.236),angle=dir+(j%2?1:-1)
+      const leaf=new T.OctahedronGeometry(1).scale(.023,.004,.054).rotateX(-.52)
+      bake(staticParts,leaf,x+.033*Math.sin(angle),y+.019,z+.033*Math.cos(angle),j%2?0x74834a:0x4b6d53,0,angle,0)
+    }
+  }
   // The left window bench is also the laundry starter station: canvas tote and paired plimsolls.
   roundedBoard(staticParts,-3.00,.449,.637,2.11,.385,.057,.033,C.oakHi)
   for(const x of [-3.874,-2.125]){
@@ -436,6 +463,7 @@ export function buildCommons(ctx,controls){
   roundedBoard(tote,-2.574,.492,.609,.569,.347,.034,.048,0x708987)
   basket(tote,-2.58,.509,.62)
   const starter=target(tote,'commons-laundry-bag',()=>controls.takeBag())
+  starter.userData.moving=true
   function canvasCloth(mesh){
     const geometry=mesh.geometry,p=geometry.attributes.position,n=geometry.attributes.normal,uv=[]
     for(let i=0;i<p.count;i++){
@@ -481,6 +509,35 @@ export function buildCommons(ctx,controls){
     box(staticParts,x,.205,-5.009,.029,.033,.44,C.silver)
   }
   fixed(-.575,.43,-5.006,4.13,.86,.61)
+  // Return baskets tuck below the right half. Three stacks of folded linen
+  // and pump bottles use the otherwise idle end beside the carts.
+  wood(.409,.174,-5.012,1.83,.037,.516,0xc5996c)
+  for(let i=0;i<3;i++){
+    const x=-.193+i*.598
+    box(staticParts,x,.362,-5.002,.524,.327,.425,i===1?0x68857e:0xc2bba3)
+    box(staticParts,x,.528,-5.002,.548,.033,.446,i===1?0x8ea49a:0xe7deca)
+    box(staticParts,x,.441,-4.783,.133,.035,.019,0x494d46)
+    for(let j=0;j<4;j++)box(staticParts,x,.257+j*.037,-4.786,.442,.013,.011,i===1?0x516c69:0x9c9889)
+  }
+  for(let i=0;i<2;i++){
+    const x=-2.344+i*.404
+    shade(x,.93,-5.007,.535,.494,.34)
+    for(let j=0;j<4-i;j++){
+      const y=.963+j*.061,dx=x+.009*Math.sin(j*4+i)
+      const tint=[0xe5d4b1,0xa5b5b1,0x789c96,0xf6ecda][(j+i)%4]
+      bake(staticParts,new RoundedBoxGeometry(.374,.064,.336,1,.021),dx,y,-5.013,tint)
+      box(staticParts,dx,y-.008,-4.844,.331,.006,.003,0x837c70)
+      for(const off of [.085,.108])box(staticParts,dx+off,y,-4.843,.012,.047,.005,j===3?C.seal:C.chalk)
+    }
+  }
+  for(let i=0;i<2;i++){
+    const x=-1.603+i*.153,z=-5.147+i*.046
+    turned(staticParts,x,.929,z,[[0,0],[.048,0],[.058,.016],[.058,.188],[.023,.216],[.023,.246]],i?0x936644:C.chalk,14)
+    cylinder(staticParts,x,1.176,z,.025,.025,.039,C.ink)
+    box(staticParts,x+.029,1.212,z,.105,.016,.028,C.ink)
+    cylinder(staticParts,x,1.121,z,.059,.059,.035,i?C.milk:C.teal)
+    cylinder(staticParts,x,1.198,z,.009,.009,.021,C.silver)
+  }
   const updateMachineBoard=makeMachineBoard(root,staticParts,controls,ctx)
   const folding=[]
   roundedBoard(folding,-.58,.937,-4.983,.996,.453,.020,.025,0x9baca7)
@@ -575,6 +632,46 @@ export function buildCommons(ctx,controls){
   for(const y of [1.455,1.832,2.679])wood(3.895,y,-2.776,.411,.045,1.78,C.oakHi)
   box(staticParts,3.755,1.801,-2.776,.012,.016,1.695,0xffdeb0) // warm concealed shelf edge
   for(const z of [-3.210,-2.34])wood(3.685,2.265,z,.045,.793,.843,C.oak,true)
+  for(const z of [-2.86,-2.695]){
+    rod(staticParts,[3.624,1.974,z],[3.624,2.199,z],.009,0xb69057)
+    for(const y of [1.981,2.192])rod(staticParts,[3.623,y,z],[3.674,y,z],.011,0x907044)
+  }
+  // Two shallow spun shades over the service side of the bar. Drop the
+  // second pendant slightly to make the two separate serving levels legible.
+  for(const [z,y] of [[-1.49,2.09],[-.466,2.018]]){
+    const x=3.195
+    cylinder(staticParts,x,2.91,z,.066,.066,.041,C.ink)
+    rod(staticParts,[x,2.909,z],[x,y+.145,z],.005,C.black)
+    cylinder(staticParts,x,y+.142,z,.03,.03,.119,0xbd894e)
+    turned(staticParts,x,y,z,[[.206,0],[.213,.009],[.199,.038],[.105,.102],[.041,.117],[.036,.137],[0,.137]],0x316662)
+    cylinder(staticParts,x,y+.003,z,.202,.202,.012,0xffdea3,28)
+    ring(staticParts,x,y+.004,z,.21,.005,0xbe894d,PI/2,28)
+    oval(staticParts,x,y,z,.044,.043,.044,0xffecc5)
+  }
+  // Grinder, glass bean hopper, dosing chute and sealed tins behind the
+  // pastry case. These are wholly on the counter, clear of both order cards.
+  const grinderX=3.802,grinderZ=-1.109
+  shade(grinderX,1.003,grinderZ,.547,.464,.49)
+  roundedBoard(staticParts,grinderX,1.027,grinderZ,.408,.293,.052,.04,C.ink)
+  cylinder(staticParts,grinderX+.057,1.232,grinderZ,.113,.111,.367,0x54726a,24)
+  for(const [y,r,h,col] of [[1.419,.119,.025,C.ink],[1.446,.11,.027,C.al],[1.47,.085,.023,C.black],[1.698,.137,.025,C.ink]])
+    cylinder(staticParts,grinderX+.057,y,grinderZ,r,r,h,col,24)
+  cylinder(glassParts,grinderX+.057,1.583,grinderZ,.133,.068,.214,0xb4c3bc,24)
+  cylinder(staticParts,grinderX+.057,1.542,grinderZ,.107,.064,.137,0x4d3323,24)
+  for(let i=0;i<22;i++){
+    const a=i*2.4,r=.018*Math.sqrt(i)
+    const bean=new T.IcosahedronGeometry(1).scale(.014,.008,.01)
+    bake(staticParts,bean,grinderX+.057+r*Math.sin(a),1.611+.009*Math.sin(i),grinderZ+r*Math.cos(a),i%2?0x76503b:0x573828,0,a)
+  }
+  box(staticParts,grinderX-.089,1.351,grinderZ,.112,.06,.074,C.ink)
+  cylinder(staticParts,grinderX-.128,1.282,grinderZ,.029,.021,.094,C.silver)
+  turned(staticParts,grinderX-.129,1.053,grinderZ,[[0,0],[.047,0],[.057,.123],[.053,.124],[.041,.019],[0,.019]],0x8e9999)
+  for(let i=0;i<3;i++){
+    const x=4.007,z=-1.732+i*.179
+    cylinder(staticParts,x,1.149,z,.082,.082,.29,i===1?C.seal:0x9e6f48,20)
+    cylinder(staticParts,x,1.287,z,.085,.085,.031,C.oakHi)
+    box(staticParts,x-.081,1.14,z,.006,.082,.076,0xe1d7bd)
+  }
   box(staticParts,3.888,1.634,-2.774,.387,.322,.026,C.oakHi)
   amberWash(root,4.004,1.64,-2.774,1.68,.33)
   for(let i=0;i<5;i++){
@@ -783,7 +880,9 @@ export function buildCommons(ctx,controls){
   for(const z of [-2.987,-2.792])shade(3.116,1.030,z,.158,.158,.63)
   shade(-2.58,.511,.62,.57,.343,.5)
   shade(-.58,.930,-4.983,1.18,.529,.37)
-  finish(veneer,'commons-oak',oakMaterial())
+  const oak=oakMaterial()
+  ctx.lighting?.finish?.(oak,'wood',spots)
+  finish(veneer,'commons-oak',oak)
   const contacts=new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false})
   finish(shadows.splice(0),'commons-contact',contacts)
   function foodShadow(x,y,z){

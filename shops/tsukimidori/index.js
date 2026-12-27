@@ -36,7 +36,7 @@ export function createShop(ctx) {
     }};
   }
   ctx.state.seatId=null;
-  const host=drawingTools()
+  const host=drawingTools(ctx.lighting)
   const {T,batch,paint,texture,plane,box:b,shape,cylinder:cy,rod,glow,cube,sphere}=host;
   const X=0, Z=0, Y=0, PI=Math.PI;
   const dark=0x30202a,beam=0x57302a,cedar=0x88482d,bronze=0x93603e,oak=0xc58044,
@@ -65,6 +65,7 @@ export function createShop(ctx) {
   const seats=[];
   function seatPad(id,x,y,z,geometry,color,view){
     const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial({color}));
+    host.finish(mesh.material,'lacquer')
     if(id.startsWith('bar-'))mesh.scale.x=aspect;
     mesh.name='座位 '+id;mesh.position.set(x,y,z);shop.add(mesh);
     seats.push({id,x,z,mesh,color,view});
@@ -110,6 +111,7 @@ export function createShop(ctx) {
   }
   function vertical(text,fg='#382025'){return (c,w,h)=>[...text].forEach((ch,i)=>label(c,ch,w/2,h*(i+.5)/text.length,Math.min(w*.79,h/text.length*.86),fg))}
   const glowAt=(x,y,z,w,h,a=.36,color=0xff9034)=>glow(x,y,z,w,h,color,a)
+  const endTile=new T.CircleGeometry(1,9);
   function roof(width,depth,base,rise,z,awning=false){
     const angle=Math.atan2(rise,depth),length=Math.hypot(depth,rise);
     for(const dir of awning?[1]:[-1,1]){
@@ -117,7 +119,11 @@ export function createShop(ctx) {
       block(0,base+rise/2,mid,width,.115,length,tile,dir*angle);
       for(let i=0;i<=Math.floor(width/.172);i++){
         const x=-width/2+.04+i*.172;
-        rod(x,base+rise+.063,z,x,base+.063,z+dir*depth,.043,i%3?slate:0x49516a)
+        rod(x,base+rise+.063,z,x,base+.063,z+dir*depth,.043,[0x49516a,slate,0x5a6377,0x505971][i%4]);
+        // Disc ends cap the channels over the gutter.
+        const facing=[0,dir>0?0:PI,0];
+        shape(endTile,x,base+.07,z+dir*(depth+.018),.058,.058,1,0x404962,false,facing);
+        shape(endTile,x,base+.07,z+dir*(depth+.023),.035,.035,1,slate,false,facing)
       }
       for(let i=1;i<=Math.round(depth/.32);i++){
         const k=i/Math.round(depth/.32);
@@ -128,8 +134,17 @@ export function createShop(ctx) {
       for(let i=-8;i<=8;i++)block(i*.33,base-.088,z+dir*(depth-.25),.083,.085,.52,beam,dir*angle)
     }
     if(!awning){
-      rod(-width/2,base+rise+.09,z,width/2,base+rise+.09,z,.125,slate);
+      const crest=base+rise;
+      b(0,crest+.124,z,width,.178,.237,0x8d8d91);
+      for(let i=0;i<3;i++)b(0,crest+.09+i*.069,z,width,.044,.29,0x3e475b);
+      rod(-width/2,crest+.246,z,width/2,crest+.246,z,.101,slate);
+      for(let j=-8;j<=8;j++)b(j*.35,crest+.19,z,.027,.28,.313,0x343951);
       for(let side of [-1,1]){
+        const x=side*(width/2-.05);
+        b(x,crest+.126,z,.17,.31,.48,tile);
+        for(const dir of [-1,1])rod(x-side*.092,crest+.173,z+dir*.204,x+side*.104,crest+.173,z+dir*.204,.104,slate);
+        rod(x-side*.1,crest+.317,z,x+side*.122,crest+.317,z,.166,0x404962);
+        rod(x+side*.117,crest+.317,z,x+side*.141,crest+.317,z,.109,slate);
         const tri=new T.Shape();tri.moveTo(-4,0);tri.lineTo(4,0);tri.lineTo(0,1.5);tri.closePath();
         shape(new T.ExtrudeGeometry(tri,{depth:.1,bevelEnabled:false}),side*2.65,5.99,-4,1,1,1,0x87716a,false,[0,side*PI/2,0]);
         for(let dir of [-1,1])block(side*(width/2-.035),base+rise/2,z+dir*depth/2,.115,.2,length+.08,0x51404a,dir*angle)
@@ -154,16 +169,62 @@ export function createShop(ctx) {
       rod(side*2.82,5.72,.18,side*2.82,5.8,.39,.05,slate)
     }
     roof(6.04,4.36,5.865,1.635,-4);
+    // Reed screens roll up under the lintel. Keep the sash visible below.
+    function screen(x,y,z,w,rows){
+      for(let i=0;i<rows;i++)b(x,y-i*.042,z,w,.039,.027,[0xab7440,0x935c34,0xc18d51][i%3]);
+      const end=y-rows*.042;
+      rod(x-w/2-.024,end,z,x+w/2+.024,end,z,.052,0x855034);
+      for(let d of [-.4,-.26,.26,.4]){
+        b(x+d*w,(y+end)/2,z,.014,y-end+.04,.035,beam);
+        b(x+d*w,end,z,.023,.095,.104,beam)
+      }
+    }
     // Upper shutters, shoji and a narrow metal railing.
+    const leaf=new T.SphereGeometry(1,5,4);
     for(let x of [-1.5,1.1]){
       b(x,4.68,.035,1.95,1.45,.14,dark,true);
       b(x,4.68,.115,1.8,1.29,.025,x>0?0xe99e61:0x394465);
+      const paper=texture(512,320,(c,w,h)=>{
+        const g=c.createRadialGradient(w*.39,h*.51,12,w*.39,h*.51,w*.68);
+        g.addColorStop(0,x>0?'#ffdb87':'#66758a');
+        g.addColorStop(1,x>0?'#ac5936':'#222338');
+        paint(c,g,0,0,w,h);
+        for(let i=0;i<h;i+=3)paint(c,'#49322b10',0,i,w,1)
+      });
+      if(paper)plane(paper,x,4.68,.13,1.8,1.29);
+      screen(x,5.36,.211,1.885,x<0?12:5);
       for(let j=-4;j<=4;j++)b(x+j*.21,4.68,.14,j===0?.067:.022,1.32,.038,0x342533);
       for(let y of [4.36,4.92])b(x,y,.158,1.89,.031,.03,dark);
       b(x,3.95,.19,2.05,.11,.44,beam,true);
       for(let y of [4.09,4.52])b(x,y,.38,1.97,.041,.047,iron);
-      for(let j=-7;j<=7;j++)b(x+j*.137,4.23,.38,.018,.56,.019,iron)
+      for(let j=-7;j<=7;j++)b(x+j*.137,4.23,.38,.018,.56,.019,iron);
+      const cx=x+(x>0?.45:-.45);
+      b(cx,4.11,.258,.817,.199,.193,0x834936);
+      b(cx,4.21,.258,.85,.044,.221,0xb26e4b);
+      for(let i=0;i<30;i++){
+        const u=cx+.333*Math.sin(i*7.7),v=4.28+.154*Math.sin(i*1.1)**2;
+        const tilt=.89*Math.sin(i*5);
+        shape(leaf,u,v-.037,.27+.085*Math.cos(i*3),.048,.124,.041,
+          [0x547449,0x425a38,0x849254,0x3b6246][i%4],false,[0,0,tilt]);
+        if(i%5===0)shape(leaf,u,v+.037,.352,.039,.05,.036,i%2?0xffc598:0xd85840)
+      }
     }
+    // Timber brackets and shallow copper hoods protect the service windows.
+    for(let x of [-1.58,1.25]){
+      b(x,3.962,-8.149,1.528,.099,.302,cedar);
+      block(x,5.293,-8.269,1.649,.078,.589,0x47635f,-.216);
+      b(x,5.236,-8.543,1.666,.098,.054,0x314442);
+      for(let s of [-1,1]){
+        b(x+s*.681,5.202,-8.234,.067,.075,.467,beam);
+        rod(x+s*.681,4.971,-8.078,x+s*.681,5.187,-8.411,.031,cedar)
+      }
+      for(let y of [4.27,4.68])b(x,y,-8.144,1.306,.032,.03,dark);
+      screen(x,5.155,-8.193,1.27,x>0?9:5)
+    }
+    for(let x of [-2.59,-.21,2.58])b(x,4.561,-8.038,.106,2.69,.1,0x462e2c);
+    cy(2.58,2.735,-8.165,.056,5.47,slate);
+    rod(2.58,5.45,-8.165,2.58,5.855,-8.339,.056,slate);
+    for(let y of [.45,1.92,3.45,4.91])cy(2.58,y,-8.165,.072,.047,iron);
     glowAt(1.13,4.73,.26,3.4,2.55,.24);
     // Keep static jambs and glazing outside the sliding panel's passage.
     solid((left-2.75)/2,1.21,-.09,2.75+left,2.42,.18,beam);
@@ -179,6 +240,7 @@ export function createShop(ctx) {
     const glass=board(1.065,1.418,.009,3.18,1.44,'#98bbd2',(c,w,h)=>{
       for(let i=0;i<390;i++)paint(c,'#fff',w*rand(),h*rand(),1.9,rand()**5*92+2)
     },0,.108);glass.material.side=T.DoubleSide;
+    host.finish(glass.material,'glass')
     roof(5.82,.75,2.58,.38,-.035,true);
     b(0,2.474,.46,5.61,.1,.11,beam,true);
     for(let x of [-2.42,-.44,1.2,2.43]){
@@ -245,6 +307,23 @@ export function createShop(ctx) {
   });
   const props=group(shop,'Street furniture');
   batch(props,()=>{
+    // Three ribbed washi shades under the eave share one turned profile.
+    const shade=new T.LatheGeometry([[.085,-.199],[.137,-.146],[.155,-.063],[.155,.063],[.137,.146],[.085,.199]]
+      .map(([r,y])=>new T.Vector2(r,y)),18);
+    for(let x of [.383,1.272,2.161]){
+      const z=.46,y=2.101;
+      cy(x,2.367,z,.012,.151,iron);
+      shape(shade,x,y,z,aspect,1,1,0xffce78);
+      for(let d of [-1,1]){
+        b(x,y+d*.2,z,.128,.039,.184,dark);
+        for(let j=1;j<=3;j++){
+          const r=[0,.158,.151,.137][j];
+          shape(new T.CylinderGeometry(1,1,1,16,1,true),x,y+d*j*.048,z,r*aspect,.009,r,0xb87940)
+        }
+      }
+      board(x,y,z+.158,.128,.184,null,(c,w,h)=>mark(c,w/2,h/2,43)).material.color.setHex(0x582b22);
+      glowAt(x,y,z+.176,.746,.938,.41)
+    }
     const boardX=-2.4;
     rod(doorX-.96,2.455,.27,doorX+.96,2.455,.27,.026,bronze);
     for(let [x,z,w,d] of [[boardX,.67,1.42,1.3],[2.146,.49,1.44,.98],[.24,.33,1.34,1.3],[-4.09,.61,.91,.87],[2.96,.61,.91,.87]])host.shade(x,-.026,z,w,d,.83);
@@ -296,6 +375,40 @@ export function createShop(ctx) {
   let reader;
   const room=group(shop,'一階');
   batch(room,()=>{
+    // Vary grain and joints independently of the seeded food and plants.
+    function planks(x,y,z,w,d,n,floor=false){
+      const map=texture(floor?640:384,640,(c,u,v)=>{
+        const step=u/n;
+        paint(c,floor?'#321f20':'#af612d',0,0,u,v);
+        for(let i=0;i<n;i++){
+          const offset=i*step;
+          paint(c,(floor?['#724736','#76503a','#673c30','#5e392e']:['#d98b4a','#e59c57','#edaa62'])[i%(floor?4:3)],offset,0,step-1,v);
+          const knot=130+(i*153)%373;
+          if(floor)paint(c,'#311f1d99',offset,knot+79,step,1);
+          for(let k=1;k<step;k+=1.3+1.08*Math.sin(i+k*2.11)**2){
+            c.beginPath();
+            for(let j=0;j<=v;j+=8){
+              const wave=.55*Math.sin(j*.031+i+k*.18)+.45*Math.sin(j*.018+i+k*.1);
+              const sway=wave*(.59+2.54*Math.exp(-(((j-knot)/34)**2)));
+              c.lineTo(offset+k+sway,j)
+            }
+            c.strokeStyle=Math.sin(k*6.3+i)>0?'#45191515':'#fff6ae0e';c.stroke()
+          }
+        }
+        const g=c.createLinearGradient(0,0,u,0);
+        g.addColorStop(0,floor?'#180e1abe':'#621d1940');g.addColorStop(.57,'#ffa84606');
+        g.addColorStop(1,floor?'#180e1a92':'#ffefb24d');paint(c,g,0,0,u,v)
+      });
+      if(map){
+        const top=plane(map,x,y,z,w,d)
+        top.rotation.x=-PI/2
+        host.finish(top.material,'wood',true)
+      }
+    }
+    planks(.004,.0085,-4,5.152,7.92,28,true);
+    planks(-.745,1.093,-3.48,.689,3.938,3);
+    b(-.398,1.032,-3.48,.012,.012,3.937,0xffc076);
+    b(-.398,.991,-3.48,.012,.023,3.937,0x9b5031);
     for(let side of [-1,1]){
       b(side*2.556,1.81,-4,.026,1.86,7.67,0xb67b53);
       for(let i=0;i<6;i++)b(side*2.518,1.446,-.226-i*1.454,.098,2.867,.105,beam)
@@ -323,33 +436,70 @@ export function createShop(ctx) {
     cy(-2.28,2.69,-2.58,.174,.3,slate);
     b(-2.235,1.024,-2.58,.413,.202,1.219,iron,true);
     glowAt(-2,1.48,-2.634,1.51,1.35,.43);
+    // Small iron pans hang on the clear wall before the grill.
+    rod(-2.467,2.061,-.393,-2.467,2.061,-1.509,.019,bronze);
+    for(let z of [-.414,-1.477])rod(-2.547,2.061,z,-2.467,2.061,z,.024,bronze);
+    const panRim=new T.TorusGeometry(1,.057,4,22);
+    for(let [z,r] of [[-.575,.136],[-.938,.166],[-1.302,.153]]){
+      rod(-2.467,2.061,z,-2.423,2.007,z,.011,0xeeb660);
+      rod(-2.423,2.011,z,-2.423,1.76,z,.027,0x78412b);
+      cy(-2.423,1.788,z,.029,.043,0xc28750);
+      rod(-2.423,1.766,z,-2.423,1.638,z,.018,slate);
+      rod(-2.463,1.595,z,-2.389,1.595,z,r,iron);
+      rod(-2.389,1.595,z,-2.381,1.595,z,r*.74,0x40404e);
+      shape(panRim,-2.389,1.595,z,r,r,r,slate,false,[0,PI/2,0])
+    }
     function setTable(x,y,z){
-      cy(x,y+.052,z,.037,.104,0x371e1c);cy(x,y+.121,z,.02,.05,0xe55429);
-      b(x,y+.013,z+.121,.154,.025,.065,cream);
-
+      b(x,y+.006,z+.05,.175,.014,.241,0x632d20);
+      cy(x,y+.059,z,.041,.093,0x35191a);
+      cy(x,y+.058,z,.042,.039,cream);
+      shape(new T.CylinderGeometry(.021,.04,.034,12),x,y+.118,z,1,1,1,0x482321);
+      cy(x,y+.149,z,.026,.031,0xcb4025);b(x+.022,y+.159,z,.042,.012,.018,0xb1391e);
+      b(x,y+.023,z+.121,.154,.025,.065,cream);
+      for(let d of [-1,1])b(x+d*.051,y+.036,z+.121,.006,.003,.063,0xa86742)
     }
     function lamp(x,z,h){
       cy(x,(2.83+h)/2,z,.009,2.83-h,iron);cy(x,h+.08,z,.048,.144,bronze);
       shape(new T.CylinderGeometry(.052,.184,.15,16),x,h,z,1,1,1,0x9e5332);
       cy(x,h-.078,z,.174,.022,cream);ball(x,h-.086,z,.066,.062,.066,cream);glowAt(x,h-.147,z,1.6,1.29,.61)
     }
+    const piping=new T.TorusGeometry(.169,.006,4,20);
+    const footrest=new T.TorusGeometry(.154,.011,5,16);
+    const cushion=new T.LatheGeometry([[0,-.042],[.156,-.042],[.17,-.027],[.17,.012],[.16,.031],[.139,.039],[0,.042]]
+      .map(([r,y])=>new T.Vector2(r,y)),20);
+    const pad=new T.Shape();
+    pad.moveTo(-.177,-.19);pad.lineTo(.177,-.19);pad.quadraticCurveTo(.188,-.19,.188,-.179);
+    pad.lineTo(.188,.179);pad.quadraticCurveTo(.188,.19,.177,.19);pad.lineTo(-.177,.19);
+    pad.quadraticCurveTo(-.188,.19,-.188,.179);pad.lineTo(-.188,-.179);pad.quadraticCurveTo(-.188,-.19,-.177,-.19);
+    const diningPad=new T.ExtrudeGeometry(pad,{depth:.04,bevelThickness:.014,bevelSize:.014,bevelSegments:2,curveSegments:3}).center().rotateX(-PI/2);
     for(let i=0;i<6;i++){
       const z=-1.88-i*.62;
-      seatPad('bar-'+i,-.17,.688,z,new T.CylinderGeometry(.17,.17,.084,20),0xc7442d,
+      seatPad('bar-'+i,-.17,.688,z,cushion,0xb53929,
         {eye:1.50,look:[-.936,1.25,z-.138]});
       prop('丸椅子 '+i,-.17,0,z,()=>{
         cy(0,.633,0,.164,.04,0x562822);
+        cy(0,.63,0,.166,.011,0xcc8e52);
+        shape(piping,0,.699,0,1,1,1,0x762525,false,[PI/2,0,0]);
+        shape(footrest,0,.221,0,1,1,1,0xa8734e,false,[PI/2,0,0]);
         for(let j=0;j<4;j++){
           const x=Math.sin(j*PI/2+.78),d=Math.cos(j*PI/2+.78);
           rod(x*.116,.636,d*.116,x*.174,.01,d*.174,.018,iron)
+          cy(x*.172,.042,d*.172,.021,.061,0x493536)
         }
       });
+      b(-.684,1.094,z,.411,.002,.471,0x763527);
+      for(const d of [-1,1])b(-.684,1.095,z+d*.206,.405,.001,.009,0xe5af6a);
       prop('卓上セット '+i,-.975,0,z+.087,()=>setTable(0,1.097,0));
       if(i%2===0)lamp(-.769,z-.21,2.15)
     }
     for(let i=0;i<2;i++){
       let z=-1.655-i*2.35,x=1.83;
       b(x,.702,z,.65,.078,.65,0xe29c59,true);
+      planks(x,.742,z,.648,.648,5);
+      b(x,.651,z,.609,.031,.611,0x793b29);
+      b(x,.639,z,.597,.014,.601,0xd9974a);
+      b(x,.091,z,.183,.032,.183,bronze);
+      host.shade(x,.012,z,.881,.948,.89);
       // Leave the whole plate area clear of v1's vertical sight blockers.
       barrier(x+.305,z,.04,.63);
       for(const side of [-1,1])barrier(x-.28,z+side*.283,.096,.069);
@@ -357,14 +507,23 @@ export function createShop(ctx) {
       prop('卓上セット 窓 '+i,x+.26,0,z,()=>setTable(0,.743,0));lamp(x,z,2.116);
       for(let d of [-1,1]){
         const q=z+d*.584;
-        seatPad('table-'+i+'-'+d,x,.451,q,new T.BoxGeometry(.412,.068,.416),cedar,
+        seatPad('table-'+i+'-'+d,x,.451,q,diningPad,0xa93725,
           {eye:1.34,look:[1.606,.903,z-.173]});
+        b(x,.412,q,.412,.037,.416,cedar);
+        for(let k of [-1,1]){
+          b(x+k*.202,.442,q,.004,.006,.362,0x772e21);
+          b(x,.442,q+k*.204,.358,.006,.004,0x772e21)
+        }
+        b(x,.93,q+d*.174,.419,.055,.059,0x693724);
         barrier(x,q+d*.133,.305,.09);
         for(let side of [-.164,.164]){
           b(x+side,.47,q+d*.174,.047,.93,.048,beam);
           b(x+side,.215,q-d*.174,.047,.43,.048,beam)
+          b(x+side,.18,q,.024,.028,.327,cedar);
+          for(let t of [-1,1])b(x+side,.068,q+t*.174,.049,.018,.05,0xba8148)
+          for(let j=0;j<3;j++)rod(x+side,.708+j*.1,q+d*.19,x+side,.708+j*.1,q+d*.204,.012,0xf0bb6f)
         }
-        for(let j=0;j<3;j++)b(x,.708+j*.1,q+d*.174,.394,.066,.039,oak)
+        for(let j=0;j<3;j++)b(x,.708+j*.1,q+d*.174,.309,.066,.039,oak)
       }
     }
     // Small table objects and pools of light. The floor shadow uses the host texture.
@@ -408,6 +567,7 @@ export function createShop(ctx) {
   const context={host,prop,aspect,T,shop,group,batch,b,cy,block,ball,rod,board,label,glowAt,solid,barrier,mark,iron,beam,cedar,cream,amber,oak,slate,bronze,PI,rand,X,Y,Z,shape,seats,inside};
   const details=shopDetails(context,ctx),works=fitOut(context,ctx);
   attachSeats();
+  ctx.lighting?.floorShadow?.(.06,[-1.62,-5.16,4.78,1.17])
   const service=serve(ctx,context);
   let opening=0,wasInside=false;
   function inside(x,z){return Math.abs(x)<2.75&&z<0&&z> -8}

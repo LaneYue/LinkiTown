@@ -83,6 +83,8 @@ function chair(s,v,d){
   solid(x,-1.362,.723,.742,1.053)
   cyl(g,0,.036,0,.348,.065,ink)
   cyl(g,0,.157,0,.124,.226,chrome)
+  ring(g,0,.062,0,.303,.017,chrome)
+  ring(g,0,.105,0,.147,.021,0x64534a)
   const body=unit(g)
   b(body,0,.197,-.012,.618,.212,.622,coat,enamel,0,.051)
   b(body,0,.333,.024,.513,.142,.482,dryer?0xce9764:0xde5b3c,cloth,0,.047)
@@ -90,6 +92,16 @@ function chair(s,v,d){
   for(const k of [-1,1]){
     b(body,k*.305,.371,0,.113,.34,.642,coat,enamel,0,.051)
     b(body,k*.311,.558,.06,.126,.079,.504,0x8c4d2e,wood,0,.038)
+    b(body,k*.31,.521,.058,.112,.023,.473,chrome,metal,0,.011)
+    b(body,k*.305,.382,.32,.075,.188,.014,0x322722,wood,0,.007)
+    for(let j=0;j<5;j++)b(body,k*.305,.326+j*.029,.329,.069,.012,.011,copper,metal)
+    for(const h of [.296,.462])cyl(body,k*.305,h,.333,.006,.009,chrome,metal,.006,[half,0,0],8)
+    // Pivot caps and chrome strips follow the reclining seat.
+    cyl(body,k*.363,.389,-.095,.102,.013,chrome,metal,.094,[0,0,half],18)
+    cyl(body,k*.371,.389,-.095,.069,.015,ink,metal,.069,[0,0,half],18)
+    cyl(body,k*.378,.389,-.095,.04,.011,copper,metal,.033,[0,0,half],12)
+    for(const h of [.262,.488])b(body,k*.362,h,.017,.011,.014,.421,chrome,metal)
+    rod(body,[k*.253,.456,-.141],[k*.253,.96,-.195],.012,copper)
   }
   b(body,d*.309,.595,.248,.079,.043,.112,ink,metal,0,.013)
   const button=unit(g,d*.312,.625,.261)
@@ -109,11 +121,30 @@ function chair(s,v,d){
     ring(accessory,0,1.426,0,.222,.014,chrome)
     cyl(accessory,0,1.876,0,.073,.067,0x478587,enamel)
   }else{
-    for(let j=0;j<3;j++)b(accessory,0,.491+.146*j,-.139,.451,.139,.077,0xd85b42,enamel,[-.104,0,0],.036)
+    for(let j=0;j<3;j++){
+      const h=.491+.146*j
+      b(accessory,0,h,-.139,.451,.139,.077,0xb84b2e,cloth,[-.104,0,0],.036)
+      for(const k of [-1,1])ball(accessory,k*.122,h,-.102,.012,.012,.006,0x7b301e,cloth)
+    }
     b(body,0,.979,-.282,.506,.246,.168,0xdb583e,enamel,[-.1,0,0],.058)
+    // A folded cotton headrest cover drapes over the lacquered frame.
+    b(body,0,1.097,-.282,.331,.029,.196,cream,cloth,0,.014)
+    b(body,0,1.029,-.182,.331,.158,.024,cream,cloth,[-.1,0,0],.012)
+    for(const h of [.967,.978])b(body,0,h,-.162,.323,.005,.004,celadon,cloth)
     b(body,0,.196,.343,.463,.281,.137,0xbb4428,enamel,[.194,0,0],.034)
+    b(body,0,.181,.42,.409,.193,.023,0x372927,cloth,[.194,0,0],.01)
+    for(let j=-4;j<=4;j++)b(body,j*.041,.181,.432,.016,.17,.011,0x61453e,cloth,[.194,0,0])
   }
-  label(g,0,1.848,-.455,.731,.235,dryer?'ドライヤー':'マッサージ','#f1dfad','#7a3624',0,{border:true})
+  // The old name board was behind the transom. Set it inside the wall bay.
+  b(g,0,1.584,-.452,.735,.251,.049,beam)
+  label(g,0,1.584,-.425,.701,.213,dryer?'ドライヤー':'マッサージ','#f1dfad','#7a3624',0,{border:true})
+  for(const k of [-1,1])rod(g,[k*.24,1.697,-.446],[k*.24,1.822,-.456],.005,copper)
+  const timerX=-d*.31
+  b(body,timerX,.61,-.132,.137,.182,.111,0x2c514f,enamel,0,.021)
+  cyl(body,timerX,.641,-.071,.047,.021,copper,metal,.047,[half,0,0])
+  cyl(body,timerX,.641,-.059,.039,.009,cream,enamel,.039,[half,0,0])
+  b(body,timerX,.647,-.053,.004,.049,.003,ink,metal,[0,0,-.64])
+  b(body,timerX,.568,-.073,.077,.013,.009,ink,metal)
   tick(({time,dt})=>{
     const active=v.trip.seat===id
     button.position.y=active?.613:.625

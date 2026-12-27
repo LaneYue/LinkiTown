@@ -4,7 +4,7 @@
 // including the puddle-facing entrance apron. No scene lights or DOM UI.
 import * as T from 'three'
 import {mark} from './identity.js'
-import {glazing,oakMaterial,ashFloor} from './finishes.js'
+import {glazing,oakMaterial,ashFloor,spots} from './finishes.js'
 
 function mineralMap() {
   const n=128,data=new Uint8Array(n*n*4)
@@ -33,13 +33,16 @@ const faces=[
 function batch(parent,mat,title) {
   const P=[],N=[],C=[],U=[],I=[]
   const col=new T.Color()
-  function box(x,y,z,sx,sy,sz,tint,shading) {
+  function box(x,y,z,sx,sy,sz,tint,shading,frontOnly=false) {
     const center=[x,y,z],dims=[sx,sy,sz]
     col.set(tint)
     faces.forEach(([norm,ex,ey],fi)=>{
+      if(frontOnly&&fi!==4)return
       const span=a=>a.reduce((s,v,i)=>s+Math.abs(v)*dims[i],0)
       const w=span(ex),h=span(ey),d=span(norm),kface=[.82,.74,1.04,.64,1,.88][fi]
-      const pitch=shading&&fi===2&&sy<.04?.115:.235
+      // Retain the fine floor light field on its visible top only. The
+      // underside and edge of the 26 mm screed have no visible light pools.
+      const pitch=sy<.04&&fi===2?.145:sy<.04?Infinity:.265
       const A=shading?Math.max(1,Math.ceil(w/pitch)):1
       const B=shading?Math.max(1,Math.ceil(h/pitch)):1
       const base=P.length/3
@@ -60,6 +63,21 @@ function batch(parent,mat,title) {
       }
     })
   }
+  // Bake curved sheet-metal and the tilted awning into the existing trim.
+  function profile(geometry,x,y,z,tint,rx=0,rz=0){
+    geometry.rotateX(rx).rotateZ(rz)
+    const offset=P.length/3,{position:p,normal:n}=geometry.attributes
+    col.set(tint)
+    for(let i=0;i<p.count;i++){
+      const light=.75+.19*n.getY(i)+.13*n.getZ(i)+.07*n.getX(i)
+      P.push(x+p.getX(i),y+p.getY(i),z+p.getZ(i))
+      N.push(n.getX(i),n.getY(i),n.getZ(i))
+      C.push(col.r*light,col.g*light,col.b*light)
+      U.push(0,0)
+    }
+    for(const i of geometry.index.array)I.push(offset+i)
+    geometry.dispose()
+  }
   function finish(){
     if(!I.length)return
     const g=new T.BufferGeometry()
@@ -68,18 +86,26 @@ function batch(parent,mat,title) {
     g.setIndex(I);g.computeBoundingSphere()
     const mesh=new T.Mesh(g,mat);mesh.name=title;parent.add(mesh)
   }
-  return {box,finish}
+  return {box,profile,finish}
 }
 
 export function buildShell(ctx) {
   const shell=new T.Group();shell.name='石白｜建築';ctx.root.add(shell)
   const mineral=new T.MeshBasicMaterial({map:mineralMap(),vertexColors:true})
   const solids=new T.MeshBasicMaterial({vertexColors:true})
-  const gl=glazing(),oak=batch(shell,oakMaterial(),'Oak • hatch and fins')
+  const veneer=oakMaterial(),boards=ashFloor()
+  ctx.lighting?.finish?.(mineral,'stone',spots)
+  ctx.lighting?.finish?.(veneer,'wood',spots)
+  ctx.lighting?.finish?.(boards,'wood',spots,true)
+  const gl=ctx.lighting?.finish?.(new T.MeshBasicMaterial({
+    color:0x82a8b5,transparent:true,depthWrite:false,opacity:.044
+  }),'glass')??glazing()
+  const oak=batch(shell,veneer,'Oak • hatch and fins')
   const soft=new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.26,depthWrite:false})
   const s=batch(shell,solids,'Metalwork, timber and lighting'),c=batch(shell,mineral,'Cast concrete • screed'),g=batch(shell,gl,'Shop windows')
   const pane=(b,x,y,z,w,h,d,t='#b8c7c8')=>b.box(x,y,z,w,h,d,t)
   const b=s.box,con=c.box
+  const pipe=(x,y,z,r,h,color,rx=0,rz=0)=>s.profile(new T.CylinderGeometry(r,r,h,16),x,y,z,color,rx,rz)
   const aluminum='#a8b2af',ink='#253838',frame='#7e8a88',cloud='#d9dbd6'
   const solid=(x,y,z,w,h,d,blocksSight=true)=>{
     if(ctx.cuboid)ctx.cuboid(x,y,z,w,h,d,{blocksSight})
@@ -135,7 +161,7 @@ export function buildShell(ctx) {
     return warmTint(.31+.16*fall,.99*fall)
   }
   // One continuous screed at the sliding threshold, no second slab or lighting seam.
-  const floor=batch(shell,ashFloor(),'Ash floor')
+  const floor=batch(shell,boards,'Ash floor')
   floor.box(0,.013,-2.31,8.80,.026,6.48,'#e2dacd',floorShade)
   floor.finish()
   con(0,.013,1.46,8.8,.026,1.06,'#c3c7c1',floorShade)
@@ -171,6 +197,17 @@ export function buildShell(ctx) {
     solid(x,1.39,.995,w,2.78,.095)
   }
   frontGlass(-4.35,-2.49);frontGlass(-2.49,-.958);frontGlass(.958,2.96)
+  // Deep porcelain plinths, jointed sill and a slot drain before the mat.
+  for(const [cx,count] of [[-2.654,17],[1.959,10]]){
+    for(let i=0;i<count;i++){
+      const x=cx+(i-(count-1)/2)*.199
+      b(x,.185,1.055,.194,.262,.012,i%3?'#6e9992':'#73978e',null,true)
+    }
+    b(cx,.332,1.083,count*.199,.037,.105,'#c1c5b9')
+  }
+  for(let i=-6;i<=6;i++)b(i*.66,.027,1.53,.005,.003,.88,'#747d7e')
+  b(0,.029,1.899,2.25,.006,.114,'#384549')
+  for(let i=-24;i<=24;i++)b(i*.045,.033,1.90,.027,.006,.112,'#828b89')
   // Original hatch, corner counter visible from the street. Collision is the
   // knee wall only: a visitor can look/interact through the genuinely open slot.
   const hx=3.65,hw=1.38
@@ -228,6 +265,34 @@ export function buildShell(ctx) {
     write(k,'WASH  /  DRY  /  COFFEE',.04,.393,.090,'500')
     k.fillRect(.04,.439,.48,.011)
   },{res:720})
+  // Two striped rain hoods leave the automatic-door motor and coffee sign
+  // exposed. Each folded stay bolts into a mullion above walking height.
+  b(0,3.609,1.027,9.01,.047,.22,'#53645f')
+  b(0,2.812,1.076,8.965,.021,.027,'#86938b')
+  for(const [x,width,count] of [[-2.665,3.47,9],[1.929,1.956,5]]){
+    const stripe=width/count
+    b(x,2.762,1.067,width+.06,.081,.11,'#344f4f')
+    for(let i=0;i<count;i++){
+      const cx=x+(i-(count-1)/2)*stripe
+      const cloth=i%2?'#ece6d2':'#27635e'
+      s.profile(new T.BoxGeometry(stripe-.001,.029,.951),cx,2.614,1.521,cloth,.296)
+      b(cx,2.407,1.976,stripe-.001,.157,.028,i%2?'#cfcab6':'#285752')
+      b(cx,2.348,1.993,stripe-.001,.007,.004,i%2?'#eee6d3':'#638478')
+    }
+    for(const edge of [x-width*.5+.032,x+width*.5-.032]){
+      b(edge,2.404,1.067,.047,.244,.095,frame)
+      s.profile(new T.BoxGeometry(.024,.027,.912),edge,2.399,1.524,frame,-.154)
+      pipe(edge,2.462,1.94,.028,.053,aluminum,0,Math.PI/2)
+    }
+  }
+  faceLabel('Washroom • enamel window transfer',1.01,.86,-3.425,1.64,1.006,k=>{
+    const print='#fff5e1'
+    k.strokeStyle=print;k.lineWidth=.015;k.beginPath();k.arc(.505,.43,.404,0,Math.PI*2);k.stroke()
+    mark(k,.308,.214,.395,print)
+    k.fillStyle=print;k.textAlign='center'
+    write(k,'LAUNDRY',.505,.601,.095,'700')
+    write(k,'石 白 洗 衣 所',.505,.694,.051,'600')
+  },{res:520})
   // A folding pavement board beside the left jamb, clear of the moving leaves.
   const standX=-1.303,standZ=1.51
   const stand=new T.Group();stand.position.set(standX,0,standZ);stand.name='ishishiro-trial-sign';shell.add(stand)
@@ -274,6 +339,88 @@ export function buildShell(ctx) {
   b(2.73,4.006,.488,2.91,.015,.265,'#9a8974')
   b(2.73,3.633,.505,2.91,.022,.24,'#927e65')
   for(let i=0;i<22;i++)oak.box(1.35+i*.133,3.998,.66,.052,.756,.138,i%3===0?'#7d6049':i%3===1?'#987354':'#957457')
+
+  // The wash and dryer extractors share a raised duct chase above the bank.
+  // A spun rain hood is supported on three posts over each screened throat.
+  con(-.08,4.521,-2.59,8.43,.038,5.68,'#8d9693')
+  for(let i=-6;i<=6;i++)b(-.08+i*.633,4.542,-2.59,.013,.006,5.65,'#747f80')
+  for(const x of [-4.329,4.169])b(x,4.593,-2.59,.108,.174,5.803,frame)
+  for(const z of [-5.435,.255])b(-.08,4.593,z,8.50,.174,.114,frame)
+  for(const [z,h] of [[-3.94,.87],[-2.36,.96],[-.844,.67]]){
+    b(-3.17,4.594,z,1.56,.108,.818,'#505e60')
+    b(-3.17,4.748,z,1.44,.207,.733,'#b2bbb6')
+    const x=-2.906,y=4.54+h
+    pipe(x,4.85,z,.313,.084,'#5a6465')
+    pipe(x,(4.85+y)/2,z,.237,y-4.85,'#a8b4b4')
+    for(const cy of [4.932,y-.12,y])pipe(x,cy,z,.254,.031,'#ced2ca')
+    pipe(x,y+.075,z,.221,.129,'#39494a')
+    for(let i=0;i<3;i++){
+      const a=i*Math.PI*2/3
+      pipe(x+.237*Math.cos(a),y+.082,z+.237*Math.sin(a),.014,.181,aluminum)
+    }
+    s.profile(new T.CylinderGeometry(.213,.357,.104,24),x,y+.19,z,'#a4afaf')
+    pipe(x,y+.132,z,.355,.027,'#727f7e')
+  }
+  b(-3.719,4.779,-2.382,.306,.234,3.995,'#879394')
+  for(let i=0;i<6;i++)b(-3.719,4.777,-4.208+i*.718,.324,.261,.036,'#bec5c3')
+  // Glazed service roof lights with folded flashings and non-slip pavers.
+  for(const x of [.09,2.115]){
+    b(x,4.585,-2.53,1.56,.093,2.87,'#606e6f')
+    b(x,4.696,-2.53,1.434,.181,2.748,'#b9c0b8')
+    b(x,4.796,-2.53,1.494,.071,2.8,'#4d5f64')
+    for(let i=-1;i<=1;i++){
+      const z=-2.53+i*.913
+      b(x,4.838,z,1.406,.022,.862,i?'#88a5ab':'#95b2b5')
+      b(x+.686,4.85,z,.023,.013,.842,'#c2d5d2')
+    }
+  }
+  for(let i=0;i<9;i++)b(-1.504,4.564,-4.765+i*.539,.692,.045,.515,'#bbbdb2')
+  // Return elevations. The high louvers sit clear of the dryer outlet and
+  // the low block glazing is backed in privacy glass above the folding bench.
+  for(const x of [-4.08,3.917]){
+    pipe(x,2.28,-5.682,.055,4.528,frame)
+    pipe(x,4.51,-5.54,.055,.375,frame,Math.PI/2)
+    for(const y of [.179,1.53,2.82,4.16]){
+      pipe(x,y,-5.682,.067,.046,aluminum)
+      b(x,y,-5.569,.099,.032,.226,frame)
+    }
+  }
+  for(const x of [-2.86,-.12,2.62]){
+    b(x,3.808,-5.475,2.571,.781,.064,'#3d4e51')
+    for(let i=0;i<9;i++)s.profile(new T.BoxGeometry(2.52,.026,.109),x,3.49+.078*i,-5.534,aluminum,-.425)
+    b(x,4.213,-5.551,2.611,.052,.224,'#768584')
+    b(x,3.807,-5.606,.038,.776,.028,frame)
+  }
+  b(0,.165,-5.588,8.816,.28,.079,'#899794')
+  b(.343,1.987,-5.588,4.327,1.069,.089,'#536263')
+  for(let i=0;i<17;i++)for(let j=0;j<4;j++){
+    const x=.343+(i-8)*.249,y=1.987+(j-1.5)*.249
+    b(x,y,-5.641,.234,.234,.035,(i+j*3)%5?'#a2bdba':'#94afae')
+    b(x,y+.096,-5.662,.214,.009,.009,'#d8e2d8')
+  }
+  b(.343,1.421,-5.654,4.422,.069,.221,aluminum)
+  b(.343,2.565,-5.735,4.497,.071,.408,'#6e7d7e')
+  for(const x of [-4.373,4.136]){
+    for(let i=0;i<12;i++)b(x,3.791,-5.201+i*.475,.026,1.258,.024,'#727e7e')
+  }
+  for(let i=0;i<4;i++){
+    const z=-4.541+i*1.217
+    b(-4.414,1.613,z,.052,1.246,1.135,'#748480')
+    for(let j=0;j<4;j++)b(-4.449,1.613,z+(j-1.5)*.264,.031,1.121,.24,j%3?'#859ea0':'#94a9a7')
+    b(-4.492,2.259,z,.216,.049,1.18,'#657575')
+  }
+  // Washable glazed tile upstand below both signs. The two shallow rails
+  // support the task light, keeping its diffuser out of the monitor's view.
+  b(.518,.68,-5.412,7.2,1.286,.03,'#84a29c')
+  for(let i=0;i<24;i++)for(let j=0;j<9;j++){
+    const shade=['#709691','#688d89','#789d95','#769893','#719691'][(i*7+j*3+i*j)%5]
+    b(-2.932+i*.30,.119+j*.141,-5.396,.296,.137,.009,shade,null,true)
+  }
+  b(.518,1.323,-5.396,7.21,.021,.062,'#c8d8cb')
+  for(const x of [-2.553,1.363])b(x,1.938,-5.393,.027,1.178,.038,'#87958e')
+  oak.box(-.588,2.506,-5.241,4.363,.071,.373,'#dcb584')
+  b(-.588,2.457,-5.098,4.04,.029,.048,'#fbefd0')
+  for(const x of [-2.553,1.363])s.profile(new T.BoxGeometry(.024,.392,.028),x,2.344,-5.248,frame,.781)
   // Flush service header with bilingual category names above the actual bays.
   const zones=[
     [-4.205,'WASH & DRY','洗濯乾燥機','洗剤・柔軟剤 自動投入','01–02','#ce642e'],
@@ -282,6 +429,12 @@ export function buildShell(ctx) {
   ]
   b(-3.776,2.453,-2.625,.985,.754,4.768,'#e6dfd2')
   b(-3.292,2.078,-2.625,.075,.033,4.774,'#6a6c67')
+  for(const z of [-4.993,-3.415,-1.835,-.251]){
+    b(-3.266,2.456,z,.033,.751,.019,'#6d7571')
+    b(-3.288,2.864,z,.053,.113,.027,frame)
+  }
+  b(-3.28,2.833,-2.625,.103,.044,4.804,'#7d8983')
+  b(-3.341,2.061,-2.625,.043,.014,4.693,'#d8eff1')
   for(const [z,title,jp,note,nums,accent] of zones){
     faceLabel('zone-'+title,1.578,.717,-3.276,2.455,z,k=>{
       const paper=k.createLinearGradient(0,0,0,.717)

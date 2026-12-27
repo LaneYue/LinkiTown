@@ -92,7 +92,7 @@ function grain(kind){
   return map
 }
 
-export function makeSurfaces(weather,settings){
+export function makeSurfaces(weather,settings,lighting){
   const cache=new Map()
   return kind=>{
     if(cache.has(kind))return cache.get(kind)
@@ -127,6 +127,12 @@ export function makeSurfaces(weather,settings){
         `)
       }
       m.customProgramCacheKey=()=>'motoazabu-daylight-v1'
+      if(kind==='glass')lighting?.finish?.(m,'glass')
+      const type={wood:'wood',cloth:'fabric',rug:'fabric',stone:'stone',solid:'paint',plaster:'paint',
+        paint:'paint',metal:'iron',iron:'iron'}[kind]
+      if(type){
+        lighting?.finish?.(m,type,[[4.56,1.96,-2.99,1.46],[1.734,1.6,.278,.55],[4.4,1.72,-5.06,.52],[4.66,4.43,1.17,.46]])
+      }
     }
     cache.set(kind,m)
     return m
@@ -142,7 +148,12 @@ export function contacts(root){
       uv.push(u,v)
     }
   }
-  patch(4.56,.076,-2.99,2.59,2.39)
+  patch(4.56,.079,-2.99,2.59,2.39)
+  patch(4.56,.813,-2.99,.36,.36)
+  patch(4.329,.813,-2.792,.373,.36)
+  patch(4.413,.447,-.515,.154,.154)
+  patch(6.74,.079,-5.025,1.8,.68)
+  for(const s of [-1,1])patch(4.56+s*.322,.818,-2.99+s*.322,.308,.308)
   patch(4.19,.101,-.646,1.31,1.08)
   patch(3.88,.102,.18,4.72,1.18)
   patch(2.05,.076,-2.53,1.72,1.44)

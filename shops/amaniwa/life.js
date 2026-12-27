@@ -37,9 +37,59 @@ function chair(s,g,x,z,direction,tour){
     line(seat,[a*.218,.002,b*.214],[a*.167,.45,b*.158],.021,cedar,wood,.03)
   B(seat,0,.436,0,.488,.062,.46,oak,wood,0,.027)
   B(seat,0,.484,.006,.454,.064,.413,0x6f8477,silk,0,.028)
-  for(let a of [-1,1])line(seat,[a*.179,.435,.18],[a*.215,.871,.241],.021,oak,wood,.019)
-  for(let i=-2;i<=2;i++)B(seat,i*.1,.83,.239-.009*i*i,.108,.128,.044,oak,wood,[.14,.158*i,0],.009)
-  line(seat,[-.19,.24,.186],[.19,.24,.186],.014,cedar,wood)
+  // Bent oak crest rail and fan of spindles follow the curve of the seat.
+  for(let i=-3;i<=3;i++){
+    const x=i*.071,z=.269-.006*i*i
+    line(seat,[i*.059,.451,.192],[x,.884,z],Math.abs(i)===3?.021:.012,oak,wood,.015)
+    B(seat,x,.871-.003*i*i,z,.078,.099,.041,oak,wood,[.14,.163*i,0],.005)
+  }
+  for(const a of [-1,1]){
+    line(seat,[a*.19,.209,-.188],[a*.19,.209,.188],.014,cedar,wood)
+    B(seat,0,.401,a*.148,.352,.039,.043,cedar)
+    s.cyl(seat,a*.193,.854,.242,.009,.012,brass,metal,.009,[PI/2,0,0])
+  }
+  line(seat,[-.19,.209,0],[.19,.209,0],.014,cedar,wood)
+}
+
+function diningJoinery({ground:g,box:b,line,cyl,ring},x,z,shade){
+  // Mat ends and stepped borders are laid below the chair feet.
+  const indigo=0x405b65
+  b(g,x,.144,z,2.593,.009,2.523,indigo,silk)
+  for(const d of [-1,1]){
+    for(const t of [1.092,1.148,1.207]){
+      b(g,x,.15,z+d*t,2*t+.071,.002,.013,0xbca381,silk)
+      b(g,x+d*(t+.035),.15,z,.013,.002,2*t,0xbca381,silk)
+    }
+    for(let i=-15;i<=15;i++){
+      b(g,x+i*.071,.152,z+d*1.172,.032,.003,.032,0xe0c299,silk,PI/4)
+      b(g,x+i*.081,.144,z+d*1.282,.045,.005,.046,0xbfa37a,silk)
+    }
+    b(g,x,.816,z+d*.487,1.868,.025,.022,0x693c28)
+    b(g,x,.761,z+d*.369,1.476,.077,.022,0x885431)
+    b(g,x,.75,z+d*.389,.196,.014,.022,brass,metal)
+  }
+  for(let i=0;i<25;i++)b(g,-4.737,.486,.92-i*.208,.039,.581,.204,i%3?0x85543a:0x764831)
+  for(const y of [.191,.801])b(g,-4.702,y,-1.576,.097,.071,5.216,cedar)
+  // Frames, pulls and inset centre panels of the kitchen cupboards.
+  for(let i=-2;i<=2;i++){
+    const xx=-2.726+i*.534
+    for(const [y,zz] of [[.51,-4.444],[2.31,-4.749]]){
+      for(const d of [-1,1]){
+        b(g,xx+.229*d,y,zz,.055,.538,.024,cedar)
+        b(g,xx,y+.244*d,zz,.404,.05,.024,cedar)
+        b(g,xx+.095*d,y+.194,zz+.024,.017,.021,.053,brass,metal)
+      }
+      b(g,xx,y+.194,zz+.046,.206,.019,.019,brass,metal)
+    }
+  }
+  // Woven shade on the existing pendant. The brass collar and dark gaps
+  // keep the profile legible when the light is switched off.
+  for(let i=0;i<28;i++){
+    const a=i*PI/14,c=Math.cos(a),t=Math.sin(a)
+    line(shade,[x+.168*c,2.23,z+.168*t],[x+.381*c,2.067,z+.381*t],.012,oak,wood,.023,5)
+  }
+  for(const [y,r] of [[2.043,.382],[2.152,.279],[2.232,.166]])ring(shade,x,y,z,r,.009,cedar,wood)
+  cyl(shade,x,2.347,z,.035,.117,brass,metal)
 }
 
 function cup(s,g,x,y,z,c=0xa6bcb4){
@@ -110,7 +160,7 @@ function kitchen(s){
     let x=-3.794+.534*i
     for(const [y,h] of [[.51,.553],[.89,.185],[2.31,.558]]){
       B(g,x,y,-4.47-(y>2?.305:0),.524,h,.043,y>2?0x947058:0x845335)
-      B(g,x,y+h*.35,-4.435-(y>2?.305:0),.21,.019,.026,brass,metal)
+      if(y===.89)B(g,x,y+h*.35,-4.435,.21,.019,.026,brass,metal)
     }
   }
   B(g,-2.73,2.331,-5,2.687,.613,.434,cedar)
@@ -282,6 +332,7 @@ export function downstairs(s,tour){
   sprig(s,g,x,.901,z,.87)
   const shade=group(g)
   pendant(s,shade,x,2.055,z,.371)
+  diningJoinery(s,x,z,shade)
   action(shade,'餐桌吊灯',toggleLamp)
   const mandarins=[[-2.066,-1.332],[-1.934,-1.323],[-2.003,-1.218]]
   mandarins.forEach(([mx,mz],i)=>{
