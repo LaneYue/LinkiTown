@@ -8,6 +8,8 @@ export function lighting(renderer,scene){
     type:T.HalfFloatType,samples:4,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter,
     depthTexture:new T.DepthTexture(1,1)
   })
+  // Release the old context's dispose handlers before the next resize.
+  renderer.domElement.addEventListener('webglcontextlost',()=>target.dispose())
   const size=new T.Vector2(),range=new T.Vector2()
   const material=new T.ShaderMaterial({
     uniforms:{frame:{value:target.texture},depth:{value:target.depthTexture},pixel:{value:size},range:{value:range}},

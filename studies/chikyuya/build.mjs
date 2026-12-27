@@ -18,7 +18,7 @@ try{
   const errors=[]
   page.on('console',m=>{
     if(m.type()!=='debug')console.log(m.text().slice(0,450))
-    if(m.type()==='error')errors.push(m.text().slice(0,500))
+    if(m.type()==='error'||m.text().includes('WebGL: INVALID_'))errors.push(m.text().slice(0,500))
   })
   page.on('pageerror',e=>{errors.push(e.message);console.error(e)})
   if(!flag('reuse')){
@@ -62,6 +62,56 @@ try{
   assert.deepEqual(errors,[])
 }finally{await browser.close()}
 
+// Sample the composited canvas: the viewer does not preserve its drawing buffer.
+async function checkRestoration(page,view){
+  const canvas=page.locator('#model')
+  const clip=await canvas.boundingBox()
+  // Exclude the toolbar over the top of the canvas.
+  clip.y+=70;clip.height-=70
+  const capture=async()=>{
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+    return (await page.screenshot({clip})).toString('base64')
+  }
+  const before=await capture()
+  await canvas.evaluate(async el=>{
+    const ext=el.getContext('webgl2').getExtension('WEBGL_lose_context')
+    if(!ext)throw Error('缺少 WEBGL_lose_context 扩展')
+    const once=type=>new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(Error(type+' 超时')),10000)
+      el.addEventListener(type,()=>{clearTimeout(timer);resolve()},{once:true})
+    })
+    const lost=once('webglcontextlost')
+    ext.loseContext()
+    await lost
+    await new Promise(requestAnimationFrame)
+    const restored=once('webglcontextrestored')
+    ext.restoreContext()
+    await restored
+  })
+  const {contrast,difference}=await page.evaluate(async frames=>{
+    const [a,b]=await Promise.all(frames.map(async data=>{
+      const img=new Image()
+      img.src='data:image/png;base64,'+data
+      await img.decode()
+      const c=document.createElement('canvas')
+      c.width=img.width;c.height=img.height
+      const ctx=c.getContext('2d')
+      ctx.drawImage(img,0,0)
+      return ctx.getImageData(0,0,c.width,c.height).data
+    }))
+    let min=765,max=0,delta=0
+    for(let i=0;i<b.length;i+=4){
+      const light=b[i]+b[i+1]+b[i+2]
+      min=Math.min(min,light);max=Math.max(max,light)
+      for(let j=i;j<i+3;j++)delta+=Math.abs(a[j]-b[j])
+    }
+    return {contrast:(max-min)/3,difference:delta/(b.length/4*3)}
+  },[before,await capture()])
+  console.log(view,{contrast,difference})
+  assert(contrast>30,view+' 恢复后静止画面为空')
+  assert(difference<1,view+' 恢复后画面或阴影不一致，平均色差 '+difference)
+}
+
 async function exercise(page,out,views,stills){
   await mkdir(new URL('verify/',out),{recursive:true})
   const click=async id=>page.locator('#'+id).click()
@@ -86,12 +136,18 @@ async function exercise(page,out,views,stills){
   await page.waitForFunction(()=>document.querySelector('#wait').hidden,null,{timeout:65000})
   await page.setViewportSize({width:1024,height:720})
   await checkFrame('orbit')
+  await checkRestoration(page,'街角 · 白天')
   await page.mouse.move(510,341)
   await page.mouse.down();await page.mouse.move(611,369,{steps:2});await page.mouse.up()
   await click('home')
   for(const id of ['slope','site','side','clock','atelier','section','plan','lower']){
     await shot(id);await checkFrame(id)
     assert.equal(await page.locator('#views button[aria-pressed=true]').innerText(),views[id][0])
+    if(id==='slope'){
+      await click('night')
+      await checkRestoration(page,'坡下 · 黄昏')
+      await click('night')
+    }
   }
   await click('tour')
   await checkFrame('tour')
