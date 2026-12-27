@@ -21,6 +21,10 @@ test('小澪走近招手时缓动，减少动态效果和观察版倒放时立�
   assert.ok(rest>first&&first>hand.rotation.z)
   person.update(0,false,false)
   assert.equal(hand.rotation.z,rest)
+  person.update(0,true,false)
+  assert.ok(hand.rotation.z < -1.8,'观察版同一时刻切到近处应立即招手')
+  person.update(0,false,false)
+  assert.equal(hand.rotation.z,rest)
   person.update(1,true,true)
   const raised=hand.rotation.z
   person.update(2,true,true)

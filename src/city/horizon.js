@@ -144,21 +144,21 @@ function surfacePanels(parent, map, environment) {
     const mesh = new T.Mesh(g,new T.MeshBasicMaterial({
       map,vertexColors:true,side:T.DoubleSide,polygonOffset:true,polygonOffsetUnits:-2
     }))
+    mesh.name = 'neighborhood-panels'
+    parent.add(mesh)
+    if (!environment) return
     let day
     function syncDaylight() {
       if (day === environment.profile.day) return
       day = environment.profile.day
       mesh.material.color.setScalar(1 + day * 1.5)
+      if (!litUVs.length) return
       const tex = g.attributes.uv
       for (const i of litUVs) tex.array[i] = day ? uv[i] % .25 : uv[i]
       tex.needsUpdate = true
     }
-    if (environment) {
-      syncDaylight()
-      mesh.onBeforeRender = syncDaylight
-    }
-    mesh.name = 'neighborhood-panels'
-    parent.add(mesh)
+    syncDaylight()
+    return syncDaylight
   }
   return {panel,finish}
 }
@@ -232,7 +232,7 @@ function shapes(parent,environment) {
     pitchedRoof,
     atlas,
     panel: details.panel,
-    finish() { finish(); details.finish() }
+    finish() { finish(); return details.finish() }
   }
 }
 
@@ -933,11 +933,14 @@ export function createHorizon({ground, objects, home, layout}) {
     }
   }
 
-  obj.finish()
-  paving.finish()
+  const syncWindows = obj.finish()
+  const syncPaving = paving.finish()
   craft.finish()
 
   function update(time, {reducedMotion = false} = {}) {
+    // Three uploads geometry before onBeforeRender, even for a single still.
+    syncWindows?.()
+    syncPaving?.()
     if (reducedMotion) {
       for (const {mat, glow} of beacons) {
         mat.color.setHex(0xffb838)

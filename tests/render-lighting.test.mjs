@@ -5,6 +5,7 @@ import {createEnvironment} from '../src/render/environment.js'
 import {finishes} from '../src/render/surface.js'
 import {createTerrain} from '../src/city/terrain.js'
 import {createCanal} from '../src/city/canal.js'
+import {createHorizon} from '../src/city/horizon.js'
 import {createLayout} from '../src/city/layout.js'
 import {disposeTree} from '../src/city/shop.js'
 import {createWetMaterial} from '../src/city/wet-shader.js'
@@ -63,6 +64,24 @@ test('雨后没有雨丝但路面仍湿，切换环境保持同一份光照输�
   assert.equal(uSunColor.value,original)
   env.select('unknown')
   assert.equal(env.id,'night')
+})
+
+test('远景窗灯在切换日夜的首帧上传前更新，同一预设不重复上传',t=>{
+  const objects=new T.Group(),ground=new T.Group(),environment=createEnvironment('day')
+  const layout=createLayout([],{terraced:true})
+  const horizon=createHorizon({objects,ground,layout,home:{environment,glowMap:new T.Texture()}})
+  t.after(()=>{disposeTree(objects);disposeTree(ground)})
+  const uv=objects.getObjectByName('neighborhood-panels').geometry.attributes.uv
+  const daylight=uv.array.slice(),initial=uv.version
+  environment.select('night')
+  horizon.update(0,{reducedMotion:true})
+  assert.equal(uv.version,initial+1)
+  assert.ok(uv.array.some((u,i)=>u!==daylight[i]))
+  horizon.update(1)
+  assert.equal(uv.version,initial+1)
+  environment.select('day')
+  horizon.update(1)
+  assert.deepEqual(uv.array,daylight)
 })
 
 function mount(environment){

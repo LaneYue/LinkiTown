@@ -20,6 +20,8 @@ test('家具投影使用铺位坐标，排除移门、隐藏陈设和玻璃，�
     leg(1,-2).userData.moving=true
     leg(1,-1).visible=false
     leg(-1,-1).material.transparent=true
+    const material=ctx.material({surface:'wood',dynamic:true})
+    ctx.box(0,.38,-1,.3,.76,.3,0x775544,{material})
   },()=>{})
   group.add(shop.root)
   const shadow=lighting.floorShadow(0,[-2,-3,2,0])
@@ -28,7 +30,7 @@ test('家具投影使用铺位坐标，排除移门、隐藏陈设和玻璃，�
   const read=(x,z)=>data[2*(Math.floor(-z*height/3)*width+Math.floor((x+2)*width/4))+1]
   assert.ok(read(-1,-2)>0)
   assert.ok(read(-.84,-2)>read(-.68,-2)&&read(-.68,-2)>0)
-  assert.deepEqual([read(1,-2),read(1,-1),read(-1,-1)],[0,0,0])
+  assert.deepEqual([read(1,-2),read(1,-1),read(-1,-1),read(0,-1)],[0,0,0,0])
   assert.equal(mat.depthWrite,false)
   assert.equal(mat.transparent,true)
   let released=0

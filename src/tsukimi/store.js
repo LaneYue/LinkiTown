@@ -143,7 +143,8 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
   for(let j=0;j<26;j++)box(.17+j*.0938,.78,-1.17,.08,.886,.048,oak)
   box(1.34,1.259,-1.553,2.537,.102,.826,latte,true)
   // Countertop nosing, recessed kick and brushed guards around the fluted panels.
-  box(1.34,1.259,-1.136,2.537,.069,.014,0xc59258)
+  const trimFront=-1.129
+  box(1.34,1.259,trimFront-.007,2.537,.069,.014,0xc59258)
   box(1.34,1.214,-1.136,2.538,.021,.015,0x6a4636)
   box(1.34,.348,-1.145,2.45,.138,.043,ink)
   box(1.34,.423,-1.126,2.46,.026,.018,0xb4b5a9)
@@ -189,7 +190,7 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
   }
   const displayCandy=stock.at(-1).obj
   const candyShadow=shade(.894,1.311,-1.467,.192,.105,.72)
-  panel(price(candy),.894,1.255,-1.135,.118,.044)
+  panel(price(candy),.894,1.255,trimFront+.002,.118,.044)
   const counter=hotCounter({town,box,cyl,rod,panel,glow,texture,rect,disc,text,logo,menu})
   for(let i=0;i<3;i++){
     const x=2.125+.12*i,n=[9,14,6][i],height=.115+.014*n

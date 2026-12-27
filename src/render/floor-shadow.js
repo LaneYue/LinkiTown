@@ -28,7 +28,7 @@ export function floorShadow(root,y,[left,back,right,front]){
   const point=new T.Vector3(),matrix=new T.Matrix4()
   root.updateWorldMatrix(true,true)
   const inverse=root.matrixWorld.clone().invert()
-  function opaque(m){return m.visible&&!m.transparent&&m.depthWrite&&!m.alphaTest&&!m.alphaMap}
+  function opaque(m){return m.visible&&!m.transparent&&m.depthWrite&&!m.alphaTest&&!m.alphaMap&&!m.userData.townMaterial?.dynamic}
   function visit(node){
     if(node.userData.moving||node.userData.townShadow?.dynamic||!node.visible)return
     const g=node.geometry,m=node.material

@@ -167,7 +167,7 @@ export function createResidentModel({id, name, coat}, environment) {
   function update(time, near, reducedMotion) {
     const t = reducedMotion ? 0 : time
     const target = near ? 1 : 0
-    greeting = reducedMotion || previous === undefined || time < previous ?
+    greeting = reducedMotion || previous === undefined || time <= previous ?
       target : T.MathUtils.damp(greeting, target, 9, time - previous)
     previous = time
     torso.position.y = .008 * Math.sin(t * 2.3)
