@@ -129,15 +129,13 @@ export function buildInterior(ctx) {
     kind??=woodTones.has(c)?WOOD:steelTones.has(c)?STEEL:FLAT
     const gain=kind===FLAT?1:kind===GLASS?1.53:1.33
     const rotateGrain=kind===WOOD&&(d>w||h>w&&h>d)
-    if(f){
-      const tag=bright?f.bulb:finishes[kind]+(rotateGrain?16:0)
-      for(let i=0;i<position.count;i++)tags.push(tag)
-    }
+    const tag=f&&(bright?f.bulb:finishes[kind]+(rotateGrain?16:0))
     const flip=sin(x*9.42+y*13.71+z*2.14)<0
     for(let i=0;i<position.count;i++){
       v.fromBufferAttribute(position,i).applyMatrix4(matrix)
       n.fromBufferAttribute(normal,i).applyNormalMatrix(nm)
       xyz.push(v.x,v.y,v.z)
+      if(tag!=null)tags.push(tag)
       const u=uv.getX(i),t=uv.getY(i)
       const a=rotateGrain?t:u,b=rotateGrain?u:t
       const u0=flip?1-a:a
@@ -180,7 +178,16 @@ export function buildInterior(ctx) {
     if(indices){for(let i=0;i<indices.length;i++)idx.push(indices[i]+offset)}
     else for(let i=0;i<position.count;i++)idx.push(i+offset)
   }
+  function flatVertex(x,y,z,tint,tag=f?.paint){
+    xyz.push(x,y,z)
+    rgb.push(tint.r,tint.g,tint.b)
+    uvs.push(.125,.25)
+    if(f)tags.push(tag)
+  }
   function flush(parent,name){
+    if(f&&(tags.length*3!==xyz.length||idx.some(i=>i<0||i>=tags.length))){
+      throw Error(name+' 的顶点、材质编号或索引不匹配')
+    }
     const geo=new T.BufferGeometry()
     geo.setAttribute('position',new T.Float32BufferAttribute(xyz,3))
     geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
@@ -350,9 +357,8 @@ export function buildInterior(ctx) {
       for(let i=0;i<=72;i++){
         const t=i/72,u=2.006*t-1.003,p=xyz.length/3
         const h=1.849-.157*layer+.157*sin(7*t+layer+z)+.042*sin(31*t+2*z)+.026*sin(i*1.856)
-        xyz.push(x,1.246,z+u,x,h,z+u)
-        for(let j=0;j<2;j++)rgb.push(tint.r,tint.g,tint.b)
-        uvs.push(.125,.25,.125,.25)
+        flatVertex(x,1.246,z+u,tint)
+        flatVertex(x,h,z+u,tint)
         if(i)idx.push(p-2,p-1,p,p-1,p,p+1)
       }
     }
@@ -393,12 +399,12 @@ export function buildInterior(ctx) {
   add(plaster,-4.221,1.872,artZ,.559,.829,1,0xe0ceab,0,PI/2,0,false,LIME)
   cy(-4.217,2.115,artZ+.111,.152,.008,.152,0xbc4933,0,0,-PI/2)
   for(let layer=0;layer<3;layer++){
+    const x=-4.207+layer*.004,tint=new T.Color([0x928d78,0x657468,0x304b45][layer])
     for(let i=0;i<=28;i++){
       const t=i/28,p=xyz.length/3
       const crest=1.953-.071*layer+.079*sin(6*t+1.3*layer)+.022*cos(21*t+layer*3)+rnd()*.015
-      xyz.push(-4.207+layer*.004,1.705,artZ+.277-.554*t,-4.207+layer*.004,crest,artZ+.277-.554*t)
-      const tint=new T.Color([0x928d78,0x657468,0x304b45][layer])
-      for(let j=0;j<2;j++){rgb.push(tint.r,tint.g,tint.b);uvs.push(.125,.25)}
+      flatVertex(x,1.705,artZ+.277-.554*t,tint)
+      flatVertex(x,crest,artZ+.277-.554*t,tint)
       if(i)idx.push(p-2,p-1,p,p-1,p,p+1)
     }
   }
@@ -1061,8 +1067,7 @@ export function buildInterior(ctx) {
       white.set(c)
       for(let k=0;k<5;k++){
         const b=k*tau/5,v=r+w*cos(b),u=w*sin(b)+.008*sin(i+j)
-        xyz.push(v*cos(a)-u*sin(a),y,v*sin(a)+u*cos(a))
-        rgb.push(white.r,white.g,white.b);uvs.push(.125,.25)
+        flatVertex(v*cos(a)-u*sin(a),y,v*sin(a)+u*cos(a),white,f?.bulb)
         if(j){
           const m=start+j*5+k,n=start+j*5+(k+1)%5
           idx.push(m-5,m,n,m-5,n-5,n)
