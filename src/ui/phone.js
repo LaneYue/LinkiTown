@@ -378,6 +378,7 @@ export function setupPhone(ctx, panels, navigation) {
   let hour
   function show(instant) {
     panels.clock.textContent = instant.text
+    if (panels.weatherClock) panels.weatherClock.textContent = instant.text
     const [, month, day] = instant.date.split('-')
     panels.date.textContent = Number(month) + '月' + Number(day) + '日 · 第 ' + instant.day + ' 天'
     const next = (instant.day - 1) * 24 + instant.hour

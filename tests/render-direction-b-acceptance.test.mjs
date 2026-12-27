@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {join} from 'node:path'
-import {createEnvironment} from '../src/render/environment.js'
+import {createEnvironment,updateRain} from '../src/render/environment.js'
 import {createSunMap,sunLayer} from '../src/render/sun.js'
 import {mountShop} from '../src/city/shop.js'
 import {createStreet} from '../src/city/street.js'
@@ -19,6 +19,34 @@ async function loadShopFactory(id){
   const {createShop}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
   return {meta,createShop}
 }
+
+test('经典雨夜的窗珠随雨量向前流动，切至雨后停在原位，恢复降雨不跳帧',async t=>{
+  const env=createEnvironment('classic',{live:true})
+  const panes=[]
+  for(const id of ['komorebi','amaniwa','riverside-xiaochao']){
+    const {meta,createShop}=await loadShopFactory(id)
+    const shop=mountShop(meta,createShop,()=>{},{},undefined,{environment:env})
+    t.after(shop.dispose)
+    let clock
+    shop.root.traverse(node=>{
+      const material=node.material
+      if(material?.transparent&&material.fragmentShader?.includes('rainTime'))clock=material.uniforms.rainTime
+    })
+    assert.ok(clock,id+' 的玻璃应使用累计雨量')
+    panes.push({shop,clock})
+  }
+  const dt=1/60
+  let elapsed=0
+  for(const [id,time] of [['classic',38],['classic',44],['classic',1200],['classic',1200+dt],
+    ['after',1201],['night',1202],['rain',1203]]){
+    env.select(id)
+    elapsed+=updateRain(env,time,dt)*dt
+    for(const {shop,clock} of panes){
+      shop.update(time,dt,null)
+      assert.equal(clock.value,elapsed)
+    }
+  }
+})
 
 test('P1-1: Sonder 完整迁移后响应主光与阴影，玻璃与电动移门不固化进静态投影，经典与低画质可兼容',async()=>{
   const {meta,createShop}=await loadShopFactory('komorebi')

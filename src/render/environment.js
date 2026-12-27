@@ -1,7 +1,7 @@
 import {Color,Vector3,Matrix4} from 'three'
 import {createProbes} from './probes.js'
 
-// Fixed development conditions, independent of the economy clock.
+// Weather is independent of the economy clock.
 // Keep rainfall, persisted moisture, skylight and artificial light separate.
 export const presets={
   day:{label:'晴日',day:1,rain:0,wet:0,lamps:.03,
@@ -18,8 +18,33 @@ export const presets={
     sky:[.16,.28,.53],bounce:[.071,.099,.178],key:[.11,.20,.41]}
 }
 
-export function createEnvironment(id,{shadows=false,layout}={}){
-  if(!Object.hasOwn(presets,id))return null
+// The game also needs a live version of the original variable rain. Keep
+// the study's unlit reference path separate for side-by-side comparisons.
+export const gamePresets={
+  classic:{label:'经典雨夜',day:0,rain:.89,wet:1,lamps:1,
+    zenith:0x060f1f,horizon:0x485470,fog:0x111a36,density:.0048,
+    sky:[.26,.325,.45],bounce:[.118,.132,.173],key:[.20,.225,.334]},
+  ...presets
+}
+
+export function updateRain(environment,time,dt=0){
+  if(!environment||environment.id==='classic'){
+    const rain=gamePresets.classic.rain+.245*Math.sin(time*.071)+.102*Math.cos(time*.21)
+    if(!environment)return rain
+    environment.uniforms.uPrecipitation.value=Math.min(1,rain)
+  }
+  const amount=environment.weather.rain
+  // Integrate once, including frames skipped by distant shops. Study shots use absolute time.
+  if(environment.rainTime!==undefined)environment.rainTime+=Math.max(0,dt)*amount
+  return amount
+}
+
+export function createEnvironment(id,{shadows=false,layout,live=false}={}){
+  const profiles=live?gamePresets:presets
+  if(!Object.hasOwn(profiles,id)){
+    if(!live)return null
+    id='classic'
+  }
   // Uniform objects are shared by surfaces, water and sky. Changing a preset
   // doesn't rebuild meshes, restart the simulation, or recompile programs.
   const uniforms={
@@ -38,13 +63,19 @@ export function createEnvironment(id,{shadows=false,layout}={}){
   })
   let current
   function select(name){
-    if(!Object.hasOwn(presets,name))return
+    if(!Object.hasOwn(profiles,name))return
     current=name
-    const p=presets[name]
+    const p=profiles[name]
     uniforms.uDay.value=p.day
     uniforms.uLamps.value=p.lamps
     uniforms.uWet.value=p.wet
     uniforms.uPrecipitation.value=p.rain
+    if(live){
+      // Match the original warm shop lights without overriding study sliders.
+      uniforms.uEV.value=name==='classic'?.15:0
+      uniforms.uGrade.value=name==='classic'?.1:1
+      uniforms.uBloom.value=name==='classic'?1.2:1
+    }
     uniforms.uSunColor.value.fromArray(p.key)
     uniforms.uSkyLight.value.fromArray(p.sky)
     uniforms.uBounce.value.fromArray(p.bounce)
@@ -63,5 +94,6 @@ export function createEnvironment(id,{shadows=false,layout}={}){
   function dispose(){
     probes?.dispose()
   }
-  return {uniforms,weather,shadows,probes,select,turnSun,dispose,get id(){return current},get profile(){return presets[current]}}
+  return {uniforms,weather,shadows,probes,select,turnSun,dispose,rainTime:live?0:undefined,
+    get id(){return current},get profile(){return profiles[current]}}
 }

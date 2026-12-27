@@ -96,8 +96,74 @@
 .handset.launcher h2 { font-size: 24px; letter-spacing: -.035em }
 .handset.launcher .today { display: block; font-size: 13px; color: #e3eaff }
 .handset.launcher .close { color: white; background: radial-gradient(circle, #ffffff2e 15px, transparent 16px) }
-.handset .phone-home { display: flex; flex-direction: column; min-height: 100%; gap: 25px; padding: 2px 0 4px }
+.handset.launcher .screen { display: flex; flex-direction: column }
+.handset .phone-page { display: contents }
+.handset .phone-home { display: flex; flex-direction: column; flex: 1 0 auto; gap: 25px; padding: 2px 0 4px }
 .handset .widgets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; margin: 0 var(--edge) }
+.handset:not(.launcher) .weather-widget { display: none }
+.handset .weather-widget {
+  --sky: #385a96;
+  --horizon: #ffab92;
+  flex: none;
+  margin: 2px var(--edge) 13px;
+  border-radius: 24px;
+  overflow: hidden;
+  background: #132041ed;
+  box-shadow: 0 4px 12px #0e164733;
+}
+.weather-widget[data-sky=day] { --sky: #338ded; --horizon: #abf1ff }
+.weather-widget[data-sky=night] { --sky: #323c89; --horizon: #ae97ee }
+.weather-widget[data-sky=after] { --sky: #7162ae; --horizon: #ffbe91 }
+.weather-widget[data-sky=rain] { --sky: #31537a; --horizon: #87ceed }
+.weather-widget summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 92px;
+  padding: 12px 16px;
+  border-radius: 24px;
+  list-style: none;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(100deg, #0b194961, #0f225542 43%, transparent 65%),
+    radial-gradient(ellipse 50% 88% at 83% 77%, var(--horizon), transparent 91%), var(--sky);
+  box-shadow: inset 0 1px 1px #fff4;
+}
+.weather-widget summary::-webkit-details-marker { display: none }
+.weather-widget[open] summary { border-radius: 24px 24px 14px 14px }
+.handset .weather-widget summary:focus-visible { outline-offset: -3px }
+.weather-widget summary::after {
+  content: '';
+  margin-left: auto;
+  align-self: flex-start;
+  width: 8px;
+  height: 8px;
+  border: solid white;
+  border-width: 0 2px 2px 0;
+  filter: drop-shadow(0 1px 2px #08163e);
+  transform: translateY(3px) rotate(45deg);
+}
+.weather-widget[open] summary::after { transform: translateY(7px) rotate(225deg) }
+.weather-widget summary > svg {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  max-width: 55%;
+  height: 100%;
+  mask-image: linear-gradient(90deg, transparent, black 33%);
+}
+.weather-widget .showers { opacity: 0 }
+.weather-widget:is([data-sky=classic],[data-sky=rain]) .showers { opacity: .56 }
+.weather-symbol, .weather-copy { position: relative; text-shadow: 0 1px 4px #0b154b66 }
+.weather-symbol svg { display: block; width: 36px; height: 36px }
+.weather-copy strong { font-size: 20px; font-weight: 650 }
+.handset .weather-copy small { margin-top: 2px; color: #f0f5ff; font-size: 12px; font-variant-numeric: tabular-nums }
+.weather-options { display: grid; grid-template-columns: 1.3fr repeat(4, 1fr); gap: 2px; padding: 6px }
+.weather-options button { color: #e1ecff; background: transparent; border-radius: 16px; font-size: 12px; padding: 8px 0 }
+.weather-options button[aria-pressed=true] { color: #17233e; background: #ffe0a8 }
+.weather-options svg { display: block; margin: 0 auto 4px; width: 20px; height: 20px }
 .handset .widget {
   display: flex;
   flex-direction: column;
@@ -152,7 +218,7 @@
   font-size: 13px;
   line-height: 1.25;
   font-weight: 500;
-  text-shadow: 0 1px 5px #000a;
+  text-shadow: 0 1px 3px #081338, 0 0 7px #081338cc;
   background: transparent;
   overflow-wrap: anywhere;
 }
@@ -262,22 +328,43 @@
   .handset button:hover:not(:disabled) { filter: brightness(.94) }
   .handset .app-link:hover .symbol { transform: translateY(-2px) }
 }
+@media (max-height: 750px) {
+  .weather-widget summary { min-height: 72px; padding-block: 8px }
+  .handset .weather-widget { margin-bottom: 10px }
+  .handset .phone-home { gap: 18px }
+}
 @media (max-height: 680px) {
   .handset { --icon: 50px }
   .handset .widget { min-height: 122px; padding: 10px }
   .handset .activity svg { width: 72px; height: 72px }
-  .handset .phone-home { gap: 18px }
+  .handset .phone-home { gap: 14px }
+  .weather-options button { padding-block: 4px }
   .handset .dock { padding: 9px 15px }
   .handset.launcher header { min-height: 44px; padding-bottom: 5px }
   .handset .wallpaper { height: 105%; top: 4% }
   .handset.launcher { background: #101e49 }
 }
+@media (max-height: 600px) {
+  .handset { --icon: 44px }
+  .weather-widget summary { min-height: 58px; padding-block: 5px }
+  .weather-copy strong { font-size: 17px }
+  .handset .widget { min-height: 106px; padding: 9px }
+  .handset .activity svg { width: 54px; height: 54px }
+  .handset .phone-home { gap: 10px }
+  .handset .dock { padding-block: 6px }
+}
 @media (max-height: 525px) {
   .handset .widgets { display: none }
+  .handset .weather-widget { margin-bottom: 4px }
   .handset .phone-home { justify-content: space-around; gap: 10px; padding: 5px 0 }
   .handset .dock { margin-top: 0 }
   .handset .status-bar { height: 35px }
   .handset .home-bar { min-height: 21px }
+}
+@media (max-height: 365px) {
+  .handset { --icon: 34px }
+  .handset .phone-home { gap: 6px; padding: 2px 0 }
+  .handset .app-link { gap: 2px; font-size: 12px }
 }
 @media (max-width: 640px) {
   .handset { margin: auto }

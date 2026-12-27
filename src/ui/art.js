@@ -7,6 +7,40 @@ function drawing(viewBox, paths) {
   return svg
 }
 
+const cloud = 'M6 15a4 4 0 1 1 .6-8 6 6 0 0 1 11.5 1.3A3.4 3.4 0 1 1 18 15Z'
+const weatherPaths = {
+  classic: cloud + ' M7 18l-2 4m7-4-2 4m7-4-2 4',
+  day: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19',
+  night: 'M20.8 14.3A9 9 0 0 1 9.7 3.2 9 9 0 1 0 20.8 14.3Z M17 3v5m-2.5-2.5h5',
+  after: cloud + ' M4 19h8m3 0h5M9 22h7',
+  rain: cloud + ' M8 18v1m4 1v2m4-4v1'
+}
+
+export function weatherIcon(id) {
+  return drawing('0 0 24 24', `<path d="${weatherPaths[id]}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`)
+}
+
+export function weatherSkyline() {
+  const sky = drawing('0 0 184 94', `
+    <circle cx="90" cy="34" r="21" fill="#fff2bc" opacity=".14"/>
+    <circle cx="90" cy="34" r="13" fill="#fff1bb"/>
+    <path d="M22 30h52m-29 4h35m13 6h51m-32 3h54" stroke="#fff" opacity=".4" stroke-width="2"/>
+    <path fill="#fff" d="M33 14h2v2h-2zM59 22h1v1h-1zM103 9h1v1h-1zM116 21h2v2h-2zM68 9h2v2h-2z"/>
+    <path d="M0 54L29 42 56 57 74 52 92 60 137 39 184 52V94H0Z" fill="#303970" opacity=".45"/>
+    <path d="M0 66L40 56 69 65 112 53 140 62 184 48V94H0Z" fill="#242e5d" opacity=".7"/>
+    <path d="M0 71H22V55H41V73H52V65H59V60H81V78H94V68H108V74L134 59 159 71V52H184V94H0Z" fill="#18294c"/>
+    <path d="M63 66h6m3 0h5m-14 6h5m32 2h5m15 3h7m3 0h7m3 0h7m19-16h8m-8 7h5" stroke="#ffd28c" stroke-width="4"/>
+    <path d="M0 90H184M0 85H184M17 85v5m24-5v5m24-5v5m24-5v5m24-5v5m24-5v5m24-5v5" stroke="#101e37" stroke-width="2"/>
+    <g fill="none" stroke="#152441">
+      <path d="M131 16v65m-10-58h20m-19 5h16" stroke-width="2.5"/>
+      <path d="M4 7Q65 50 131 23L184 2M0 9Q64 58 131 28L184 9M131 27q26 20 53 13"/>
+    </g>
+    <path class="showers" d="M25 17l-4 10m36-17-4 10m31 0-3 8m39 1-5 11m27-32-3 8m28 21-4 10M40 39l-4 10m33-5-3 8m37 4-3 8m48-10-3 8m-87 4-3 8m39 3-3 8m78-11-4 10" stroke="#daeaff" stroke-width="1.2"/>
+  `)
+  sky.setAttribute('preserveAspectRatio', 'xMaxYMax meet')
+  return sky
+}
+
 export function indicators() {
   return drawing('0 0 65 14', `
     <g fill="currentColor">

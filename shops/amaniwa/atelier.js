@@ -122,6 +122,7 @@ export function studio(ctx){
     bake(root)
     return frame=>{
       uniforms.time.value=frame.time
+      uniforms.rainTime.value=frame.rainTime??frame.time*uniforms.drizzle.value
       root.updateWorldMatrix(true,false)
       uniforms.toShop.value.copy(root.matrixWorld).invert()
       for(const fn of ticks)fn(frame)

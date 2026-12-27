@@ -76,6 +76,37 @@ test('咖啡馆价牌与便利店共用账户，独立扩展能订阅，重复�
   assert.deepEqual(receipts.map(sale => sale.total), [450, 300])
 })
 
+test('账本同步复用价牌纹理，只在标价或营业状态变化时重绘', t => {
+  const labels = []
+  const pen = {clearRect() {}, fillRect() {}, fillText(text) { labels.push(text) }}
+  globalThis.document = {createElement: () => ({getContext: () => pen})}
+  t.after(() => { delete globalThis.document })
+  let card, refresh, quote
+  const shop = mountShop(meta, ctx => {
+    card = ctx.priceTag({id: 'coffee', name: '咖啡', price: 450}, 0, 1.58, -1, .8, .2)
+    ctx.sell(card, 'coffee', () => {})
+  }, () => {}, {}, {
+    watch(id, sku, render) { refresh = render; return () => {} },
+    async buy(id, [line]) { quote = line.quotedPrice }
+  })
+  t.after(shop.dispose)
+  const {map} = card.material
+  const version = map.version
+  refresh({price: 450, stock: 2, open: true})
+  refresh({price: 500, stock: 1, open: true})
+  refresh({price: 500, stock: 0, open: true})
+  refresh({price: 500, stock: 0, open: false})
+  refresh({price: 510, stock: 1, open: true})
+  assert.deepEqual(labels, ['咖啡  ¥450', '咖啡  ¥500', '咖啡  售完', '咖啡  休息中', '咖啡  ¥510'])
+  assert.equal(card.material.map, map)
+  assert.equal(map.version, version + 4)
+  const camera = new T.PerspectiveCamera()
+  camera.position.y = SIDEWALK + 1.58
+  camera.updateMatrixWorld()
+  shop.pick(camera).use()
+  assert.equal(quote, 510)
+})
+
 test('异步成交回调失败会记录异常，已购商品和余额仍只结算一次', async t => {
   const errors = t.mock.method(console, 'error', () => {})
   let checkout

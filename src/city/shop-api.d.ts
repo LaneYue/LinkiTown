@@ -218,7 +218,7 @@ export type ShopFinish = 'stone' | 'step' | 'wood' | 'iron' | 'leaf' | 'flower' 
 
 /** 宿主向店铺暴露的只读共享光照与自定义 Shader 接入接口（P0-3）。 */
 export interface ShopLighting {
-  /** 实验渲染预设是否启用（`classic` 模式或独立旧宿主预览时为 `false`）。 */
+  /** 是否接入共享光照。正式游戏的五种天气均启用，观察版的原版对照和旧宿主预览为 false。 */
   readonly active: boolean
   /** 当前渲染路径是否具备主光阴影深度图（低画质或缺少浮点扩展时为 `false`）。 */
   readonly shadows: boolean
@@ -261,7 +261,7 @@ export interface ShopLighting {
 export interface ShopContext {
   readonly meta: ShopMeta
   readonly root: Group
-  /** 实验渲染提供的实时只读值，均为 0–1。与交易时钟独立，旧主机可缺省。 */
+  /** 实时只读天气，均为 0–1。与交易时钟独立，旧主机可缺省。 */
   readonly weather?: Readonly<{daylight:number, rain:number, wetness:number}>
   /** 只读共享光照参数与自定义 Shader 接入工具，旧主机可缺省。 */
   readonly lighting?: ShopLighting
@@ -316,6 +316,8 @@ export interface ShopHooks {
   readonly heldItem?:{model:Group,label:string,use():void}|null
   /** player 为角色脚底的铺位局部坐标，inside 按其 XZ 判定。坐卧只改变视角。 */
   update?(frame: {time:number,dt:number,muted?:boolean,player:Vector3|null,inside:boolean,resting?:boolean,
+    /** 正式游戏按雨量累计的秒数。停雨时保持不变，观察版固定机位和旧宿主可缺省。 */
+    rainTime?:number,
     view?:{eye:Readonly<Vector3>,direction:Readonly<Vector3>}|null}): void
   dispose?(): void
 }
