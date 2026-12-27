@@ -35,7 +35,7 @@ function externalRenderer(app) {
   }
 }
 
-export function createPanels(ctx, input) {
+export function createPanels(ctx, input, weather) {
   const apps = new Map()
   let current, paramsShown, resume, generation = 0, busy = false
   const trigger = button('手机', () => open(), 'phone-launch')
@@ -52,7 +52,10 @@ export function createPanels(ctx, input) {
   const title = el('h2', '')
   title.id = 'phone-title'
   const header = el('header', '', back, title, date, close)
-  const screen = el('section', 'screen')
+  // Refresh the account and apps without detaching the focused weather picker.
+  const page = el('div', 'phone-page')
+  const screen = el('section', 'screen', page)
+  if (weather) screen.prepend(weather.widget)
   const status = el('p', 'notice')
   status.setAttribute('role', 'status')
   const goHome = () => current ? open() : dismiss()
@@ -76,21 +79,27 @@ export function createPanels(ctx, input) {
 
   function dismiss() {
     generation++
+    if (weather) weather.widget.open = false
     dialog.close()
     resume?.()
     resume = undefined
     current = undefined
   }
+  function escape() {
+    if (weather?.widget.open) weather.collapse()
+    else dismiss()
+  }
   dialog.addEventListener('cancel', event => {
     event.preventDefault()
-    dismiss()
+    escape()
   })
   dialog.addEventListener('keydown', event => {
     if (event.key === 'Escape' || (event.code === 'KeyP' && !event.repeat &&
         !event.ctrlKey && !event.metaKey && !event.target.matches('input, textarea, select'))) {
       event.preventDefault()
       event.stopPropagation()
-      dismiss()
+      if (event.key === 'Escape') escape()
+      else dismiss()
     }
   })
   dialog.addEventListener('click', event => {
@@ -122,6 +131,7 @@ export function createPanels(ctx, input) {
     status.textContent = message
     title.textContent = app.name
     dialog.classList.toggle('launcher', !id)
+    if (weather && id) weather.widget.open = false
     homeBar.setAttribute('aria-label', id ? '返回主屏' : '收起手机')
     if (!dialog.open) {
       resume = input.pauseForDialog()
@@ -151,10 +161,10 @@ export function createPanels(ctx, input) {
     try {
       const body = await app.render({open, run, params, apps, active})
       if (!active()) return
-      screen.replaceChildren(body)
+      page.replaceChildren(body)
       screen.scrollTop = scroll
     } catch (error) {
-      if (active()) screen.replaceChildren(el('p', 'sheet', error.message))
+      if (active()) page.replaceChildren(el('p', 'sheet', error.message))
     }
   }
   function register(owner, id, app) {
@@ -197,5 +207,5 @@ export function createPanels(ctx, input) {
   function refresh(...ids) {
     if (ids.includes(current)) return open(current, paramsShown, '', true)
   }
-  return {trigger, clock, date, open, dismiss, register, bind, refresh, refreshShop}
+  return {trigger, clock, weatherClock: weather?.clock, date, open, dismiss, register, bind, refresh, refreshShop}
 }

@@ -98,7 +98,7 @@ export function lighting(weather,host){
   const map=new T.DataTexture(new Float32Array(N*N*6*sources.length).fill(8),N*6,N*sources.length,T.RedFormat,T.FloatType)
   const uniforms={
     daylight:{get value(){return weather?.daylight??0}},
-    drizzle:{get value(){return weather?.rain??1}},
+    drizzle:{get value(){return weather?.rain??1}},rainTime:{value:0},
     wetness:{get value(){return weather?.wetness??1}},
     fibers:{value:grain()},depths:{value:map},toShop:{value:new T.Matrix4()},
     desk:{value:1},tv:{value:1},time:{value:0},power:{value:new Float32Array([2,1.45,1.6,1.28,1.23,1.16,1.86,1.36,1,1.15,.8,.45])},
@@ -125,7 +125,7 @@ export function lighting(weather,host){
         uniform mat4 toShop;
         uniform vec3 lamps[12];
         uniform float time,tv,desk,power[12];
-        uniform float daylight,drizzle,wetness;
+        uniform float daylight,drizzle,wetness,rainTime;
         flat varying vec4 tint;
         varying vec3 world,norm;
         varying vec2 grainUV;
@@ -288,7 +288,7 @@ export function lighting(weather,host){
           if(t==8&&abs(n.z)>.94&&(abs(p.z-1.096)<.014||abs(p.z+5.26)<.015)){
             vec2 lane=vec2(p.x*39.,p.y*2.85);
             float jitter=fract(sin(floor(lane.x)*56.711)*534.21);
-            float dy=fract(lane.y+time*drizzle*(.061+.52*jitter)+jitter*9.);
+            float dy=fract(lane.y+rainTime*(.061+.52*jitter)+jitter*9.);
             float dx=fract(lane.x)-.5+.14*sin(p.y*16.+jitter*11.);
             float drop=1.-smoothstep(.09,.21,length(vec2(dx,dy*12.-.22)));
             float trail=(1.-smoothstep(.01,.087,abs(dx)))*(1.-smoothstep(.01,.78,dy));

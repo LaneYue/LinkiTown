@@ -75,6 +75,8 @@ const weather=liveWeather?setupWeather(environment,()=>{
   closeFinder()
   return input.pauseForDialog()
 },id=>{
+  audio.unlock()
+  if(id===environment.id)return
   environment.select(id)
   home.setVendingGlow()
 }):null
@@ -150,7 +152,7 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
   id:'town:ui',
   requires:['town:controls'],
   setup(ctx){
-    panels=createPanels(ctx,input)
+    panels=createPanels(ctx,input,weather)
     ctx.services.provideScoped('apps',1,panels.bind)
   }
 },{
@@ -183,7 +185,7 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
         }
       },
       announce:text=>store.announce(text)
-    },weather)
+    })
   }
 },...packs])
 const pipeline=createPipeline({renderer,scene,home,street,hdr:quality==='hdr'||environment?.shadows,
@@ -398,6 +400,10 @@ if(weather){
   navigation.append(weather.menu)
 }
 navigation.append(panels.trigger)
+const navSize=new ResizeObserver(()=>{
+  document.body.style.setProperty('--nav-height',navigation.offsetHeight+'px')
+})
+navSize.observe(navigation)
 let lastSelection,lastInspectAngle
 function syncView(){
   const walking=input.walking
@@ -467,7 +473,7 @@ function animate(ms){
     updateSelection()
   }
   const view=walking?walker:camera
-  const rain=updateRain(environment,t)
+  const rain=updateRain(environment,t,dt)
   const windLevel=reduceMotion.matches?0:.35+.65*T.MathUtils.clamp(rain,0,1)
   if(environment){
     environment.uniforms.uTime.value=t
@@ -532,6 +538,7 @@ if(__RENDER_STUDY__){
 addEventListener('pagehide',event=>{
   if(event.persisted)return
   renderer.setAnimationLoop(null)
+  navSize.disconnect()
   navigation.remove()
   finderPopover.remove()
   inspectBar?.remove()

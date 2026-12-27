@@ -485,7 +485,7 @@ export function mountShop(info,createShop,announce,state={},checkout,{assets,ope
       camera.getWorldPosition(view.eye).applyMatrix4(inverse)
       camera.getWorldDirection(view.direction).transformDirection(inverse)
     }
-    hooks.update?.({time,dt,muted,player:position?player:null,resting:!!resting,inside,
+    hooks.update?.({time,dt,rainTime:environment?.rainTime,muted,player:position?player:null,resting:!!resting,inside,
       view:inside && camera ? view : null})
     if(inside){
       const amount=hooks.rainIsolation

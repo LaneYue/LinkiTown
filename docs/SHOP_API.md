@@ -101,6 +101,8 @@ export function createShop(ctx) {
 | `ctx.loadModel(key,loader,parent?)` | [共享模型](SCENES.md) 按键复用底层资源，异步返回独立场景实例。挂载取消时返回 null。模型键使用店名或团队约定的前缀 |
 | `ctx.signal`、`ctx.onDispose(fn)` | 本店卸载时中止异步工作，逆序执行清理回调 |
 
+正式游戏的 `update(frame)` 提供可选的 `frame.rainTime`，表示按每帧雨量加权累计的秒数。玻璃水珠可用它推进位置，停雨时位置保持不变。用 `ctx.weather.rain` 控制强度。旧宿主和观察版固定机位可用 `frame.time * (ctx.weather?.rain ?? 1)` 回退。
+
 `box`、`sign`、`block`、`interact` 在初始化阶段注册。动画修改已创建网格，不会移动静态碰撞体。入口可以不返回内容，也可返回以下可选回调。
 
 ```js

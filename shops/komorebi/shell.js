@@ -65,7 +65,7 @@ function makeShellShaders(lighting){
     varying vec3 p,n,eye;
     varying vec2 st;
     uniform sampler2D materialSample;
-    uniform float seconds;
+    uniform float rainTime;
     uniform float daylight,precipitation,moisture;
     float spot(vec2 v){return exp(-dot(v,v));}
     float sq(float a){return a*a;}
@@ -95,7 +95,7 @@ function makeShellShaders(lighting){
       float wet=p.y>3.4?1.:.23+.24*exp(-p.y*3.);
       float lane=floor(q.x*22.);
       vec4 salt=texture2D(materialSample,(vec2(lane,100.)+.5)/256.);
-      float y=fract(seconds*rainAmt*(.034+.096*salt.r)+salt.a);
+      float y=fract(rainTime*(.034+.096*salt.r)+salt.a);
       float dropY=p.y>3.4?5.4-1.43*smoothstep(.04,.93,y):2.47-2.3*smoothstep(.04,.93,y);
       float off=(fract(q.x*22.)-.17-.65*salt.b)/22.+.001*sin(p.y*16.+lane);
       float bead=spot(vec2(off*196.,(p.y-dropY)*88.));
@@ -391,7 +391,7 @@ function makeShellShaders(lighting){
 // One opaque and one glass draw for the fixed structure. Each animated
 // leaf has its own pair of batches sharing the same materials and texture.
 function studio(ctx) {
-  const forms=new Map(),sampleMap=sample(),seconds={value:0}
+  const forms=new Map(),sampleMap=sample(),rainTime={value:0}
   const group=new T.Group()
   group.name='Sonder / facade, stair & sill'
   ctx.root.add(group)
@@ -454,7 +454,7 @@ function studio(ctx) {
   }
   function seal(){
     const {vertexShader,fragmentShader}=makeShellShaders(ctx.lighting)
-    const uniforms={materialSample:{value:sampleMap},seconds,
+    const uniforms={materialSample:{value:sampleMap},rainTime,
       daylight:{get value(){return ctx.weather?.daylight??0}},
       precipitation:{get value(){return ctx.weather?.rain??1}},
       moisture:{get value(){return ctx.weather?.wetness??1}}}
@@ -486,7 +486,7 @@ function studio(ctx) {
     }
     for(const source of forms.values())source.dispose()
     ctx.onDispose?.(()=>sampleMap.dispose())
-    return {update({time}){seconds.value=time}}
+    return {update(frame){rainTime.value=frame.rainTime??frame.time*(ctx.weather?.rain??1)}}
   }
   return {form,add,box,pane,cyl,pipe,part,seal}
 }

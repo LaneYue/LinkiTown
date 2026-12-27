@@ -27,12 +27,16 @@ export const gamePresets={
   ...presets
 }
 
-export function updateRain(environment,time){
-  if(environment&&environment.id!=='classic')return environment.weather.rain
-  const rain=gamePresets.classic.rain+.245*Math.sin(time*.071)+.102*Math.cos(time*.21)
-  if(!environment)return rain
-  environment.uniforms.uPrecipitation.value=Math.min(1,rain)
-  return environment.weather.rain
+export function updateRain(environment,time,dt=0){
+  if(!environment||environment.id==='classic'){
+    const rain=gamePresets.classic.rain+.245*Math.sin(time*.071)+.102*Math.cos(time*.21)
+    if(!environment)return rain
+    environment.uniforms.uPrecipitation.value=Math.min(1,rain)
+  }
+  const amount=environment.weather.rain
+  // Integrate once, including frames skipped by distant shops. Study shots use absolute time.
+  if(environment.rainTime!==undefined)environment.rainTime+=Math.max(0,dt)*amount
+  return amount
 }
 
 export function createEnvironment(id,{shadows=false,layout,live=false}={}){
@@ -90,5 +94,6 @@ export function createEnvironment(id,{shadows=false,layout,live=false}={}){
   function dispose(){
     probes?.dispose()
   }
-  return {uniforms,weather,shadows,probes,select,turnSun,dispose,get id(){return current},get profile(){return profiles[current]}}
+  return {uniforms,weather,shadows,probes,select,turnSun,dispose,rainTime:live?0:undefined,
+    get id(){return current},get profile(){return profiles[current]}}
 }

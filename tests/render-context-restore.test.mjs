@@ -198,7 +198,7 @@ test('浏览器实机 WebGL 回归：正式版即时切换天气，观察版经�
         width:320,height:180,deviceScaleFactor:1,mobile:false
       },sessionId)
 
-      const path=preset==='game'?'game?quality=low':'?capture=1&render='+preset
+      const path=preset==='game'?'game?quality=low&inspect=1':'?capture=1&render='+preset
       const url=`http://127.0.0.1:${port}/${path}`
       await cdp.send('Page.navigate',{url},sessionId)
 
@@ -217,15 +217,35 @@ test('浏览器实机 WebGL 回归：正式版即时切换天气，观察版经�
       if(preset==='game'){
         const sequence=await evalAsync(`
           const frame=()=>new Promise(requestAnimationFrame)
-          const deadline=Date.now()+45000
-          while(!document.querySelector('.weather-toggle')){
-            if(Date.now()>deadline)throw Error('正式版天气按钮未就绪')
-            await frame()
+          async function waitFor(ready,message){
+            const deadline=Date.now()+45000
+            while(!ready()){
+              if(Date.now()>deadline)throw Error(message)
+              await frame()
+            }
           }
+          await waitFor(()=>document.querySelector('.weather-toggle'),'正式版天气按钮未就绪')
           const canvas=document.querySelector('canvas'),nav=document.querySelector('.town-navigation')
           const menu=nav.querySelector('.weather-menu'),trigger=nav.querySelector('.weather-toggle')
           const active=()=>menu.querySelector('[aria-pressed="true"]').dataset.weather
           const ids=[active()]
+          nav.style.maxWidth='260px'
+          await frame()
+          await frame()
+          if(document.querySelector('.inspect-bar').getBoundingClientRect().top<nav.getBoundingClientRect().bottom)
+            throw Error('多行导航被检查栏遮挡')
+          nav.style.maxWidth=''
+          let audioStarts=0
+          window.AudioContext=class extends AudioContext{
+            constructor(){super();audioStarts++}
+          }
+          trigger.click()
+          menu.querySelector('[data-weather=classic]').click()
+          trigger.click()
+          await frame()
+          if(!menu.open||trigger.getAttribute('aria-expanded')!=='true')throw Error('旧菜单的关闭事件影响了新菜单')
+          if(audioStarts!==1)throw Error('首次选择天气没有启动声音')
+          menu.querySelector('[data-weather=classic]').click()
           for(const id of ['day','after','rain','classic','night']){
             trigger.click()
             if(!menu.open)throw Error('天气菜单没有打开')
@@ -240,17 +260,28 @@ test('浏览器实机 WebGL 回归：正式版即时切换天气，观察版经�
           if(trigger.getClientRects().length)throw Error('步行时顶部天气按钮仍可见')
           nav.querySelector('.phone-launch').click()
           const phone=document.querySelector('.handset[open]')
-          while(!phone?.querySelector('.weather-widget')){
-            if(Date.now()>deadline)throw Error('手机天气卡片未就绪')
-            await frame()
-          }
+          await waitFor(()=>phone?.querySelector('.funds'),'手机首页未就绪')
           const card=phone.querySelector('.weather-widget')
           if(card.querySelector('time').textContent!==phone.querySelector('.status-bar time').textContent)
             throw Error('天气卡片时间与手机不一致')
           card.querySelector('summary').click()
           if(!card.open||card.querySelector('[aria-pressed="true"]').dataset.weather!=='night')
             throw Error('手机未同步空中选定的天气')
-          card.querySelector('[data-weather="day"]').click()
+          const funds=phone.querySelector('.funds'),day=card.querySelector('[data-weather=day]')
+          day.focus()
+          window.dispatchEvent(new StorageEvent('storage',{storageArea:localStorage}))
+          await waitFor(()=>!funds.isConnected,'跨页账本刷新未完成')
+          if(!card.open||document.activeElement!==day)throw Error('刷新账本打断了天气选择')
+          const close=phone.querySelector('.close')
+          close.focus()
+          close.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))
+          if(!phone.open||card.open||document.activeElement!==card.querySelector('summary'))
+            throw Error('Esc 应优先收起天气选项并恢复焦点')
+          card.querySelector('summary').click()
+          day.click()
+          await frame()
+          if(!document.body.classList.contains('walking')||canvas.getContext('webgl2').getError())
+            throw Error('切换后步行首帧异常')
           if(card.open||!phone.open||!card.querySelector('summary').textContent.includes('晴日'))
             throw Error('选择天气后应回到更新的手机主屏')
           phone.querySelector('.close').click()

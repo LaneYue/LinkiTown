@@ -316,6 +316,8 @@ export interface ShopHooks {
   readonly heldItem?:{model:Group,label:string,use():void}|null
   /** player 为角色脚底的铺位局部坐标，inside 按其 XZ 判定。坐卧只改变视角。 */
   update?(frame: {time:number,dt:number,muted?:boolean,player:Vector3|null,inside:boolean,resting?:boolean,
+    /** 正式游戏按雨量累计的秒数。停雨时保持不变，观察版固定机位和旧宿主可缺省。 */
+    rainTime?:number,
     view?:{eye:Readonly<Vector3>,direction:Readonly<Vector3>}|null}): void
   dispose?(): void
 }

@@ -12,6 +12,7 @@ function fixture(environment){
   const view=new T.PerspectiveCamera()
   const home={environment,city:new T.Mesh(),mirror:view.clone(),mirrorY:{value:0},
     reflection:new T.WebGLRenderTarget(),riverReflection:new T.WebGLRenderTarget()}
+  if(environment)home.city.material.uniforms={windows:{value:new T.Texture()}}
   const events=[],planes=[new T.Plane()]
   let active=null
   const renderer={
@@ -73,6 +74,18 @@ test('干燥主街跳过湿地镜面，河堤仍能反射，转雨不沿用干�
   pipeline.invalidate()
   pipeline.render({...frame,ms:3,walking:false})
   assert.ok(events.includes('river')&&!events.includes('street'))
+})
+
+test('查看商品时切入湿天气只补绘一次街面倒影',t=>{
+  const env=createEnvironment('day',{live:true})
+  const {pipeline,frame,events}=fixture(env)
+  t.after(pipeline.dispose)
+  pipeline.render(frame)
+  for(const [preset,ms,expected] of [['night',10,0],['rain',20,1],['rain',250,0],['after',260,1]]){
+    env.select(preset)
+    pipeline.render({...frame,inspecting:true,ms})
+    assert.equal(events.splice(0).filter(e=>e==='street').length,expected,preset+' '+ms)
+  }
 })
 
 test('镜面绘制错误不泄露裁切平面、可见性或离屏目标，下帧可重试',()=>{
@@ -218,7 +231,6 @@ test('webglcontextrestored 触发镜面缓存失效并在 dispose 时解绑监�
   }
   const env=createEnvironment('rain')
   const {renderer,scene,home,frame,events}=fixture(env)
-  home.city.material={uniforms:{windows:{value:new T.Texture()}},dispose(){}}
   renderer.domElement=domElement
   const pipeline=createPipeline({renderer,scene,home,street:{
     mirrorPass:enabled=>events.push(enabled?'hide':'restore'),

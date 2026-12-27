@@ -16,12 +16,18 @@ export function setupWeather(environment, pause, select) {
   }, 'weather-toggle')
   trigger.setAttribute('aria-haspopup', 'dialog')
   trigger.setAttribute('aria-expanded', 'false')
-  menu.addEventListener('close', () => {
+  function dismiss() {
+    // A native close event can arrive after the next menu has taken input.
+    menu.close()
     trigger.setAttribute('aria-expanded', 'false')
     resume()
+  }
+  menu.addEventListener('cancel', event => {
+    event.preventDefault()
+    dismiss()
   })
   menu.addEventListener('click', event => {
-    if (event.target === menu) menu.close()
+    if (event.target === menu) dismiss()
   })
   // The phone already owns input while open. Its picker stays inside that dialog.
   const clock = el('time', '')
@@ -35,12 +41,6 @@ export function setupWeather(environment, pause, select) {
     widget.open = false
     summary.focus()
   }
-  widget.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || !widget.open) return
-    event.preventDefault()
-    event.stopPropagation()
-    collapse()
-  })
 
   function sync() {
     const {id, profile} = environment
@@ -56,10 +56,8 @@ export function setupWeather(environment, pause, select) {
   function populate(list, close) {
     for (const [id, {label}] of Object.entries(gamePresets)) {
       const option = button(label, () => {
-        if (id !== environment.id) {
-          select(id)
-          sync()
-        }
+        select(id)
+        sync()
         close()
       })
       option.dataset.weather = id
@@ -67,8 +65,8 @@ export function setupWeather(environment, pause, select) {
       list.append(option)
     }
   }
-  populate(menu, () => menu.close())
+  populate(menu, dismiss)
   populate(choices, collapse)
   sync()
-  return {trigger, menu, widget, clock}
+  return {trigger, menu, widget, clock, collapse}
 }

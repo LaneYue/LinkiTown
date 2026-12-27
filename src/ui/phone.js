@@ -33,11 +33,6 @@ async function home(view, services) {
     values.append(el('span', '', label, el('strong', '', value)))
   }
   activity.append(values)
-  const widgets = el('div', 'widgets', balance, activity)
-  if (services.weather && view.active()) {
-    services.weather.widget.open = false
-    widgets.prepend(services.weather.widget)
-  }
   const grid = el('div', 'apps')
   const dock = el('div', 'dock')
   const pinned = ['bag', 'places', 'wallet']
@@ -50,7 +45,7 @@ async function home(view, services) {
     if (id && !pinned.includes(id)) grid.append(linkTo(id))
   }
   for (const id of pinned) dock.append(linkTo(id))
-  return el('div', 'phone-home', widgets, grid, dock)
+  return el('div', 'phone-home', el('div', 'widgets', balance, activity), grid, dock)
 }
 
 const TIER_ORDER = ['hill', 'main', 'river']
@@ -377,13 +372,13 @@ async function wallet(view, {account}) {
   return sheet
 }
 
-export function setupPhone(ctx, panels, navigation, weather) {
+export function setupPhone(ctx, panels, navigation) {
   const time = ctx.services.get('economy:time', 1)
   const refreshResidents = () => panels.refresh('neighbors', 'quests')
   let hour
   function show(instant) {
     panels.clock.textContent = instant.text
-    if (weather) weather.clock.textContent = instant.text
+    if (panels.weatherClock) panels.weatherClock.textContent = instant.text
     const [, month, day] = instant.date.split('-')
     panels.date.textContent = Number(month) + '月' + Number(day) + '日 · 第 ' + instant.day + ' 天'
     const next = (instant.day - 1) * 24 + instant.hour
@@ -403,7 +398,7 @@ export function setupPhone(ctx, panels, navigation, weather) {
     ctx.events.on('economy:' + name, refreshResidents)
   }
   const services = {
-    time, navigation, weather, residents: ctx.services.get('economy:residents', 1),
+    time, navigation, residents: ctx.services.get('economy:residents', 1),
     player: ctx.services.get('economy:player', 1),
     account: ctx.services.get('economy:account', 1),
     inventory: ctx.services.get('economy:inventory', 1),

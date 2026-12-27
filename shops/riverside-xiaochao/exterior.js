@@ -224,7 +224,7 @@ varying vec3 facadePoint,facadeNormal;
 varying vec2 st;
 varying vec4 coat;
 uniform sampler2D weather,ink;
-uniform float time;
+uniform float rainTime;
 float sq(float x){return x*x;}
 float gauss(vec2 p){return exp(-dot(p,p));}
 void main(){
@@ -265,7 +265,7 @@ void main(){
     // on its own clock, never dragging the whole window like a UV scroll.
     float lane=floor(pos.x*19.);
     vec4 salt=texture2D(weather,(vec2(lane,31.)+.5)/192.);
-    float phase=fract(time*rainfall*(.055+.12*salt.r)+salt.a);
+    float phase=fract(rainTime*(.055+.12*salt.r)+salt.a);
     float height=2.14-1.76*smoothstep(.03,.92,phase);
     float offset=(fract(pos.x*19.)-.15-.7*salt.b)/19.+.002*sin(17.*pos.y+lane);
     float bead=gauss(vec2(offset*227.,(pos.y-height)*83.));
@@ -434,7 +434,7 @@ function shopfront(ctx){
     part(sheet,x,y,z,w,h,1,c,k,[rx,ry,0])
   }
   function vary(c,f=.09){return new T.Color(c).multiplyScalar(1+f*(rand()*2-1))}
-  const uniforms={ink:{value:art.texture||weather},weather:{value:weather},time:{value:0}}
+  const uniforms={ink:{value:art.texture||weather},weather:{value:weather},rainTime:{value:0}}
   function finish(parent=group){
     for(const [i,{xyz,norm,uv,dye,idx}] of pools.entries()){
       if(!idx.length)continue
@@ -479,7 +479,7 @@ function shopfront(ctx){
   }
   function tile(x,y,z,w,h,color,ry){part(sheet,x,y,z,w,h,1,color,clay,[0,ry,0])}
   return {b,rod,oval,cable,ring,sign,plane,rand,vary,finish,tile,leaf,fitDoor,
-    update({time}){uniforms.time.value=time}}
+    update(frame){uniforms.rainTime.value=frame.rainTime??frame.time*(ctx.weather?.rain??1)}}
 }
 
 function shell({b,rod,cable,ring,sign,tile,vary}){

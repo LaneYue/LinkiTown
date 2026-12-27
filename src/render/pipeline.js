@@ -97,7 +97,10 @@ export function createPipeline({renderer,scene,home,street,hdr=false,classicCont
     view.userData.lowQuality=Boolean(lowMirror)
     view.updateMatrixWorld()
     sun?.bake()
-    if(!inspecting)reflections(view,ms,dt,walking,groundY)
+    // Inspection can reuse a wet reflection, but never one from a previous preset.
+    if(!inspecting||(lastReflection===-Infinity&&environment?.uniforms.uWet.value>0)){
+      reflections(view,ms,dt,walking,groundY)
+    }
     const target=walking?aim():null
     output(scene,view,inspecting,flash,inspecting?null:target?.obj)
   }

@@ -1,8 +1,8 @@
 <!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>月见坂 · 雨夜商店街</title>
 <style>*{margin:0}body{overflow:hidden;background:#111a36}canvas{display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}#sub{position:fixed;left:4%;right:4%;bottom:6.2%;text-align:center;text-wrap:balance;font:600 clamp(16px,2.4vh,26px)/1.6 "Microsoft YaHei",sans-serif;color:#fffbf0;text-shadow:0 2px 3px #1a1325,0 0 9px #1a1325,0 1px 18px #1a1325;opacity:0;transition:opacity .3s;pointer-events:none;user-select:none;letter-spacing:.055em}#sub.speak{opacity:1}
 .town-navigation,.flight-guide{position:fixed;z-index:1;left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;font:500 14px/1.4 system-ui,sans-serif;user-select:none}
-body{--nav-top:max(18px,env(safe-area-inset-top));--nav-height:50px}
-.town-navigation{top:var(--nav-top);gap:3px;padding:5px;border-radius:14px;background:#0b152de6;border:1px solid #b6cbff40;box-shadow:0 6px 24px #01061545;backdrop-filter:blur(12px);flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+body{--nav-top:max(18px,env(safe-area-inset-top))}
+.town-navigation{top:var(--nav-top);gap:3px;padding:5px;border-radius:14px;background:#0b152de6;border:1px solid #b6cbff40;box-shadow:0 6px 24px #01061545;backdrop-filter:blur(12px);flex-wrap:wrap;overflow-x:auto;scrollbar-width:none}
 .town-navigation::-webkit-scrollbar{display:none}
 .town-navigation button{min-height:38px;padding:6px 13px;border:0;border-radius:9px;background:transparent;color:#dde7ff;font:inherit;font-weight:600;white-space:nowrap;cursor:pointer;flex-shrink:0}
 .town-navigation button:hover{background:#263758}
@@ -11,7 +11,7 @@ body{--nav-top:max(18px,env(safe-area-inset-top));--nav-height:50px}
 .town-navigation .nav-sep{width:1px;height:20px;margin:0 3px;background:#b6cbff33;flex-shrink:0}
 .town-navigation .finder-toggle{color:#cde2ff}
 .town-navigation .walk{color:#ffe0a8;border:1px solid #ffd69850}
-.shop-finder,.inspect-bar,.weather-menu{top:calc(var(--nav-top) + var(--nav-height) + 6px)}
+.shop-finder,.inspect-bar,.weather-menu{top:calc(var(--nav-top) + var(--nav-height,50px) + 6px)}
 .shop-finder,.weather-menu{position:fixed;width:min(392px,calc(100vw - 24px));max-height:min(64dvh,470px);border-radius:16px;background:#0b152df2;border:1px solid #b6cbff42;box-shadow:0 16px 48px #01061599;backdrop-filter:blur(16px);color:#e4edff;font:500 14px/1.4 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;box-sizing:border-box}
 .shop-finder{z-index:3;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;padding:12px}
 .weather-toggle:not([hidden]),.weather-menu button{display:flex;align-items:center;justify-content:center;gap:6px}
@@ -51,15 +51,14 @@ body{--nav-top:max(18px,env(safe-area-inset-top));--nav-height:50px}
 .walking .flight-guide,.flight-guide .touch{display:none}
 @media(pointer:coarse){.flight-guide .desktop{display:none}.flight-guide .touch{display:block}}
 @media(max-width:760px){
-  body{--nav-top:max(9px,env(safe-area-inset-top));--nav-height:46px}
+  body{--nav-top:max(9px,env(safe-area-inset-top))}
   .town-navigation{gap:2px;padding:4px;max-width:calc(100vw - 12px)}
   .town-navigation button{font-size:clamp(12px,3vw,13px);padding:5px clamp(6px,1.8vw,10px);min-height:36px}
   .weather-menu button{padding:8px 0}
   .flight-guide{font-size:12px;gap:7px 12px;bottom:max(10px,env(safe-area-inset-bottom))}
 }
 @media(max-width:660px){
-  body:not(.walking){--nav-height:86px}
-  .town-navigation{flex-wrap:wrap;max-width:min(368px,100vw - 12px)}
+  .town-navigation{max-width:min(368px,100vw - 12px)}
   .town-navigation .nav-sep{width:100%;height:0;margin:0}
 }
 @media(max-height:480px){.flight-guide{display:none}body{--nav-top:6px}}
