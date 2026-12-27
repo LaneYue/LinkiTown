@@ -102,6 +102,8 @@ export function dockRoof(group){
 
 function addFences(group){
   const {box,mesh,rod,mat}=parts(group)
+  // Each diamond spans two staggered steps, about 135 × 153 px in the dock view.
+  const stepX=.0418,stepY=.04725
   const wire=paint(256,256,c=>{
     for(const sign of [-1,1]){
       c.beginPath()
@@ -109,7 +111,7 @@ function addFences(group){
       c.lineTo(122,128-sign*6)
       c.bezierCurveTo(125,128+sign*4,131,128-sign*4,134,128+sign*6)
       c.lineTo(256,sign<0?0:256)
-      for(const [w,color] of [[7,'#2f3837'],[5,'#61716d'],[2,'#95a3a0']]){
+      for(const [w,color] of [[15,'#2f3837'],[11,'#61716d'],[4,'#95a3a0']]){
         c.lineWidth=w;c.strokeStyle=color;c.stroke()
       }
     }
@@ -119,13 +121,14 @@ function addFences(group){
   // The first bay passes close to the lens. The two wires separate at every twist.
   function weave(x,z,w){
     const metal=mat(0x44524f,{metalness:.32,roughness:.51})
-    for(let i=0;i<25;i++){
+    const cols=Math.round(w/stepX),rows=Math.round(1.96/stepY)
+    for(let i=0;i<cols;i++){
       const path=[]
-      for(let j=0;j<=24;j++){
-        const u=(i+j)%2
-        path.push(new T.Vector3(x-w*(i+u)/25,.01+1.96*j/24,z+(u?-.002:.002)))
+      for(let j=0;j<=rows;j++){
+        const u=(i+j+1)%2
+        path.push(new T.Vector3(x-.008-stepX*(i+u),.0265+stepY*j,z+(u?-.0028:.0028)))
       }
-      mesh(new T.TubeGeometry(new T.CatmullRomCurve3(path,false,'catmullrom',.24),72,.0019,4),0,0,0,metal)
+      mesh(new T.TubeGeometry(new T.CatmullRomCurve3(path,false,'catmullrom',.24),rows*2,.0028,4),0,0,0,metal)
     }
   }
   function run(x,z,dx,dz){
@@ -133,13 +136,12 @@ function addFences(group){
     const angle=Math.atan2(-dz,dx)
     const near=dz===0?w/n:0
     if(near)weave(x,z,near)
-    map.repeat.set((w-near)/.16,1.96/.16)
+    map.repeat.set((w-near)/(2*stepX),1.96/(2*stepY))
     mesh(new T.PlaneGeometry(w-near,1.96,Math.ceil(w),3),x+(dx-near)/2,.99,z+dz/2,
       mat(0xffffff,{map,alphaTest:.22,side:T.DoubleSide}),[0,angle,0])
     box(x+dx/2,-.071,z+dz/2,w,.098,.142,0x969898,[0,angle,0])
-    for(const y of [.01,.66,1.315,1.97]){
-      rod([x,y,z],[x+dx,y,z+dz],(y===.01||y===1.97) ? .019 : .004,green)
-    }
+    for(const y of [.01,1.97])rod([x,y,z],[x+dx,y,z+dz],.019,green)
+    rod([x,1.11,z],[x+dx,1.11,z+dz],.0028,green)
     for(let i=0;i<=n;i++){
       const px=x+dx*i/n,pz=z+dz*i/n
       rod([px,-.04,pz],[px,2,pz],.027,green)
