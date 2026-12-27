@@ -97,7 +97,7 @@ try{
         return c.width===w&&c.height===h
       },[width,height])
     }
-    const shots=flag('quick')?['front']:['front','door','air','rear','match','side','cutaway','overview','inside','floor','hero','staff','register','basket','solo','day']
+    const shots=flag('quick')?['front']:['front','door','air','rear','match','machine','ash','crates','warehouse','side','cutaway','overview','inside','floor','hero','staff','register','basket','solo','day']
     for(const id of shots){
       if(id==='match')await size(1688,953)
       const result=await page.evaluate(id=>window.studio.capture(id),id)
@@ -113,7 +113,7 @@ try{
     if(!flag('quick')){
       // Switching between the cutaway and the offset camera must preserve the rear preset.
       const select=async id=>page.locator('[data-view="'+id+'"]').click()
-      for(const id of ['match','cutaway','side','hero','solo','rear']){
+      for(const id of ['match','cutaway','side','warehouse','machine','ash','crates','hero','solo','rear']){
         await select(id)
         assert.equal(await page.locator('[data-view="'+id+'"]').getAttribute('aria-pressed'),'true')
       }

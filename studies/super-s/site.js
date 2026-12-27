@@ -8,7 +8,7 @@ function paving(style,w,h){
   const rand=seeded(770)
   const surf=paint(1024,1024,(c,size)=>{
     const tile=style==='tile'
-    c.fillStyle=tile?'#907e6d':style==='road'?'#71727b':'#aaa6a0'
+    c.fillStyle=tile?'#907e6d':style==='road'?'#71727b':'#a7aaa4'
     c.fillRect(0,0,size,size)
     if(tile){
       for(let x=0;x<size;x+=128)for(let y=0;y<size;y+=128){
@@ -19,20 +19,32 @@ function paving(style,w,h){
     }
     const pixels=c.getImageData(0,0,size,size),b=pixels.data
     for(let i=0;i<b.length;i+=4){
-      const k=(rand()+rand()-1)*(tile?13:style==='road'?48:24)
+      const k=(rand()+rand()-1)*(tile?13:style==='road'?48:55)
       b[i]+=k;b[i+1]+=k;b[i+2]+=k
     }
     c.putImageData(pixels,0,0)
     if(style==='concrete'){
-      for(let i=0;i<size;i+=size/4){
-        c.fillStyle='#443e3569';c.fillRect(i,0,1.6,size);c.fillRect(0,i,size,1.6)
-        c.fillStyle='#fffce440';c.fillRect(i+1.6,0,1,size);c.fillRect(0,i+1.6,size,1)
+      // Small aggregate and rubbed patches stay visible at grazing angles.
+      for(let j=0;j<18000;j++){
+        c.fillStyle=j%3?'#35403950':'#f7f4e877'
+        c.fillRect(rand()*size,rand()*size,rand()*4+1,rand()*4+1)
       }
-      for(let j=0;j<75;j++){
+      for(let j=0;j<240;j++){
         const x=rand()*size,y=rand()*size,r=rand()*84+15
         const wash=c.createRadialGradient(x,y,0,x,y,r)
-        wash.addColorStop(0,j%3?'#3c383113':'#fdf3df16');wash.addColorStop(1,'#544f4800')
+        wash.addColorStop(0,j%2?'#3c413a24':'#fdf3df32');wash.addColorStop(1,'#544f4800')
         c.fillStyle=wash;c.fillRect(x-r,y-r,2*r,2*r)
+      }
+      for(const count of [4,2]){
+        for(let i=0;i<size;i+=size/count){
+          c.fillStyle='#272a26be';c.fillRect(i,0,2.1,size)
+          c.fillStyle='#fffce45a';c.fillRect(i+2.1,0,1.4,size)
+          for(let j=0;j<36;j++){
+            c.fillStyle='#42403844'
+            c.fillRect(i-rand()*3,rand()*size,rand()*6,rand()*12)
+          }
+        }
+        c.translate(size,0);c.rotate(half)
       }
     }
     if(!tile){
@@ -44,7 +56,8 @@ function paving(style,w,h){
   })
   surf.wrapS=surf.wrapT=T.RepeatWrapping
   const period=style==='tile'?3.2:7
-  surf.repeat.set(w/period,h/period)
+  if(style==='concrete')surf.repeat.set(w/4.128,h/4.8)
+  else surf.repeat.set(w/period,h/period)
   return surf
 }
 
@@ -117,10 +130,10 @@ function addFences(group){
     }
   })
   wire.wrapS=wire.wrapT=T.RepeatWrapping
-  const green=mat(0x4d605e,{roughness:.56,metalness:.27})
+  const green=mat(0x566651,{roughness:.52,metalness:.23})
   // The first bay passes close to the lens. The two wires separate at every twist.
   function weave(x,z,w){
-    const metal=mat(0x44524f,{metalness:.32,roughness:.51})
+    const metal=mat(0x586452,{metalness:.28,roughness:.51})
     const cols=Math.round(w/stepX),rows=Math.round(1.96/stepY)
     for(let i=0;i<cols;i++){
       const path=[]
