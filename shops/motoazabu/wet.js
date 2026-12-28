@@ -1,6 +1,6 @@
 // Coordinates are local to the dwelling. Static details share the architectural batches.
-export function wetRooms({T,b,round,cyl,beam,shape,tube,hit,lamp}){
-  const ivory=0xfaf8f0,metal=0x988875,ink=0x383d3b,wood=0xa97951,stone=0xbeb7ab
+export function wetRooms({T,b,round,cyl,beam,shape,tube,hit,lamp,hide}){
+  const ivory=0xd5d1c7,metal=0x988875,ink=0x383d3b,wood=0xa97951,stone=0xbeb7ab
   function tiles(x0,x1,z0,z1,y){
     const n=Math.ceil((x1-x0)/.48),m=Math.ceil((z1-z0)/.48)
     const w=(x1-x0)/n,d=(z1-z0)/m
@@ -20,9 +20,9 @@ export function wetRooms({T,b,round,cyl,beam,shape,tube,hit,lamp}){
     round(x,y+.642,back,.472,.035,.186,.016,ivory,'ceramic')
     cyl(x+.132,y+.667,back,.034,.013,metal,'metal')
     vessel(x,y,z,.219,.312,[[.001,.003],[.69,.003],[.696,.041],[.666,.16],[.745,.218],[.927,.268],[.989,.366],[1,.388],[.961,.401],[.80,.399],[.746,.372],[.6,.26],[.39,.211],[.067,.2],[0,.20]])
-    vessel(x,y,z,.221,.317,[[.777,.405],[.959,.404],[.985,.414],[.997,.438],[.961,.451],[.762,.451],[.703,.434],[.724,.418],[.777,.405]],0xfefdf6)
+    vessel(x,y,z,.221,.317,[[.777,.405],[.959,.404],[.985,.414],[.997,.438],[.961,.451],[.762,.451],[.703,.434],[.724,.418],[.777,.405]],ivory)
     vessel(x,y+.221,z,.104,.141,[[0,0],[.88,0],[1,.012],[.01,.012]],0x88aead)
-    round(x,y+.445,z-.235*s,.466,.111,.151,.038,ivory,'ceramic')
+    round(x,y+.436,z-.252*s,.443,.087,.137,.038,ivory,'ceramic')
     // Hinged cover and its stops are assembled separately in life.js.
     for(let k of [-1,1]){
       beam([x+k*.157,y+.465,z-.173*s],[x+k*.089,y+.465,z-.173*s],.018,metal,'metal')
@@ -35,8 +35,8 @@ export function wetRooms({T,b,round,cyl,beam,shape,tube,hit,lamp}){
     b(a,y+.726,p,.038,.139,.203,wood)
     beam([a,y+.745,p],[a+.094,y+.745,p],.012,metal,'metal')
     beam([a+.093,y+.731,p-.079],[a+.093,y+.731,p+.079],.015,metal,'metal')
-    shape(new T.CylinderGeometry(.069,.069,.129,20).rotateX(Math.PI/2),a+.092,y+.718,p,ivory,0,'cloth')
-    b(a+.157,y+.661,p,.007,.125,.123,ivory,0,'cloth')
+    shape(new T.CylinderGeometry(.069,.069,.129,20).rotateX(Math.PI/2),a+.092,y+.718,p,ivory,0,'roll')
+    // The moving sheet is attached to this roll in life.js.
     b(a+.102,y+.817,p,.198,.014,.205,metal)
     round(a+.018,y+1.018,p,.039,.135,.249,.012,ivory,'ceramic')
     for(let j=0;j<5;j++)b(a+.041,y+1.017,p-.086+j*.043,.008,.043,.029,j===0?0x865742:0x555b57)
@@ -59,14 +59,14 @@ export function wetRooms({T,b,round,cyl,beam,shape,tube,hit,lamp}){
     cyl(x-.31,y+.174,z-.058*s,.014,.053,ink)
     b(x-.288,y+.204,z-.058*s,.066,.012,.015,ink)
   }
-  function mirror(x,y,z,w){
+  function mirror(x,y,z,w,switched=false){
     round(x,y,z,w,1.06,.065,.03,metal,'metal')
     b(x,y,z,w-.056,1.003,.075,0x889b99,0,'metal')
     for(let k=0;k<Math.round(w/.92);k++){
       const u=x-w/2+.1+.091*k
       b(u,y,z,.012,.96,.078,0x99aeaa)
     }
-    for(let i of [-1,1])lamp(x,y+.544*i,z,w,.023,.079)
+    for(let i of [-1,1]){if(switched)hide(()=>lamp(x,y+.544*i,z,w,.023,.079));else lamp(x,y+.544*i,z,w,.023,.079)}
   }
   function shower(x,y,z){
     cyl(x,y+1.45,z,.016,1.37,metal,'metal')
@@ -114,7 +114,7 @@ export function wetRooms({T,b,round,cyl,beam,shape,tube,hit,lamp}){
   // Garden wing. Two basins and a recessed tub with a hand shower.
   tiles(18.135,21.243,-5.441,.248,.094)
   for(const x of [19,20.35])basin(x,.962,-4.99,1)
-  mirror(19.69,1.799,-5.368,2.848)
+  mirror(19.69,1.799,-5.368,2.848,true)
   for(let i=0;i<4;i++)b(18.605+i*.717,.522,-4.638,.008,.832,.021,0x675449)
   b(19.68,.559,-4.632,2.86,.009,.015,0x675449)
   toilet(18.653,.094,-.193,-1)
@@ -141,13 +141,16 @@ export function wetRooms({T,b,round,cyl,beam,shape,tube,hit,lamp}){
   lamp(20.615,2.781,-2.211,1.081,.034,.06)
   b(20.615,2.821,-2.215,1.09,.04,.099,metal)
   shower(20.626,.094,-2.223)
+  // Preserve seeded UV draws after removing the splash screen.
+  hide(()=>{
   b(19.908,1.086,-.707,.021,1.982,1.859,0xb6cfd0,0,'glass')
-  hit(19.908,1.086,-.707,.035,1.982,1.859,true)
   for(let z of [-1.637,.216])b(19.91,1.077,z,.036,1.982,.033,metal)
+  })
   // Joinery in the laundry niche, both machines face the centre aisle.
   b(20.816,1.043,-3.445,.87,.064,1.736,wood)
   for(let z of [-3.86,-3.03]){
-    hit(20.83,.551,z,.8,.931,.79)
+    hit(20.83,.551,z,.8,.931,.79,true)
+    hide(()=>{
     round(20.83,.551,z,.8,.931,.791,.039,ivory,'ceramic')
     const disc=(x,y,r,d,c)=>shape(new T.CylinderGeometry(r,r,d,36).rotateZ(Math.PI/2),x,y,z,c,0,'metal')
     disc(20.412,.503,.296,.036,metal)
@@ -159,6 +162,7 @@ export function wetRooms({T,b,round,cyl,beam,shape,tube,hit,lamp}){
     shape(new T.CylinderGeometry(.042,.042,.046,22).rotateZ(Math.PI/2),20.385,.899,z-.192,ivory)
     b(20.35,.527,z+.259,.028,.119,.026,metal)
     b(20.416,.167,z,.04,.043,.674,stone)
+    })
   }
   for(let i=0;i<3;i++)round(20.811,1.113+i*.089,-3.13,.506,.085,.41,.032,i===1?0xa3ab92:ivory,'cloth')
   for(let i=0;i<2;i++){
@@ -176,7 +180,7 @@ export function wetRooms({T,b,round,cyl,beam,shape,tube,hit,lamp}){
     for(let k=0;k<4;k++)b(20.843,1.91+k*.076,z,.008,.013,.461,wood)
   }
   // Upstairs WC and screened shower. The vanity faces the aisle.
-  tiles(-2.054,.022,-2.563,.837,3.336)
+  // Upper oak boards are supplied by the common finish at the wet-room elevation.
   toilet(-1.57,3.336,.40,-1)
   hit(-1.819,3.751,-1.447,.447,.85,.948)
   round(-1.819,3.886,-1.447,.443,.48,.932,.023,wood,'wood')
@@ -184,7 +188,7 @@ export function wetRooms({T,b,round,cyl,beam,shape,tube,hit,lamp}){
   vessel(-1.793,4.164,-1.44,.168,.276,[[0,0],[.79,0],[1,.121],[.93,.127],[.8,.059],[0,.018]])
   tube([[-1.997,4.161,-1.44],[-1.997,4.456,-1.44],[-1.81,4.438,-1.44],[-1.81,4.392,-1.44]],.014,metal)
   b(-2.025,4.996,-1.44,.065,1.01,.89,0x9da7a4,0,'metal')
-  lamp(-1.983,5.522,-1.44,.058,.025,.912)
+  hide(()=>lamp(-1.983,5.522,-1.44,.058,.025,.912))
   for(let i=0;i<9;i++)b(-.738+i*.066,3.463,-.266,.026,.006,.158,0x575f5c)
 
   b(-.436,4.292,.566,.725,.025,.275,wood)
@@ -193,7 +197,10 @@ export function wetRooms({T,b,round,cyl,beam,shape,tube,hit,lamp}){
   b(-.436,4.451,.789,.941,2.261,.081,stone,0,'stone')
   cyl(-.43,4.853,.69,.016,1.38,metal)
   beam([-.43,5.54,.69],[-.43,5.54,.36],.019,metal)
-  cyl(-.43,5.49,.36,.117,.04,metal)
+  const tilt=.36
+  beam([-.43,5.54,.36],[-.43,5.49,.36],.014,metal,'metal')
+  shape(new T.CylinderGeometry(.104,.117,.04,32).rotateX(tilt),-.43,5.49,.36,metal,0,'metal')
+  shape(new T.CylinderGeometry(.106,.106,.005,32).rotateX(tilt),-.43,5.469,.352,ink,0,'metal')
   beam([-.59,4.275,.69],[-.27,4.275,.69],.03,metal)
   for(const [x,y,z] of [[-1.5,3.1,-3.05],[18.84,2.99,-1.39],[-1.03,6.33,-1.23]])cyl(x,y,z,.092,.02,0xffeacd,'light')
 }

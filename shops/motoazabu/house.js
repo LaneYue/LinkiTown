@@ -1,3 +1,4 @@
+import {BEDS,sleepDetails} from './sleep-details.js'
 import {wetRooms} from './wet.js'
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -5,7 +6,7 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {bake,makeSurfaces} from './night.js'
 
 // The floor, rails and openings register their solids at the point of construction.
-// Only the moving garden door uses a 2D gate. All other geometry is height-aware.
+// The courtyard sliding threshold is mounted independently in courtyard-door.js.
 export function house(ctx,settings) {
   const {root}=ctx
   const material=makeSurfaces(ctx.weather,settings,ctx.lighting)
@@ -15,7 +16,24 @@ export function house(ctx,settings) {
   let seed=54321
   const rnd=()=>((seed=Math.imul(16807,seed)>>>0)/4294967296), pick=a=>a[Math.floor(rnd()*a.length)]
   const drapes=[]
-  const bins=new Map(),doors=[]
+  const bins=new Map()
+  let furniture=''
+  const porcelain=new T.MeshBasicMaterial({color:0xbcb9b0,side:T.DoubleSide})
+  const tissue=new T.MeshBasicMaterial({color:0xd5cebe,side:T.DoubleSide})
+  // The moving parts reuse the very same finish as the stationary fixture.
+  porcelain.name='wc-glaze';tissue.name='wc-paper'
+  // Shade after applying the hinge transform. Match the seat, cistern and
+  // cover even as the lid turns, independent of the kitchen lighting pass.
+  for(const m of [porcelain,tissue]){
+    m.onBeforeCompile=shader=>{
+      shader.vertexShader='varying float fixtureLight;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\n vec3 fn=normalize(mat3(modelMatrix)*normal); fixtureLight=.86+.13*abs(fn.y)+.045*fn.x;')
+      shader.fragmentShader='varying float fixtureLight;\n'+shader.fragmentShader.replace('#include <color_fragment>',
+        '#include <color_fragment>\n diffuseColor.rgb*=fixtureLight;')
+    }
+    m.customProgramCacheKey=()=>'motoazabu-fixture-v1'
+  }
+
   const fixed=new T.Group()
   fixed.name='motoazabu'
   root.add(fixed)
@@ -31,12 +49,15 @@ export function house(ctx,settings) {
   lod.addLevel(close,0)
   lod.addLevel(far,35,.13)
   far.visible=false
-  let detail=false,layer
+  let detail=false,layer,suppress=false
   function level(i){layer=new T.Group();layer.name='L'+i;root.add(layer)}
   const V=(a,b,c)=>new T.Vector3(a,b,c),v=a=>new T.Vector3(...a)
   function family(c){return c===oak||c===floor?'wood':c===slate||c===dark?'iron':c===stone?'stone':c===brass||c===steel?'metal':c===glass?'glass':'plaster'}
   const color=new T.Color()
   function shape(g,x,y,z,c,r=0,kind='matte'){
+    // R5 modular fixtures replace these old visual batches. Preserve the
+    // original seeded UV draws and geometry outside the revised zone.
+    if(suppress){rnd();rnd();g.dispose();return}
     if(kind==='matte')kind=family(c)
     if(r)g.rotateY(r);g.translate(x,y,z)
     const p=g.attributes.position,n=g.attributes.normal,N=p.count
@@ -54,14 +75,15 @@ export function house(ctx,settings) {
     }
     g.setAttribute('uv',new T.BufferAttribute(uv,2))
     g.setAttribute('color',new T.BufferAttribute(rgb,3))
-    const parent=doors.includes(layer)||drapes.includes(layer)?layer:detail||kind==='rib'?close:fixed
+    const parent=drapes.includes(layer)?layer:detail||kind==='rib'?close:fixed
     const group=kind==='light'||kind==='paper'||kind==='rib'?'light':
-      kind==='glass'||kind==='silk'||kind==='wood'||kind==='stone'?kind:
-      kind==='cloth'||kind==='rug'?'cloth':
+      kind==='glass'||kind==='interiorGlass'||kind==='silk'||kind==='wood'||kind==='stone'||kind==='ceramic'||kind==='plaster'?kind:
+      kind==='cloth'||kind==='rug'?kind:
       kind==='metal'||kind==='iron'?metalBatch:'solid'
     bake(g,kind)
-    const key=parent.name+'_'+group
-    if(!bins.has(key))bins.set(key,{parent,geos:[],kind:group})
+    const finish=c===0xd5d1c7&&kind==='ceramic'?'wc-glaze':kind==='roll'?'wc-paper':furniture?'cloth':group
+    const key=parent.name+'_'+finish+'_'+furniture
+    if(!bins.has(key))bins.set(key,{parent,geos:[],kind:finish,furniture})
     bins.get(key).geos.push(g.index?g.toNonIndexed():g)
   }
   const b=(x,y,z,w,h,d,c,r=0,k)=>shape(new T.BoxGeometry(w,h,d,Math.ceil(w/.60),Math.ceil(h/.58),Math.ceil(d/.60)),x,y,z,c,r,k)
@@ -71,6 +93,7 @@ export function house(ctx,settings) {
     shape(g,x,y,z,c,ry,kind)
   }
   function hit(x,y,z,w,h,d,clear=false){
+    if(suppress)return
     ctx.cuboid(x,y,z,w,h,d,clear?{blocksSight:false}:undefined)
   }
   function solid(x,y,z,w,h,d,c,clear=false){
@@ -112,11 +135,14 @@ export function house(ctx,settings) {
     }
     g.computeVertexNormals();g.rotateX(rx).rotateZ(rz);shape(g,x,y,z,c,ry,'cloth')
   }
-  function grid(nx,ny,fn,c,k){
+  function grid(nx,ny,fn,c,k,up=false){
     let p=[],ix=[]
     for(let j=0;j<=ny;j++)for(let i=0;i<=nx;i++){
       p.push(...fn(i/nx,j/ny))
-      if(i<nx&&j<ny){let u=i+j*(nx+1);ix.push(u,u+1,u+1+nx,u+1,u+2+nx,u+1+nx)}
+      if(i<nx&&j<ny){let u=i+j*(nx+1)
+        if(up)ix.push(u,u+1+nx,u+1,u+1,u+1+nx,u+2+nx)
+        else ix.push(u,u+1,u+1+nx,u+1,u+2+nx,u+1+nx)
+      }
     }
     let g=new T.BufferGeometry()
     g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(ix);g.computeVertexNormals()
@@ -125,11 +151,6 @@ export function house(ctx,settings) {
   function curtain(a,e,z,y,Y){
     grid(190,4,(u,t)=>[a+u*(e-a),y+t*(Y-y)+.011*Math.cos(u*183)*(1-t),z+.051*Math.sin(u*244+.47*Math.sin(u*29)+.68*t)+.022*Math.cos(u*75+t)],0xf3eddd,'silk')
   }
-  function bowCurtain(R,cz,angle){
-    grid(215,5,(u,t)=>{const a=(u*2-1)*angle,r=R-.18+.054*Math.sin(266*u+.6*t+.74*Math.sin(u*44));return [4.6+r*Math.sin(a),4.004+t*1.91,cz+r*Math.cos(a)]},0xeee3d0,'silk')
-    for(let j=0;j<=4;j++){let a=(j/2-1)*angle;b(4.6+R*Math.sin(a),4.96,cz+R*Math.cos(a),.056,1.91,.09,dark,a)}
-  }
-
   const slot=(x,z,y,width,h,side=false)=>{
     const piece=(u,v,w,t,d,c,k)=>b(x+(side?0:u),v,z+(side?u:0),side?d:w,t,side?w:d,c,0,k)
     piece(0,y,width,h,.036,glass,'glass')
@@ -185,6 +206,17 @@ export function house(ctx,settings) {
     cloth(x,y,z,S,S*.85,S*.31,clr,r,tilt,(rnd()-.5)*.22,.077,.011)
   }
   function seat(x,z,y,w){
+    if(y>3){
+      hit(x,y+.22,z,w,.44,.61,true)
+      round(x,y+.166,z,w,.095,.60,.036,oak,'wood')
+      for(const side of [-1,1]){
+        for(const end of [-1,1])cyl(x+side*.68,y+.062,z+end*.22,.031,.124,oak)
+        cloth(x+side*.398,y+.314,z,.784,.218,.61,0xacb7a8,0,0,0,.087,.003)
+        cloth(x+side*.398,y+.622,z-.214,.792,.46,.158,0xd6cdbb,0,-.1,0,.073,.003)
+      }
+      cushion(x-.557,y+.58,z,.35,0xb99266,-.1,-.18)
+      return
+    }
     hit(x,y+.22,z,w,.44,.856,true)
     const side=y>3?-1:1,N=w>3?3:2
     round(x,y+.163,z,w+.045,.088,.852,.017,oak,'wood')
@@ -199,17 +231,19 @@ export function house(ctx,settings) {
     if(w>3)cushion(x+w*.233,y+.652,z+side*.103,.517,0xe8e1d3,.07,side*.19)
   }
   function bed(x,z,Y,w){
+    furniture='whole-bed-'+BEDS.find(spec=>spec.x===x).id
     hit(x,Y+.22,z,w+.075,.44,2.08,true)
-    round(x,Y+.145,z,w+.082,.203,2.09,.034,oak,'wood')
+    round(x,Y+.165,z,w+.082,.155,2.09,.027,oak,'wood')
     round(x,Y+.325,z,w,.217,2.04,.064,cream,'cloth')
-    for(let j of [-1,1])cloth(x+j*w*.228,Y+.499,z-.694,w*.435,.158,.507,0xf3eddf,j*.032,-.085,0,.083,.008)
+    for(let j of (w<1.5?[0]:[-1,1]))cloth(x+j*w*.228,Y+.505,z-.694,w<1.5?.73:w*.435,.163,.507,0xf3eddf,j*.038,-.085,.015*j,.083,.008)
     const W=w+.036
     grid(30,17,(u,v)=>{
       const q=u*2-1,t=v*1.49-.414
       let dr=Math.pow(Math.abs(q),16),end=v**24
       return [x+q*(W*.5+.06)-q*dr*.036,Y+.506+.061*Math.exp(-v*11)-dr*.206-end*.214+.009*Math.cos(t*17+q*5)+.013*Math.sin(q*17+t*3.3)+.014*Math.sin(31*q+Math.sin(t*3)*2)*(.12+Math.abs(q)),z+t-.041*end+.019*Math.sin(q*7)]
-    },0xf4f0e7,'cloth')
-    grid(24,6,(u,v)=>{let q=u*2-1,d=Math.abs(q)**15;return [x+q*(W/2+.068)-q*d*.022,Y+.562-d*.301+.014*Math.sin(q*19+v)+.007*Math.cos(v*8+q*7),z+.364+v*.443+.017*Math.sin(q*5)]},0x969c87,'rug')
+    },0xf4f0e7,'cloth',true)
+    grid(24,6,(u,v)=>{let q=u*2-1,d=Math.abs(q)**15;return [x+q*(W/2+.068)-q*d*.022,Y+.562-d*.301+.014*Math.sin(q*19+v)+.007*Math.cos(v*8+q*7),z+.364+v*.443+.017*Math.sin(q*5)]},BEDS.find(spec=>spec.x===x)?.runner??0x969c87,'rug',true)
+    furniture=''
   }
   function globe(x,y,z,r,stretch,top){
     cyl(x,(top+y)/2,z,.0065,top-y,0x393633)
@@ -283,14 +317,17 @@ export function house(ctx,settings) {
 
   level(1)
 
-  // One compact car on the west edge. East facade opens entirely to the garden.
+  // R2 garage shell, shutter, calibration volume and concrete floor are
+  // independent of the original residential structure (garage.js).
   rect(-5.6,-5.6,7.4,1,0,.06,floor)
   rear(.06,3.12)
-  rect(-5.6,-5.46,-5.46,1,.06,3.12)
-  rect(-5.46,-3.46,-2.51,-3.32,.06,3.12)
-  rect(-2.51,-4.04,-2.37,1,.06,3.12)
-  rect(-5.46,.86,-2.51,1,2.43,3.12)
-  rect(-2.37,.86,-1,1,.06,3.12)
+  rect(-5.6,-5.46,-5.46,-4.12,.06,3.12)
+  // Keep the guest WC's west wall, jog the front half within old shoe-bench
+  // space, remove the redundant first back wall and obsolete front lintel.
+  for(let i=0;i<2;i++)rnd()
+  rect(-2.51,-4.04,-2.37,-1.82,.06,3.12)
+  for(let i=0;i<2;i++)rnd()
+  rect(-1.80,.86,-1,1,.06,3.12)
   rect(-1,.86,1,1,2.62,3.12)
   rect(1,.86,1.83,1,.06,3.12)
   rect(1.83,.86,7.4,1,.06,.53)
@@ -304,36 +341,10 @@ export function house(ctx,settings) {
     curtain(a,e,.772,.504,2.8)
   }
   layer=roomLayer
-  for(let i=0;i<6;i++)b(-5.08+i*.43,2.756,1.01,.154,.154,.024,dark)
-  for(let j=0;j<9;j++)b(-5.32+j*.328,.068,-1.16,.32,.014,4.32,stone)
-  hit(-3.985,.824,-1.16,1.68,1.41,3.62)
-  // Compact urban car, 3.62 m. Shape generated from transverse sections.
-  {
-    const x=-3.985,z=-1.16,white=0xe9e5d8,tire=0x242323,smoke=0x20333b
-    round(x,.57,z,1.66,.637,3.62,.174,white,'paint',0,0,0,4)
-    round(x,.928,z-.233,1.559,.498,2.704,.201,white,'paint')
-    round(x,1.191,z-.206,1.525,.704,2.439,.219,smoke,'window',0,0,0,4)
-    round(x,1.51,z-.223,1.49,.122,2.22,.095,white,'paint')
-    round(x,1.163,z+.952,1.365,.574,.083,.035,smoke,'window',0,-.334)
-    round(x,.854,z+1.36,1.527,.121,.803,.076,white,'paint')
-    round(x,.536,z+1.815,.723,.216,.055,.03,tire,'iron')
-    round(x,.465,z+1.855,.333,.157,.024,.01,0xeedda9,'ceramic')
-    for(let i of [-1,1]){
-      for(let j of [-1,1]){
-        let a=x+i*.763,d=z+j*1.16
-        shape(new T.CylinderGeometry(.303,.303,.19,36).rotateZ(Math.PI/2),a,.369,d,tire,0,'iron')
-        shape(new T.CylinderGeometry(.198,.198,.198,32).rotateZ(Math.PI/2),a,.369,d,steel,0,'metal')
-        for(let k=0;k<7;k++)shape(new T.CylinderGeometry(.037,.037,.207,8).rotateZ(Math.PI/2),a,.369+.132*Math.sin(k*.8976),d+.132*Math.cos(k*.8976),slate)
-      }
-      for(let d of [-1.15,-.16,.99])b(x+i*.762,1.194,z+d,.043,.56,.05,white)
-      round(x+.603*i,.683,z+1.782,.289,.155,.089,.036,steel,'metal')
-      round(x+.603*i,.693,z+1.828,.247,.102,.016,.032,0xa1b5c6,'window')
-      b(x+.611*i,.643,z+1.841,.215,.013,.013,cream)
-      round(x+.867*i,1.059,z+.874,.256,.105,.14,.049,white,'paint')
-      for(let d of [-.94,.11])b(x+.827*i,.808,z+d,.025,.035,.169,steel)
-      for(let d of [1,1.144])b(x+i*.592,.705,z-1.79,.196,.201,.044,0xaa2121)
-    }
-  }
+  // 15 obsolete garage fittings/floor strips and 66 old car pieces:
+  // keep their 162 UV random draws to preserve the original decoration
+  // sequence outside the rebuilt garage. R3 now has a measured envelope.
+  for(let i=0;i<162;i++)rnd()
 
   for(let s of [-1,1]){
     b(s*1.085,1.36,1.056,.17,2.6,.16,trim)
@@ -351,26 +362,26 @@ export function house(ctx,settings) {
   rect(-2.38,-1.94,-.70,-1.82,.06,3.12,trim)
   rect(-.81,-4.02,-.70,-3.59,.06,3.12,trim)
   rect(-.81,-2.59,-.70,-1.94,.06,3.12,trim)
-  wetRooms({T,b,round,cyl,beam,shape,tube,hit,lamp})
-  solid(-2.085,.306,-.45,.55,.49,2.14,oak)
-  for(let k=0;k<23;k++)b(-2.263,1.75,-1.69+k*.108,.076,2.38,.049,oak)
-  plant(-2.01,.56,-1.19,.176)
+  wetRooms({T,b,round,cyl,beam,shape,tube,hit,lamp,hide:fn=>{suppress=true;try{fn()}finally{suppress=false}}})
+  suppress=true;solid(-1.525,.306,-.45,.45,.49,2.14,oak);suppress=false
+  for(let k=0;k<23;k++)b(-1.765,1.75,-1.69+k*.108,.062,2.38,.049,oak)
+  suppress=true;plant(-1.46,.56,-1.19,.176);suppress=false
   solid(.257,.51,-4.079,2.16,.90,.086,trim)
   b(.257,.988,-4.079,2.17,.075,.108,oak)
-  b(-1.63,1.505,-1.739,1.29,1.14,.07,oak)
-  b(-1.63,1.505,-1.69,1.20,1.04,.032,0xb8b39a)
-  oval(-1.73,1.65,-1.66,.28,.28,.026,0xcc7646)
+  // Keep the framed print inside the narrow entry wall between the slats and WC.
+  b(-1.295,1.505,-1.786,.762,.96,.056,oak)
+  b(-1.295,1.505,-1.751,.697,.89,.022,0xb8b39a)
+  oval(-1.36,1.65,-1.728,.207,.207,.015,0xcc7646)
   // Millwork and kitchen: 2 real recessed bowls, swan necks and fluted door fronts.
   function kitchen(){
-    hit(4.43,.55,-5.09,3.48,.95,.735)
-    const L=2.69,H=6.172,base=0xd4c9b6
+    // Solid for feet, not an invisible wall across open refrigerator shelves.
+    // Exposed appliance cheeks/lid have separate LOS solids in kitchen.js.
+    hit(4.43,.55,-5.09,3.48,.95,.735,true)
+    const L=2.69,H=6.172
     b(4.43,.122,-5.095,3.34,.126,.57,0x695b4c)
-    b(4.718,.564,-5.14,2.85,.769,.565,0x826e5b)
-    for(let i=1;i<6;i++){
-      const x=L+.292+i*.576
-      for(let j=0;j<2;j++)round(x,.364+j*.391,-4.817,.57,.382,.096,.007,base,'plaster',0,0,0,1)
-      b(x,.923,-4.75,.326,.011,.031,brass)
-    }
+    b(5.287,.564,-5.14,1.710,.769,.565,0x826e5b)
+    // All under-counter fronts are built with the same ceramic finish in joinery.
+    for(let i=0;i<30;i++)rnd()
     const counter=(x,x2,a=-5.456,e=-4.717)=>round((x+x2)/2,.985,(a+e)/2,x2-x,.075,e-a,.006,0xbfb8aa,'stone',0,0,0,1)
     counter(L,4.596);counter(4.596,5.688,-5.456,-5.244);counter(4.596,5.688,-4.819,-4.717)
     counter(5.093,5.19,-5.244,-4.819);counter(5.688,H)
@@ -396,18 +407,18 @@ export function house(ctx,settings) {
     }
     b(4.43,1.797,-5.239,3.459,.032,.342,stone)
     lamp(4.43,1.769,-5.175,3.34,.027,.041)
-    round(3.41,1.034,-5.046,.837,.019,.486,.008,0x282a29,'ceramic')
-    for(let x of [3.203,3.608])shape(new T.TorusGeometry(.16,.002,4,40).rotateX(Math.PI/2),x,1.045,-5.055,0x6d6761)
-    lathe(3.2,1.047,-5.06,[[0,0],[.105,0],[.126,.022],[.135,.116],[.156,.137],[.143,.146],[.096,.186],[0,.188]],0x3b3933,'ceramic')
-    cyl(3.2,1.25,-5.06,.029,.054,oak)
-    tube([[3.07,1.152,-5.06],[3.076,1.339,-5.06],[3.2,1.381,-5.06],[3.322,1.339,-5.06],[3.33,1.152,-5.06]],.011,0x38342e)
+    round(3.157,1.034,-5.046,.778,.019,.459,.008,0x282a29,'ceramic')
+    for(let x of [2.988,3.326])shape(new T.TorusGeometry(.142,.002,4,40).rotateX(Math.PI/2),x,1.045,-5.055,0x6d6761)
+    // R6 replaces the fixed kettle with the moving, pouring kettle.
+    // Consume the former three surface offsets to preserve unrelated seeded decoration.
+    for(let i=0;i<6;i++)rnd()
     for(let i=0;i<3;i++){
       let x=4.045+i*.125,h=.134+i*.041
-      cyl(x,1.024+h/2,-5.223,.052,h,i===1?0x575745:cream,'ceramic')
-      cyl(x,1.038+h,-5.223,.055,.024,oak,'wood')
+      cyl(x,1.0225+h/2,-5.223,.052,h,i===1?0x575745:cream,'ceramic')
+      cyl(x,1.0345+h,-5.223,.055,.024,oak,'wood')
     }
     round(5.88,1.26,-5.325,.283,.474,.032,.015,oak,'wood',.05,-.132)
-    cyl(5.961,1.098,-5.052,.068,.139,0xded8c4,'ceramic')
+    cyl(5.961,1.092,-5.052,.068,.139,0xded8c4,'ceramic')
     for(let j=-1;j<=1;j++)beam([5.96,1.1,-5.051],[5.96+.069*j,1.39-.048*j*j,-5.066+j*.053],.009,oak)
     for(let x of [2.61,4.41,6.28]){
       cyl(x,3.114,-4.39,.054,.009,slate)
@@ -422,7 +433,7 @@ export function house(ctx,settings) {
       while(x<x1-.002){
         let d=Math.min(x1-x,(x===x0 ? .41 : 1.59)+rnd()*1.39)
         if(x+d>x1-.34)d=x1-x
-        const tint=new T.Color(0xd5af80).multiplyScalar(.849+rnd()*.219)
+        const tint=new T.Color(0xc9aa85).multiplyScalar(.895+rnd()*.175)
         b(x+d/2,y-.005,z0+(row+.5)*w,d-gap,.012,w-gap,tint,0,'wood')
         x+=d
       }
@@ -434,7 +445,6 @@ export function house(ctx,settings) {
   kitchen();dining()
   // lounge
   hit(4.19,.267,-.646,.799,.356,.799,true)
-  hit(2.07,.42,-2.531,.92,.68,.93,true)
   hit(6.403,.312,.307,.671,.469,.67,true)
   hit(1.734,.844,.278,.219,1.524,.219,true)
   round(3.97,.086,-.655,4.65,.022,2.58,.01,0xe1d7c1,'rug')
@@ -442,10 +452,11 @@ export function house(ctx,settings) {
     for(let j=0;j<3;j++)b(3.97+i*(2.185+j*.025),.098,-.655,.009,.001,2.54,0xb0a48e)
     for(let j=0;j<94;j++)b(3.97+i*2.348,.088,-1.90+j*.027,.071,.004,.009,0xd1c6a8,.14-rnd()*.28)
   }
-  seat(3.88,.216,.082,3.48)
+  suppress=true;seat(3.88,.216,.082,3.48);suppress=false
   lathe(4.19,.096,-.646,[[0,0],[.203,0],[.210,.026],[.192,.218],[.156,.255],[.24,.282],[0,.29]],0x413b36,'wood')
   lathe(4.19,.096,-.646,[[0,.275],[.404,.275],[.45,.298],[.45,.341],[.428,.35],[0,.35]],0x936045,'wood',54)
 
+  suppress=true
   b(4.308,.461,-.791,.215,.031,.175,0x363731,-.232)
   b(4.309,.48,-.791,.207,.009,.171,0xcab488,-.232)
   for(let i=0;i<8;i++)b(4.356,.485,-.827+.008*i,.077,.001,.002,0x343632,-.232)
@@ -458,31 +469,16 @@ export function house(ctx,settings) {
     round(2.142,.61,-2.531+s*.426,.74,.048,.075,.021,oak,'wood')
     beam([2.374,.263,-2.531+s*.426],[2.44,.60,-2.531+s*.426],.0198,oak,'wood')
   }
+  suppress=false
   cyl(6.403,.305,.307,.261,.447,oak,'wood')
   cyl(6.403,.545,.307,.412,.038,floor,'wood',42)
-  plant(6.403,.564,.307,.161)
+  plant(6.313,.564,.32,.126)
   for(const z of [-5.405,.802])b(3.681,.137,z,7.31,.127,.036,trim)
 
   detail=false
-  const panel=(x,y,z,w,h,d,c,g=false)=>b(x,y,z,w,h,d,c,0,g?'glass':'iron')
-  const mainLayer=layer
-  for(let i=0;i<4;i++){
-    level('door'+i)
-    layer.userData.moving=true
-    doors.push(layer)
-    let x=7.21+i*.063
-    panel(x,1.474,0,.012,2.80,.78,0x98acb5,true)
-    for(let sign of [-1,1]){
-      panel(x,1.474,sign*.395,.046,2.815,.033,dark)
-      panel(x,1.474+sign*1.38,0,.048,.052,.83,dark)
-    }
-    if(i===3)b(x-.047,1.184,.334,.048,.449,.029,brass)
-  }
-  layer=mainLayer
-  for(let i=0;i<4;i++)b(7.21+i*.063,.077,-1.735,.025,.009,4.08,dark)
-  b(7.31,1.19,.324,.14,.38,.077,oak)
-  for(let y of [1.02,1.36])b(7.31,y,.324,.154,.026,.09,brass)
-
+  // Preserve the seeded decoration/tree sequence after removing the old
+  // courtyard door: its 28 boxes each consumed two UV random samples.
+  for(let i=0;i<56;i++)rnd()
   slot(7.33,.564,1.48,.624,2.84,true)
   solid(7.33,3.005,-1.42,.145,.23,4.62,trim)
   rect(7.4,-5.6,12.4,-3.77,0,.06,floor)
@@ -498,16 +494,16 @@ export function house(ctx,settings) {
   slot(12.47,-1.50,1.54,3.52,2.96,true)
   rect(12.4,.26,21.26,.4,.06,.63,stone)
   slot(16.9,.33,1.83,8.85,2.39)
-  for(let i=0;i<64;i++) b(12.49+.14*i,1.565,.514,.072,1.87,.165,oak,.25)
+  for(let i=1;i<64;i++) b(12.49+.14*i,1.565,.514,.072,1.87,.165,oak,.25)
   for(let y of [.66,2.54,2.98])b(16.9,y,.52,9.06,.086,.19,dark)
   rect(18,-5.46,18.12,-3.72,.06,3.02,trim);rect(18,-2.58,18.12,.26,.06,3.02,trim)
   rect(18.12,-5.46,21.26,.26,.06,.08,0xbab4ae)
   detail=true
   solid(19.69,.52,-5.025,2.9,.88,.75,linen)
 
-  rect(18.12,-2.42,19.13,-2.32,.06,3.02,trim);rect(20.22,-2.42,21.26,-2.32,.06,3.02,trim)
-  solid(14.91,1.38,-5.09,2.62,2.62,.64,linen)
-  for(let i=0;i<4;i++)b(13.75+i*.65,1.4,-4.76,.024,2.54,.046,oak)
+  rect(18.12,-2.42,19.13,-2.32,.06,3.02,trim);rect(20.22,-2.42,21.26,-2.32,.08,3.02,trim)
+  // R7: hollow storage with real hanging garments replaces the opaque block.
+  hit(14.91,1.38,-5.09,2.62,2.62,.64,true)
 
   // A quiet suite. The return screen conceals the bed from the end of the gallery.
   solid(14.85,1.27,-2.66,3.34,2.42,.125,oak)
@@ -515,32 +511,37 @@ export function house(ctx,settings) {
   b(14.85,.097,-1.116,3.31,.044,2.72,0xcabea9)
   bed(14.87,-1.478,.11,2.03)
   for(const x of [13.55,16.19]){
-    solid(x,.318,-2.146,.49,.46,.54,oak)
-    cyl(x,.732,-2.146,.022,.385,slate)
-    cyl(x,.97,-2.146,.161,.267,gold,'light')
+    hit(x,.318,-2.146,.49,.46,.54,true)
   }
   solid(17.51,.45,-.85,.60,.74,1.89,oak)
   plant(17.52,.85,-.35,.14)
-  hit(13.55,.343,-2.146,.49,.437,.54,true)
-  hit(16.19,.343,-2.146,.49,.437,.54,true)
   hit(10.71,1.01,-.796,.406,1.93,.378)
   hit(11.60,1.55,-3.31,.33,3.02,.32)
   hit(16.92,.256,1.12,8.97,.44,.77,true)
   detail=false
   // A courtyard occupied every day, with a covered return path.
   rect(7.40,-3.77,12.4,1.56,0,.036,0x87896b)
-  rect(7.4,-3.77,9.64,1.41,.036,.06,oak)
-  for(let j=0;j<15;j++)b(7.47+j*.149,.064,-1.176,.14,.008,5.15,j%2?0xc28c5c:0xcb996c)
-  for(let j=0;j<3;j++)b(9.98+.68*j,.062,-2.66,.63,.051,.785,stone)
-  solid(9.325,.281,.72,2.72,.432,.62,oak,true)
-  b(9.325,.532,.72,2.78,.102,.65,floor,0,'matte')
-
-  solid(9.94,.473,1.395,4.89,.866,.143,stone)
-  for(let j=0;j<45;j++)b(7.536+j*.109,1.139,1.39,.039,.59,.098,oak,.22)
-  b(9.94,1.452,1.395,4.89,.055,.15,oak)
-  cyl(11.6,1.58,-3.31,.017,3,dark)
-  for(let v=0;v<16;v++)cyl(11.6,.25+v*.174,-3.31,.063,.05,oak)
-  cyl(11.6,.14,-3.31,.38,.21,slate)
+  rect(7.4,-3.77,9.64,1.3235,.036,.06,oak)
+  // R9 owns the planks, stepping stones and playable bench. Preserve 40 UV draws.
+  for(let i=0;i<40;i++)rnd()
+  // Return the screen to both unequal facade depths. Posts join the cap
+  // and stone sill, with the open batten rhythm continuing round the corner.
+  // Turn inside the public signpost footprint (x=7.25, z=1.42).
+  solid(7.495,.472,1.065,.30,.868,.13,stone)
+  b(7.495,1.452,1.065,.30,.055,.13,oak)
+  for(const x of [7.38,7.48,7.58])b(x,1.165,1.065,.044,.519,.098,oak)
+  for(const [x,start] of [[7.57,1.13],[12.46,.40]]){
+    const d=1.47-start,z=start+d/2
+    solid(x,.472,z,.15,.868,d,stone)
+    b(x,1.452,z,.15,.055,d,oak)
+    for(const end of [start+.04,1.395])b(x,1.165,end,.14,.519,.074,oak)
+    const count=Math.round((d-.115)/.109)
+    for(let k=1;k<count;k++)b(x,1.165,start+.04+k*(d-.115)/count,.098,.519,.039,oak,.22)
+  }
+  solid(10.015,.471,1.395,4.74,.87,.143,stone)
+  for(let j=0;j<43;j++)b(7.698+j*.109,1.165,1.39,.039,.519,.098,oak,.22)
+  b(10.015,1.452,1.395,4.74,.055,.15,oak)
+  for(let i=0;i<36;i++)rnd() // R9 individual rain-chain cups
   // Leaves are folded geometry, grouped once, no billboard planes.
   function leaf(p,L,a,rise,c,wide=false){
     const x=p[0],y=p[1],z=p[2],dx=Math.cos(a)*L,dz=Math.sin(a)*L
@@ -554,49 +555,6 @@ export function house(ctx,settings) {
     const pool=layer.userData.leaves??={pos:[],col:[]}
     pool.pos.push(...a,...d,...c);let t=color.set(clr)
     pool.col.push(t.r,t.g,t.b,t.r,t.g,t.b,t.r,t.g,t.b)
-  }
-  function maple(X,Z,S,autumn=false){
-    const P=(x,y,z)=>[X+x*S,.032+y*S,Z+z*S]
-    const palette=autumn?[0x977029,0xb84615,0x872f18,0xbb6f25,0xce8536,0xd04d20,0xb64717]:[0x779045,0x93ad44,0x667c31,0x789b3e,0x516423,0x828e3d]
-    let bark=0x514030
-    for(let h=0;h<4;h++){
-      let a=h*2.41+1.23
-      let k=.33+rnd()*.51,H=2.68+rnd()*1.62,ex=Math.cos(a)*k,ez=Math.sin(a)*k
-      let last=P((h-.5)*.066,0,(h-.5)*.035)
-      for(let i=1;i<=6;i++){
-        let f=i/6,here=P(ex*f**1.6+.08*Math.sin(f*6+h),H*f,ez*f**1.2+.06*Math.sin(f*4))
-        beam(last,here,S*(.057-.007*i),bark,'twig',S*(.05-.007*i),8)
-        if(i>1){
-          for(let j=0;j<2;j++){
-            let b=a+2.21*i+j*2.9,dir=V(Math.cos(b),0,Math.sin(b)),len=(.61+rnd()*.81)*(i===6 ? .64 : 1)*S
-            let trunk=v(here),joint=trunk.clone().addScaledVector(dir,len*.46)
-            joint.y+=(.19+rnd()*.49)*S
-            beam(here,joint.toArray(),.022*S,bark,'twig',.012*S,6)
-            for(let n=-1;n<=1;n++){
-              let angle=b+n*.64,x=joint.x+Math.cos(angle)*len*.57,z=joint.z+Math.sin(angle)*len*.57,y=joint.y+(.105+rnd()*.373)*S
-              beam(joint.toArray(),[x,y,z],.011*S,bark,'twig',.0037*S,5)
-              for(let r=0;r<4;r++){
-                let A=b+r*2.40,d=S*(.125+.30*rnd()),tx=x+d*Math.cos(A),tz=z+d*Math.sin(A),ty=y+S*(rnd()*.32-.196)
-                beam([x,y,z],[tx,ty,tz],.0035*S,bark,'twig',.0014*S,4)
-                for(let k=0;k<6;k++){
-                  let q=A+2.4*k,l=(.082+.125*rnd())*S
-                  let bx=tx+(.5-rnd())*.21*S,bz=tz+(.5-rnd())*.21*S,by=ty+(.5-rnd())*.125*S
-                  const tint=pick(palette)
-                  for(let j=-1;j<=1;j++){
-                    let m=q+j*.59,len=l*(1-Math.abs(j)*.245)
-                    const u=len*Math.sin(m),w=len*Math.cos(m),r=len*(rnd()-.43)
-                    const tip=[bx+w,by+r,bz+u],base=[bx,by,bz]
-                    petals(base,[bx+w*.47+u*.196,by+len*.16,bz+u*.47-w*.196],tip,tint)
-                    petals(tip,[bx+w*.43-u*.211,by+len*.09,bz+u*.43+w*.211],base,tint)
-                  }
-                }
-              }
-            }
-          }
-        }
-        last=here
-      }
-    }
   }
   function rock(x,y,z,r,s,t,c){
     const g=new T.IcosahedronGeometry(1,1);let p=g.attributes.position
@@ -630,30 +588,18 @@ export function house(ctx,settings) {
     }
   }
   detail=true
-  maple(10.71,-.796,1.04,true)
-  for(let j=0;j<35;j++){
-    let x=10+rnd()*2.18,z=-2.069+rnd()*2.831,r=.14+.276*rnd()
-    rock(x,.107,z,r,r*.57,r*.917,pick([0x57613b,0x657036,0x656257,0x807666]))
-  }
-  for(let j=0;j<20;j++)clump(9.95+rnd()*2.12,-2.01+rnd()*2.795,.75+rnd()*.64,j%5===0)
+  // Removed original tree, equal-scattered rocks and all courtyard shrubs.
+  for(let i=0;i<27681;i++)rnd()
   b(16.92,.066,1.12,9.02,.126,1.01,soil)
   for(let i=0;i<26;i++){
     const x=12.76+.332*i,z=1.024+rnd()*.24
     rock(x,.135,z,.32,.166,.28,0x757261)
     clump(x,z,.76+rnd()*.62,i%3===1)
   }
-  for(let j=0;j<480;j++){
-    let x=9.74+rnd()*2.62,z=-2.189+rnd()*3.1
-    let h=.061+rnd()*.24
-    petals([x,.023,z],[x+.016,.025,z+.029],[x+rnd()*.108,h,z+.023],0x81904b)
-  }
-  for(let j=0;j<31;j++){
-    let x=7.81+rnd()*1.78,z=-3.51+rnd()*3.52
-    leaf([x,.098,z],.043+rnd()*.083,rnd()*6,.013,0xae5a32)
-  }
-
+  for(let i=0;i<2075;i++)rnd() // R9 leaves and ground cover
   detail=false
   for(const [x,z] of [[7.91,1.21],[10.13,.07],[9.89,-3.31],[12.05,1.14],[16.4,1.52],[20.96,1.43]]){
+    if(x<12.4){for(let i=0;i<6;i++)rnd();continue} // R9 courtyard lamps
     b(x,.25,z,.18,.5,.18,dark);lamp(x,.456,z,.19,.146,.19);b(x,.55,z,.22,.04,.22,dark)
   }
   function stairs(y){
@@ -674,14 +620,20 @@ export function house(ctx,settings) {
       rect(.40,.43,3.32,1,y-.18,y,linen)
       rect(3.32,-5.6,7.4,1,y-.18,y,linen)
       rect(1.40,-5.6,3.32,-4.1,y-.18,y,linen)
-      for(let z of [-2.55,.43]){
-        b(1.86,3.825,z,2.92,1.05,.043,0xa5b5af,0,'glass')
-        solid(1.86,4.38,z,2.97,.073,.075,oak,true);hit(1.86,3.83,z,2.92,1.06,.056,true)
+      // L-shaped public gallery. Keep sightlines open above the handrail.
+      function balustrade(x,z,len,side=false){
+        const piece=(y,h,depth,c,k)=>b(x,y,z,side?depth:len,h,side?len:depth,c,0,k)
+        piece(3.837,1.00,.018,0xb7caca,'interiorGlass')
+        piece(3.334,.058,.062,dark,'iron')
+        piece(4.349,.025,.045,dark,'iron')
+        piece(4.391,.06,.072,oak,'wood')
+        for(const t of [-.492,0,.492])b(x+(side?0:t*len),3.84,z+(side?t*len:0),.026,1.05,.026,dark,0,'iron')
+        hit(x,3.86,z,side?.072:len,1.12,side?len:.072,true)
       }
-      for(let x of [.40,3.32]){
-        b(x,3.825,-1.06,.046,1.05,2.98,0xb6c6c0,0,'glass')
-        solid(x,4.38,-1.06,.076,.073,3.03,oak,true);hit(x,3.83,-1.06,.053,1.06,2.98,true)
-      }
+      balustrade(1.86,-2.55,2.92)
+      balustrade(1.09,.43,1.38)
+      balustrade(.40,-1.06,2.98,true)
+      balustrade(3.32,-1.06,2.98,true)
     }else{
     rect(-5.6,-5.6,-4,1,y-.18,y,linen)
     rect(-4,-4.10,.40,1,y-.18,y,linen)
@@ -707,7 +659,7 @@ export function house(ctx,settings) {
     }
   }
   level(20)
-  rect(7.4,-5.66,12.4,-3.26,3.02,3.23,slate)
+  rect(7.4,-5.66,12.25,-3.26,3.02,3.23,slate)
   rect(12.25,-5.73,21.58,.89,3.02,3.23,slate)
   b(16.91,3.136,.89,9.36,.073,.036,oak)
   for(let z=-5.54;z<.87;z+=.62)b(16.916,3.246,z,9.29,.032,.033,0x74716d)
@@ -720,13 +672,13 @@ export function house(ctx,settings) {
     hit(x,5.17,1+d-.074,.14,2.28,.15,true)
   }
   arc(3.55,.94,.19,wall);arc(3.19,.16,.25,trim)
-  arc(4.95,1.90,.025,glass,36,"glass",-.048);bowCurtain(R,cz,angle);
+  arc(4.95,1.90,.025,glass,36,"glass",-.048) // R7 twin drapes follow this arc.
   for(let y of [4.02,5.91])arc(y,.086,.127,dark)
   arc(6.185,.485,.19,wall)
   rear(3.3,6.36)
 
   // West bedroom and a compact bath. North-east washitsu is set behind the bow room.
-  rect(-5.60,-5.46,-5.46,1,3.30,6.36)
+  rect(-5.60,-5.46,-5.46,.86,3.30,6.36)
   rect(7.26,-5.46,7.40,-4.99,3.30,6.36)
   rect(7.26,-2.83,7.40,1,3.30,6.36)
   rect(7.26,-4.99,7.40,-2.83,3.30,3.99)
@@ -738,56 +690,71 @@ export function house(ctx,settings) {
   rect(.04,-2.66,.16,.86,3.30,6.36,trim)
   for(let [a,e] of [[-5.46,-3.57],[-2.48,-1.65],[-.57,.15]])rect(a,-2.7,e,-2.58,3.3,6.36,trim)
   detail=true
-  bed(-4.48,-1.35,3.3,1.44)
+  bed(-4.48,-1.454,3.3,1.44)
   solid(-3.69,3.7,.529,2.5,.76,.56,floor)
   b(-4.1,4.121,.46,.51,.066,.31,0x637d73)
-  cyl(-2.71,4.38,.46,.025,.55,dark)
-  cyl(-2.71,4.61,.46,.16,.166,gold,'light')
-  for(let j=0;j<4;j++)b(-5.234,4.55+.35*j,-1.12,.41,.052,2.55,oak)
-  for(let j=0;j<11;j++)b(-5.21,4.698,-2.19+j*.123,.26,.241,.091,[linen,slate,0xb47855][j%3])
+  // R7 reading shelf and independent lamps.
   rect(-2.07,-2.58,.04,.86,3.3,3.324,stone)
-  solid(-.45,3.39,.051,.89,.132,1.38,linen)
-  b(-.96,4.38,.148,.035,2.11,1.39,glass,0,'glass');hit(-.96,4.38,.148,.035,2.11,1.39,true)
-  b(-1.04,4.83,.759,1.55,2.11,.036,cream,0,'glass')
+  solid(-.45,3.39,.051,.89,.132,1.38,0x695847)
+  for(let k=0;k<10;k++)b(-.846+k*.088,3.461,.051,.083,.01,1.378,0xba996e,0,'wood')
+  b(-.96,4.38,.148,.035,2.11,1.39,glass,0,'interiorGlass');hit(-.96,4.38,.148,.035,2.11,1.39,true)
+  b(-1.04,4.83,.759,1.55,2.11,.036,cream,0,'interiorGlass')
   detail=false
-  rect(3.80,-5.46,3.92,-4.99,3.30,6.36,trim)
-  rect(3.80,-3.41,4.60,-3.29,3.30,6.36,trim)
-  rect(4.48,-3.29,4.60,-2.23,3.30,6.36,trim)
-  rect(4.48,-2.29,7.26,-2.17,3.30,6.36,trim)
+  for(let i=0;i<2;i++)rnd() // retired rear wall return
+  // The whole screen stacks at the rear. The partition ends at its last hinge.
+  for(let i=0;i<12;i++)rnd()
+  rect(4.19,-2.29,7.26,-2.17,3.30,6.36,trim)
   detail=true
-  for(let i=0;i<2;i++)for(let j=0;j<3;j++)b(j===2?5.255+1.335*i:4.763+1.663*i,3.351,-4.91+j*1.045,j===2?1.30:1.638,.079,1.016,(i+j)%2?0xbbb690:0xd2c9a0)
-  hit(5.59,3.345,-4.385,3.34,.09,2.15,true)
-  hit(5.93,3.345,-2.79,2.66,.09,1.04,true)
-  solid(5.45,3.54,-5.02,2.32,.32,.762,oak,true)
-  b(5.45,3.786,-5.02,2.32,.175,.79,0x7d938d)
-  b(4.67,3.98,-5.03,.53,.21,.59,linen,.06)
-  b(5.55,3.91,-5.33,1.59,.385,.14,linen)
-  cyl(5.84,3.759,-3.44,.438,.072,oak);cyl(5.84,3.568,-3.44,.148,.33,slate)
-  hit(5.84,3.58,-3.44,.73,.37,.73,true)
-  for(let x of [5.075,6.614])b(x,3.488,-3.44,.528,.156,.54,0x859486)
-  for(let j=0;j<3;j++)b(3.79+j*.057,4.72,-5.229,.052,2.84,.455,oak)
+  for(let i=0;i<2;i++)rnd()
+  // The tea inlay shares the hall elevation.
+  for(let i=0;i<12;i++)rnd()
+  furniture='whole-alcove'
+  hit(5.45,3.602,-4.995,2.32,.60,.842,true)
+  for(const s of [-1,1])for(const t of [-1,1])
+    round(5.45+s*.96,3.38,-4.995+t*.29,.077,.156,.077,.009,0x785338,'wood')
+  round(5.45,3.527,-4.995,2.19,.155,.755,.044,0x785338,'wood')
+  cloth(5.45,3.635,-5,2.32,.163,.825,0x647a73,0,0,0,.072,.003)
+  for(const s of [-1,1]){
+    const x=5.45+s*.487
+    cloth(x,3.782,-4.919,.961,.211,.660,0x82978c,0,0,0,.085,.004)
+    cloth(x,4.048,-5.258,.976,.614,.237,0x758c82,0,-.134,0,.115,.004)
+    cloth(5.45+s*1.073,3.874,-5.006,.188,.434,.8,0x687f75,0,0,0,.086,.003)
+    cushion(5.45+s*.739,4.055,-4.995,.388,s<0?0xc1a379:0xddd1b8,s*.19,-.22)
+  }
+  furniture=''
+  cyl(5.84,3.665,-3.44,.438,.072,oak);cyl(5.84,3.466,-3.44,.148,.328,slate)
+  hit(5.84,3.502,-3.44,.73,.4,.73,true)
+  // R7 places two independent zabuton and their actual seat targets here.
+  for(let i=0;i<6;i++)rnd() // removed projecting battens
   // A thickened edge to the void gives the upstairs passage light. Paper pendants hang in the opening.
 for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,5.31,.28]])globe(x,y,z,r,1.08,6.36)
 
   detail=false
-  // The bay entry turns through a rounded reveal, not a third door on the landing.
-  rect(4.48,-2.17,4.60,-1.92,3.30,6.36,trim)
-  rect(4.48,-.66,4.60,.48,3.30,6.36,trim)
-  const arch=new T.Shape()
-  arch.moveTo(-.63,6.36);arch.lineTo(-.63,5.15)
-  for(let i=0;i<=56;i++)arch.lineTo(-.63*Math.cos(Math.PI*i/56),5.15+.63*Math.sin(Math.PI*i/56))
-  arch.lineTo(.63,6.36);arch.closePath()
-  shape(new T.ExtrudeGeometry(arch,{depth:.12,bevelEnabled:false}),4.48,0,-1.29,trim,Math.PI/2)
-  rect(1.78,.43,4.54,.51,3.30,4.35,trim)
+  // Bedroom entrance turns off the end of the overlook. Its pocket slides
+  // toward the headboard wall so the pull clears the window seat approach.
+  rect(4.48,-2.17,4.60,-1.58,3.30,6.36,trim)
+  rect(4.48,-.48,4.60,.48,3.30,6.36,trim)
+  rect(4.48,-1.58,4.60,-.48,5.66,6.36,trim)
+  // Enclose only the private return: low oak sill, reeded screen to
+  // standing eye level and a clear transom. No wall over the gallery rail.
+  const screenX=3.185
+  b(screenX,3.674,.47,2.59,.748,.08,0xbc9671,0,'wood')
+  b(screenX,4.05,.47,2.59,.048,.103,oak,0,'wood')
+  b(screenX,4.814,.47,2.59,1.48,.022,0xded9c9,0,'silk')
+  b(screenX,5.969,.47,2.59,.782,.018,glass,0,'interiorGlass')
+  for(let j=0;j<=4;j++)b(1.91+.6375*j,5.21,.47,.037,2.30,.077,oak,0,'wood')
+  for(let j=0;j<4;j++)for(let k=1;k<=5;k++)b(1.91+.6375*j+k*.10625,4.81,.47,.012,1.48,.043,0xb39875,0,'wood')
+  for(const y of [5.564,6.337])b(screenX,y,.47,2.59,.046,.076,oak,0,'wood')
+  hit(screenX,4.83,.47,2.59,3.06,.08)
   rect(1.78,.43,1.89,1,3.30,6.36,trim)
   detail=true
-  bed(6.22,-1.02,3.3,1.76)
+  bed(6.22,-1.004,3.3,1.76)
   b(6.2,3.969,-2.104,2.056,1.21,.109,oak)
-  b(6.21,4.421,-2.036,1.985,.036,.039,gold,0,'light')
-  seat(4.65,1.286,3.30,1.86,[4.66,4.53,2.36])
-  plant(6.59,3.30,.72,.19)
-  // Separate clickable lampshade added in index.js.
-  cyl(3.28,3.635,1.17,.044,.66,oak)
+  b(6.21,4.421,-2.036,1.985,.036,.039,0xb6936e,0,'wood')
+  furniture='whole-bow'
+  seat(4.53,1.495,3.30,1.61,[4.66,4.53,2.36])
+  furniture=''
+  // R7 floor lamp and compact wardrobe keep the window/bed aisle clear.
   detail=false
   stairs(3.3)
   level(3)
@@ -798,11 +765,7 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
   }
   arc(6.478,.167,.258,trim)
   b(-1.89,6.475,1.029,7.47,.16,.22,trim)
-  for(let i=0;i<21;i++){
-    const z=-4.02+i*.242
-    if(z< -2.55||z>.43)b(.9,6.546,z,12.83,.009,.014,stone)
-    else {b(-2.56,6.546,z,5.90,.009,.014,stone);b(5.316,6.546,z,3.98,.009,.014,stone)}
-  }
+  for(let i=0;i<66;i++)rnd() // R9 staggered weatherproof pavers
   function fence(x,z,len,side=false){
     const n=Math.ceil(len/.186)
     for(let j=0;j<=n;j++)b(x+(side?0:j*len/n-len/2),7.075,z+(side?j*len/n-len/2:0),.027,1.07,.027,slate)
@@ -816,19 +779,12 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
     b(x,7.07,z,.028,1.06,.028,slate,t);hit(x,7.08,z,.186,1.08,.186,true)
   }
   hit(1.436,7.06,-4.8,.071,1.04,1.4,true); b(1.436,7.57,-4.8,.07,.068,1.4,slate)
-  // Raised clear hatch, hinge along north edge. The walking lane below remains open.
-  for(let i=0;i<=1;i++){
-    const x=-4+i*5.4
-    beam([x,6.57,-5.43],[x,8.67,-4.77],.033,slate)
-  }
-  shape(new T.BoxGeometry(5.4,2.2,.04).rotateX(.305),-1.3,7.62,-5.1,glass,0,'glass')
-  b(-1.3,8.67,-4.77,5.46,.064,.063,slate)
+  // R9 canopy now protects the real stair opening; 8 UV draws preserved.
+  for(let i=0;i<8;i++)rnd()
   solid(6.51,6.95,-4.82,1.17,.82,.65,trim)
   for(let i=0;i<3;i++)b(6.13+i*.37,6.95,-4.48,.285,.45,.05,slate)
-  solid(4.66,6.775,-.15,2.18,.45,.64,oak,true)
-  b(4.66,7.032,-.15,2.22,.075,.68,floor,0,'matte')
-
-  for(let x of [-4.8,-3.88,6.51])plant(x,6.54,.13,.245)
+  // R9 two individual outdoor seats, pots and table.
+  for(let i=0;i<835;i++)rnd()
   detail=true
   // Upholstery: welting, linen throw on seat, side table and a stitched journal.
   function piping(x,y,z,w,d,r,c){
@@ -842,6 +798,7 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
     }
     tube(path,.0035,c,'cloth',68,true)
   }
+  suppress=true
   for(let j=0;j<3;j++)piping(3.88+1.16*(j-1),.422,.216,1.134,.83,.053,0xc4b69e)
   for(let k=0;k<2;k++){
     let x=5.27+.022*k
@@ -869,6 +826,7 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
     beam([1.734,1.471,.278],[1.734+Math.cos(t)*.23,1.472,.278+Math.sin(t)*.23],.0024,brass)
   }
   for(let j=0;j<3;j++)b(1.713,1.124+j*.006,.261,.042,.003,.044,dark)
+  suppress=false
   for(let [x,w] of [[1.852,.167],[7.178,.14]]){
     grid(26,4,(u,t)=>[x+u*w,.394+2.437*t+.009*Math.sin(u*18.86),.688+.054*Math.cos(u*24+.22*Math.cos(t*5))],0xd9ccba,'cloth')
   }
@@ -883,19 +841,16 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
       cyl(x,y+.018,-4.21,.022,.036,brass)
     }
   }
-  b(-2.65,4.56,-2.64,.17,2.53,.094,0xc19569,0,'wood')
-  for(let [x,y,z,h] of [[-.77,.06,-3.558,2.41],[-.77,.06,-2.60,2.41]])b(x,y+h/2,z,.153,h,.052,oak)
-  b(-.76,2.816,-3.081,.129,.608,1.056,0xede7dc)
-  b(-.76,2.504,-3.081,.178,.078,1.076,oak)
+  // The sliding tracks own the jambs. Only bridge the space above the track.
+  for(let j=0;j<8;j++)rnd()
+  b(-.757,2.775,-3.09,.11,.69,1.0,trim)
+  for(const x of [-3.025,-1.11])b(x,5.998,-2.64,1.09,.724,.12,trim)
   // Pale recessed bedroom ceiling, hanging artwork and night reading.
   b(16.916,2.995,-2.606,8.808,.045,5.669,0xf1eadf)
   b(9.867,2.994,-4.691,4.969,.045,1.548,0xcea57d,0,'wood')
   for(let i=0;i<25;i++)b(7.522+i*.198,2.963,-4.699,.011,.016,1.51,oak)
   for(let i of [-1,1]){
     let x=14.87+i*1.32
-    cyl(x,.565,-2.146,.079,.029,0x665749,'metal')
-    cyl(x,.843,-2.146,.164,.017,brass)
-    cyl(x,1.106,-2.146,.164,.012,brass)
     cloth(14.87+i*.495,.667,-2.291,.902,.424,.221,0xf2e8d5,0,-.176,-.018*i,.081,.005)
   }
   // grain and shadow gaps to the floating washstand
@@ -913,11 +868,7 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
   for(let t=0;t<3;t++)b(17.367,.914+.042*t,-1.349,.267,.039,.36,t===0?0x747e62:linen,-.02*t)
   b(16.9,2.91,.142,8.798,.051,.094,oak)
   // Tones and texture behind the paper screens.
-  for(const i of [-1,1]){
-    let x=5.35+i*.189
-    b(x,3.446,-3.48,.297,.018,.235,oak)
-  }
-  for(let j=0;j<2;j++)cup(5.66+j*.351,3.797,-3.454+j*.031,.041,0x5f6256)
+  sleepDetails({b,beam,cyl,round,grid,lathe,tube})
   b(4.856,4.829,-2.365,.312,2.9,.096,oak)
   b(6.836,4.83,-2.365,.312,2.9,.096,oak)
   b(5.89,4.846,-2.412,1.823,2.862,.092,0xede7d7,0,'cloth')
@@ -973,8 +924,10 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
       b(3.97+s*(offset+.949),.099,-.655,width,.002,offset*2-width,c,0,'cloth')
     }
   }
+  suppress=true
   b(4.326,.491,-.784,.163,.01,.117,0x854f38,-.215,'cloth')
   cup(4.413,.446,-.515,.048,0x76857c)
+  suppress=false
 
   detail=false
   level(4)
@@ -982,13 +935,14 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
   for(const sign of [-1,1])hit(sign*.928,1.36,.99,.144,2.61,.11)
   hit(0,.05,1.27,2.374,.10,.75,true)
   hit(.017,.05,1.829,2.417,.10,.365,true)
-  for(let i of [-1,1]){
-    b(i*.941,1.367,1.009,.127,2.61,.094,oak)
-    b(i*.918,1.38,.975,.073,2.52,.05,glass,0,'glass')
-    b(i*.881,1.38,.982,.052,2.51,.091,brass)
-    for(let y of [.174,2.57])b(i*.781,y,1.018,.331,.085,.085,oak)
+  // Recessed bronze portal. A continuous fascia replaces the glass strips.
+  for(const side of [-1,1]){
+    b(side*.933,1.343,1.014,.134,2.486,.092,0x402e25,0,'wood')
+    b(side*.858,1.343,1.039,.014,2.486,.035,0xb38a54,0,'metal')
   }
-  b(0,2.525,.998,1.675,.147,.083,oak)
+  b(0,2.543,1.012,1.73,.142,.092,0x402e25,0,'wood')
+  b(0,2.464,1.037,1.73,.014,.034,0xb38a54,0,'metal')
+  for(let j=0;j<10;j++)rnd()
   for(let x of [-1.47,1.47]){
     b(x,1.606,1.183,.302,.054,.298,dark)
     for(let j of [-1,1])b(x+j*.091,1.841,1.321,.016,.43,.018,brass)
@@ -1001,18 +955,21 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
     b(-5.625,y,-2.31,.18,.103,6.636,trim)
     b(7.427,y,-2.31,.18,.103,6.636,trim)
   }
-  for(let x of [-3.93,-.987])curtain(x-.535,x+.526,.798,3.806,5.85)
+  for(let x of [-.987])curtain(x-.535,x+.526,.798,3.806,5.85)
   // Miscellaneous service details, porch stoop, mail slot and drain grids
   b(0,.05,1.27,2.374,.10,.75,0x938878,0,'stone')
   b(.017,.082,1.829,2.417,.036,.365,0xab9f8f,0,'stone')
-  b(-1.984,1.381,1.042,.365,.544,.084,0x433e38)
-  b(-1.99,1.567,1.09,.298,.028,.03,0x191a1a)
-  b(-1.994,1.474,1.097,.207,.094,.018,brass)
-  for(let i=0;i<4;i++)b(-2.053+i*.038,1.476,1.109,.024,.049,.009,dark)
-  for(let j=0;j<12;j++)b(-2.108+j*.022,1.231,1.095,.012,.142,.016,dark)
+  b(-1.56,1.285,1.044,.365,.544,.084,0x433e38)
+  b(-1.566,1.471,1.09,.298,.028,.03,0x191a1a)
+  b(-1.57,1.378,1.097,.207,.094,.018,brass)
+  for(let i=0;i<4;i++)b(-1.629+i*.038,1.38,1.109,.024,.049,.009,dark)
+  for(let j=0;j<12;j++)b(-1.684+j*.022,1.135,1.095,.012,.142,.016,dark)
   for(let x of [-5.563,7.364]){
-    cyl(x,3.217,1.071,.052,6.346,0x989089,'iron')
-    for(let j=0;j<4;j++)cyl(x,.352+1.686*j,1.071,.064,.052,0x605b57,'iron')
+    cyl(x,x<0?4.78:3.217,1.071,.052,x<0?3.18:6.346,0x989089,'iron')
+    for(let j=0;j<4;j++){
+      if(x<0&&j<2){rnd();rnd();continue}
+      cyl(x,.352+1.686*j,1.071,.064,.052,0x605b57,'iron')
+    }
   }
   b(4.616,.503,1.038,5.566,.103,.193,0xbbb8ae,0,'stone')
   for(let x of [1.874,3.708,5.526,7.309])b(x,1.63,1.024,.041,2.169,.04,dark)
@@ -1031,14 +988,10 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
     bake(g,'leaves')
     canopy.push(g)
   }
-  for(let j=0;j<24;j++){
-    const a=j*2.4,h=2.32+rnd()*2.65,r=.34+(5.1-h)*.425
-    crown(10.69+r*Math.cos(a),h,-.71+r*Math.sin(a),.837,.534,.74,pick([0xb64819,0xb4762b,0x8b4024]))
-  }
-  crown(10.71,1.391,-.78,.185,1.424,.152,0x573526)
+  for(let i=0;i<48;i++)rnd() // R9 reduced palmate-leaf LOD, not solid crown blobs.
   for(let i=0;i<18;i++)crown(12.75+.48*i,.26,1.12,.47,.32,.382,0x57703d)
-  // The curved window needs separate jambs and a continuous drip edge.
-  for(let i=-3;i<=3;i++){
+  // Seven mullions and both end jambs stay structural with either curtain position.
+  for(let i=-4;i<=4;i++){
     const a=angle*i/4
     b(4.6+R*Math.sin(a),4.966,cz+R*Math.cos(a),.045,1.86,.133,slate,a)
   }
@@ -1060,14 +1013,14 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
       b(x,3.597+row*.603,1.006,w,.59,.016,row%2?0xc7bfb5:0xcfc8c0,0,'stone')
     }
   }
-  for(const x of [-1.658,1.415]){
-    const w=x<0?1.292:.803
+  for(const x of [-1.406,1.415]){
+    const w=x<0?.788:.803
     for(let row=0;row<8;row++){
       b(x,.256+row*.368,1.016,w,.358,.032,row%3?0xb9afa1:0xb0a593,0,'stone')
     }
   }
-  b(-4.012,2.442,1.065,2.98,.111,.192,slate)
-  for(let i=0;i<4;i++)b(-4.012,2.574+i*.117,1.014,2.98,.075,.08,0x855d41,0,'wood')
+  // The obsolete five decorative garage lintel bands are now a real roller box.
+  for(let i=0;i<10;i++)rnd()
   for(const y of [.485,1.11,1.735,2.36,3.76,4.385,5.01,5.635]){
     b(3.989,y,-5.607,5.695,.014,.017,0x857f76)
   }
@@ -1097,17 +1050,15 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
     bake(g,'leaves')
     bins.set(part.name+'leaves',{parent:close,geos:[g],kind:'leaves'})
   }
-  for(const {parent,geos,kind} of bins.values()){
+  for(const {parent,geos,kind,furniture} of bins.values()){
     const g=mergeGeometries(geos,false)
-    if(kind!=='iron')g.deleteAttribute('normal')
-    const m=new T.Mesh(g,material(kind))
+    if(!kind.startsWith('wc-')&&kind!=='iron'&&kind!=='ceramic'&&kind!=='interiorGlass')g.deleteAttribute('normal')
+    const m=new T.Mesh(g,kind==='wc-glaze'?porcelain:kind==='wc-paper'?tissue:material(kind))
     if(kind==='light'||kind==='paper'||kind==='rib')m.userData.townShadow={cast:false}
-    m.name=kind
+    m.name=furniture||kind
     parent.add(m)
     for(let x of geos)x.dispose()
   }
-  function door(value){doors.forEach((p,i)=>p.position.z=-3.35+(.80+i*.8)*value)}
-  door(0)
   function curtainWidth(open){
     const scale=1-.864*open
     drapes.forEach((part,i)=>{
@@ -1115,5 +1066,5 @@ for(let [x,z,y,r] of [[1.26,-1.75,4.55,.386],[2.021,-.58,3.70,.457],[2.78,-1.74,
       part.position.x=(1-scale)*(i?7.37:1.85)
     })
   }
-  return {door,curtainWidth}
+  return {curtainWidth}
 }
