@@ -155,3 +155,47 @@ test('R4 UX: actual broadened door panel hits, one seat highlight, coarse seat c
     f.seed(...initial);f.hit('vehicle-inner-handle-'+door);f.frames(90);f.settled(door,0)
   }
 })
+
+test('PR96 light switches never restart the idle oscillator',async t=>{
+  const f=fixture(t);await io()
+  f.enter('front-left','driver',-2.44,-1.14);f.closeSeat('front-left')
+  const original=globalThis.AudioContext,sources=[]
+  let closed=false
+  t.after(()=>{
+    if(original===undefined)delete globalThis.AudioContext
+    else globalThis.AudioContext=original
+  })
+  globalThis.AudioContext=class {
+    currentTime=0
+    createGain(){return {connect(){},disconnect(){},gain:{cancelScheduledValues(){},setTargetAtTime(){}}}}
+    resume(){}
+    close(){closed=true}
+    createOscillator(){
+      const source={
+        frequency:{setValueAtTime(){},exponentialRampToValueAtTime(){}},
+        connect(){this.connected=true},disconnect(){this.connected=false},
+        start(){this.started=true},stop(when=0){this.stopTime=when}
+      }
+      sources.push(source)
+      return source
+    }
+  }
+  const active=()=>sources.filter(s=>s.started&&s.connected&&s.stopTime!==0).length
+  const start=()=>f.hit('vehicle-engine-start')
+  start()
+  assert.equal(active(),1)
+  for(let i=0;i<4;i++){
+    f.hit('vehicle-light-switch');f.hit('vehicle-cabin-light-switch');f.frames(2)
+    assert.equal(sources.length,1)
+    assert.equal(active(),1)
+    assert.ok(f.near.getObjectByName('instrument-powered-content').visible)
+  }
+  start()
+  assert.ok(sources[0].stopTime<=.15)
+  start()
+  assert.equal(sources.length,2)
+  assert.equal(active(),1,'rapid restart must not amplify a fading source')
+  f.shop.dispose()
+  assert.equal(active(),0)
+  assert.ok(closed)
+})

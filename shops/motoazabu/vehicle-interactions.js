@@ -268,11 +268,10 @@ export function createVehicleInteractions(ctx,vehicle){
     vehicle.materials.exteriorRed.color.set(headlights?0xe63643:0x4c1418)
     vehicle.materials.ambient.color.set(cabinLights?0xbc793e:0x573522)
     for(const p of Object.values(vehicle.parts)){
-      for(const obj of [p.dashboard?.instrument,p.dashboard?.centerScreen,p.dashboard?.ambient])
-        if(obj?.isObject3D)obj.visible=cabinLights
+      if(p.dashboard?.ambient?.isObject3D)p.dashboard.ambient.visible=cabinLights
       for(const obj of p.cabin?.ambient??[])if(obj?.isObject3D)obj.visible=cabinLights
     }
-    ignition(running)
+    syncDashboard()
   }
   function setInitialLights(){
     vehicle.materials.exteriorWhite.color.set(0x56636f)
@@ -372,6 +371,13 @@ export function createVehicleInteractions(ctx,vehicle){
   }
   // Start the idle sound only after a driver gesture. Muting never changes ignition.
   let audio=null,idle=null,gain=null,muted=false
+  function releaseIdle(){
+    if(!idle)return
+    idle.onended=null
+    idle.disconnect()
+    idle.stop()
+    idle=null
+  }
   function engineSound(on){
     try{
       if(on&&!audio&&globalThis.AudioContext){
@@ -382,28 +388,42 @@ export function createVehicleInteractions(ctx,vehicle){
       const now=audio.currentTime
       gain.gain.cancelScheduledValues(now)
       if(on){
+        // A rapid restart may precede the previous 150 ms fade-out.
+        releaseIdle()
         audio.resume()?.catch(()=>{})
         idle=audio.createOscillator();idle.type='triangle'
         idle.frequency.setValueAtTime(28,now)
         idle.frequency.exponentialRampToValueAtTime(83,now+.25)
         idle.frequency.exponentialRampToValueAtTime(42,now+.91)
-        idle.connect(gain);idle.start()
+        const source=idle
+        source.onended=()=>{
+          source.disconnect()
+          if(idle===source)idle=null
+        }
+        source.connect(gain);source.start()
         gain.gain.setTargetAtTime(muted?0:.052,now,.04)
         gain.gain.setTargetAtTime(muted?0:.027,now+.32,.18)
       }else{
         gain.gain.setTargetAtTime(0,now,.035)
-        idle?.stop(now+.15);idle=null
+        idle?.stop(now+.15)
       }
     }catch{}
   }
-  ctx.onDispose?.(()=>{try{audio?.close()?.catch(()=>{})}catch{}})
+  ctx.onDispose?.(()=>{
+    try{releaseIdle();gain?.disconnect()}finally{audio?.close()?.catch(()=>{})}
+  })
   const controls=near.dashboard?.controls??{}
   function ignition(on){
-    running=on;engineSound(on)
+    if(on===running)return
+    running=on
+    engineSound(on)
+    syncDashboard()
+  }
+  function syncDashboard(){
     for(const p of Object.values(vehicle.parts)){
       const dash=p.dashboard
-      dash?.controls?.starter?.material.color.set(on?0x22825c:0x932b21)
-      for(const obj of [dash?.instrument,dash?.centerScreen])if(obj)obj.visible=on||cabinLights
+      dash?.controls?.starter?.material.color.set(running?0x22825c:0x932b21)
+      for(const obj of [dash?.instrument,dash?.centerScreen])if(obj)obj.visible=running||cabinLights
     }
   }
   if(controls.starter){

@@ -111,7 +111,8 @@ export function createEntrance(ctx,settings,change,carry){
  for(let j=0;j<16;j++)box(root,'entry-mat-rib',cloth,0,.084,-.405-j*.060,1.42,.009,.019,.003)
 
  const leaf=group(root,'entry-oak-security-door',0,0,z)
- ctx.lighting?.markShadow?.(leaf,{cast:false,receive:false,dynamic:true})
+ // registerBuilding inspects ancestors after all panels and hardware are batched.
+ leaf.userData.moving=true
  const veneer=walnutVeneer()
  const brass=new T.MeshStandardMaterial({color:0xbd9262,metalness:.44,roughness:.31,
     emissive:0x654326,emissiveIntensity:.46})

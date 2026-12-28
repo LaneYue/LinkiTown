@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
+import {registerBuilding} from '../../src/render/buildings.js'
+import {createEnvironment} from '../../src/render/environment.js'
+import {sunLayer} from '../../src/render/sun.js'
 import {ENTRY} from './entrance.js'
 import {createShop} from './index.js'
 import {createHomeCarry} from './carry.js'
@@ -299,4 +302,35 @@ test('R18 landing art has original aspect and faces the stair',t=>{
  const {width,height}=print.geometry.parameters
  assert.ok(Math.abs(width/height-1100/800)<1e-7)
  assert.ok(new T.Vector3(0,0,1).applyQuaternion(print.quaternion).x>.99)
+})
+
+test('PR96 moving entrance never enters the static sun layer',t=>{
+ const environment=createEnvironment('day',{shadows:true})
+ const shop=mountShop(meta,createShop,()=>{},{},undefined,{environment,storage:createStorage({backend:createMemoryBackend()})})
+ const binding=registerBuilding(shop.root,environment)
+ t.after(()=>{binding.dispose();shop.dispose()})
+ const leaf=shop.root.getObjectByName('entry-oak-security-door')
+ const camera=new T.PerspectiveCamera(),feet=new T.Vector3(0,SIDEWALK+.07,2.4)
+ let time=0
+ function check(){
+   let meshes=0
+   leaf.traverse(m=>{
+     if(!m.isMesh)return
+     meshes++
+     assert.equal(m.layers.isEnabled(sunLayer),false,m.name)
+   })
+   assert.ok(meshes>0)
+ }
+ function move(z){
+   feet.z=z
+   camera.position.copy(feet);camera.position.y+=1.57
+   for(let i=0;i<40;i++){
+     shop.update(time+=.05,.05,feet,false,camera)
+     check()
+   }
+ }
+ check()
+ move(2.4);assert.ok(Math.abs(leaf.position.x)<1e-6)
+ move(.65);assert.ok(leaf.position.x<-1.1)
+ move(2.4);assert.ok(Math.abs(leaf.position.x)<1e-6)
 })
