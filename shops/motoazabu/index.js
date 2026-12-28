@@ -1,10 +1,22 @@
-import {living} from './life.js'
+import * as T from 'three'
+import {moonPaper} from './moon-paper.js'
+import {living,WET_DEFAULTS} from './life.js'
 import {house} from './house.js'
 import {contacts} from './night.js'
+import {createCourtyardDoor,createGalleryDoor} from './courtyard-door.js'
+import {createGarage} from './garage.js'
+import {createHomeCarry} from './carry.js'
+import {createEntrance,ENTRY} from './entrance.js'
+import {createLounge} from './lounge.js'
+import {createKitchen} from './kitchen.js'
+import {createBedrooms,BEDROOM_DEFAULTS} from './bedrooms.js'
+import {createHouseFinish} from './finish-details.js'
+import {createTeaScreen} from './tea-screen.js'
+import {createGarden,isGardenOutdoor,isRoofOutdoor} from './garden.js'
 
 // All coordinates are local to hill-n2. The town owns transforms, movement and audio.
 export function createShop(ctx){
-  const settings={living:true,bedside:true,vanity:true,bowLit:true,closed:false,curtains:false}
+  const settings={living:true,bedside:true,vanity:true,bowLit:true,closed:false,galleryClosed:false,curtains:false,garageClosed:true,entryLocked:false,loungeLamp:true,readingLamp:true,...BEDROOM_DEFAULTS,...WET_DEFAULTS}
   const changed=new Set()
   let warned=false
   function fail(){
@@ -20,52 +32,60 @@ export function createShop(ctx){
     })).catch(fail)
   }
   const model=house(ctx,settings)
+  createHouseFinish(ctx,settings)
   contacts(ctx.root)
-  ctx.lighting?.floorShadow?.(.076,[-2.35,-5.45,7.3,.85])
 
-  // Mount the plaque on the street-facing nose of the canopy, not the hidden lintel.
-  // Two lines stay legible; one target shows the exact full caption in the HUD.
-  const title='毛坯展位房'
-  const note='（plus and dog can not come in.）'
-  const plaque=ctx.box(0,2.734,2.098,1.90,.384,.036,0x917453)
-  ctx.box(0,2.734,2.119,1.867,.351,.012,0x292b28)
-  const ink={bg:'#292b28',fg:'#f2e2be'}
-  ctx.sign(title,0,2.798,2.127,1.71,.200,ink)
-  ctx.sign(note,0,2.644,2.127,1.80,.100,ink)
-  ctx.interact(plaque,()=>ctx.say(title+note),3.5)
-  function target(x,y,z,w,h,d,action,range=2.35){
-    const mesh=ctx.box(x,y,z,w,h,d,0xffffff,{opacity:0})
-    ctx.interact(mesh,action,range)
+  // A small surname plate sits under the existing east porch sconce.
+  const title='桜島麻衣の家'
+  const plaque=ctx.box(1.46,1.358,1.025,.436,.184,.039,0x3b332b)
+  ctx.box(1.46,1.358,1.047,.427,.177,.008,0x272624)
+  const face=ctx.sign('桜 島',1.46,1.36,1.053,.327,.116,{bg:'#272624',fg:'#d9bc87'})
+  if(globalThis.document?.createElement&&face?.material?.map?.image?.getContext){
+    const map=face.material.map,c=map.image,g=c.getContext('2d')
+    g.fillStyle='#272624';g.fillRect(0,0,c.width,c.height)
+    g.font='500 '+Math.round(c.height*.84)+'px "Yu Mincho","Noto Serif CJK JP","SimSun",serif'
+    g.textAlign='center';g.textBaseline='middle'
+    g.shadowColor='#100e0c';g.shadowOffsetY=c.height*.026;g.shadowBlur=c.height*.025
+    const gold=g.createLinearGradient(0,0,0,c.height)
+    gold.addColorStop(0,'#ffedc8');gold.addColorStop(.56,'#d9bb85');gold.addColorStop(1,'#aa8656')
+    g.fillStyle=gold
+    for(const [letter,x] of [['桜',.30],['島',.70]])g.fillText(letter,x*c.width,c.height*.55)
+    map.needsUpdate=true
   }
-  const rest=(eye,look)=>()=>ctx.rest(eye,look)
-  target(3.88,.48,.182,3.39,.14,.775,rest([3.88,1.231,.123],[9.96,1.36,-1.32]))
-  target(9.325,.532,.72,2.78,.092,.65,rest([9.32,1.205,.72],[10.69,1.71,-.75]))
-  target(4.65,3.74,1.356,1.859,.107,.736,rest([4.65,4.48,1.286],[4.66,4.53,2.36]))
-  target(4.66,7.032,-.15,2.21,.073,.68,rest([4.66,7.67,-.15],[4.66,7.65,2.38]))
-  target(14.87,.632,-1.418,1.93,.144,1.93,rest([14.87,.977,-1.78],[12.54,1.15,-1.06]))
-  target(5.45,3.814,-5.02,2.23,.15,.77,rest([5.45,4.55,-4.97],[7.16,4.59,-3.65]))
-  target(2.06,.503,-2.531,.817,.158,.81,rest([2.038,1.237,-2.534],[7.14,1.348,-1.189]))
-
-  const bulb=ctx.box(3.28,4.14,1.17,.31,.36,.31,0xffca82)
-  const applyLamp=()=>bulb.material.color.setScalar(settings.bowLit===false ? .14 : 1.87).multiply({r:1,g:.617,b:.304})
-  applyLamp()
-  ctx.interact(bulb,()=>{
-    change('bowLit',!settings.bowLit)
-    applyLamp()
-    ctx.say(settings.bowLit?'开了阅读灯。':'关了灯，窗玻璃里映出街灯。')
-  },2.2)
-
-  // Guard the full track using the town's live player check. Never move a static collider.
-  const gate=ctx.gate(7.33,-1.35,.10,3.2)
-  const life=living(ctx,settings,change,target,rest)
+  ctx.interact(plaque,()=>ctx.say(title+'　月見坂 七番地'),3.5)
+  // A landscape print of the same original drawing as the folding screen.
+  const widthArt=1.10,heightArt=.80
+  ctx.box(-5.432,4.815,-4.69,.054,heightArt+.14,widthArt+.14,0x3a302b)
+  ctx.box(-5.4,4.815,-4.69,.012,heightArt+.094,widthArt+.094,0xe9dfcf)
+  const print=new T.Mesh(new T.PlaneGeometry(widthArt,heightArt),new T.MeshBasicMaterial({map:moonPaper(),toneMapped:false}))
+  print.position.set(-5.392,4.815,-4.69);print.rotation.y=Math.PI/2
+  print.name='landing-evening-print';ctx.root.add(print)
+  // One controller owns the four sashes, physical segments and settling.
+  // An immediate command wins over a late storage read, while only the
+  // fully settled target is written to the existing home@1 record.
+  const door=createCourtyardDoor(ctx,{
+    onCommand:()=>changed.add('closed'),
+    onSettled:closed=>change('closed',closed)
+  })
+  const gallery=createGalleryDoor(ctx,()=>changed.add('galleryClosed'),v=>change('galleryClosed',v))
+  const garage=createGarage(ctx,{
+    onCommand:()=>changed.add('garageClosed'),
+    onSettled:closed=>change('garageClosed',closed)
+  })
+  const carry=createHomeCarry(ctx)
+  const entrance=createEntrance(ctx,settings,change,carry)
+  const lounge=createLounge(ctx,settings,change,carry)
+  const kitchen=createKitchen(ctx,settings,change,carry)
+  const rooms=createBedrooms(ctx,settings,change,carry)
+  const screen=createTeaScreen(ctx)
+  const garden=createGarden(ctx,settings,carry)
+  const life=living(ctx,settings,change,carry)
+  // The shared fixed-furniture penumbra is baked after modular furniture.
+  // Split upper-floor panels around the stair/atrium; never shadow the void.
+  ctx.lighting?.floorShadow?.(.076,[-2.35,-5.45,7.3,.85])
+  ctx.lighting?.floorShadow?.(3.304,[-5.45,-2.58,-2.19,.85])
+  ctx.lighting?.floorShadow?.(3.304,[4.62,-2.16,7.24,.85])
   let width=0
-  target(7.33,1.19,.322,.23,.41,.124,()=>{
-    const closed=!settings.closed
-    if(!gate(closed)){ctx.say('请先站到门轨外侧。');return}
-    change('closed',closed)
-    model.door(closed?1:0)
-    ctx.say(closed?'庭门已合上，北侧回廊仍然通行。':'枫庭的门打开了。')
-  },2.75)
 
   // User input wins if the storage backend responds after the first interaction.
   ctx.storage.read('home',1).then(data=>{
@@ -73,11 +93,9 @@ export function createShop(ctx){
     for(const key of Object.keys(settings)){
       if(!changed.has(key)&&typeof data[key]==='boolean')settings[key]=data[key]
     }
-    if(!changed.has('closed')){
-      if(!gate(settings.closed))settings.closed=false
-      model.door(settings.closed?1:0)
-    }
-    applyLamp()
+    if(!changed.has('closed'))door.restore(settings.closed)
+    if(!changed.has('galleryClosed'))gallery.restore(settings.galleryClosed)
+    if(!changed.has('garageClosed'))garage.restore(settings.garageClosed)
     width=Number(settings.curtains)
     model.curtainWidth(width)
   }).catch(fail)
@@ -85,18 +103,48 @@ export function createShop(ctx){
   let greeted=false
   return {
     rainIsolation:0,
-    get heldItem(){return life.heldItem},
-    update({player:p,inside,dt}){
-      const closed=settings.closed
-      life.update(p,dt)
+    get heldItem(){return carry.heldItem},
+    update({player:p,inside,dt,muted,resting,view}){
+      door.update(p,dt)
+      gallery.update(p,dt)
+      garage.update(p,dt,muted,resting,view)
+      entrance.update(p,dt,muted)
+      lounge.update(p,dt,resting,view)
+      kitchen.update(p,dt,resting,view,muted)
+      rooms.update(p,dt,resting,view)
+      screen.update(p,dt)
+      garden.update(p,dt,resting,view)
+      life.update(p,dt,resting,view,muted)
       const next=Math.max(0,Math.min(1,width+(settings.curtains?1:-1)*dt*1.65))
       if(next!==width){width=next;model.curtainWidth(width)}
-      const outside=!inside||!p||p.y>=6.48||
-        (p.y<3.2&&((p.x>=7.33&&p.x<=12.48&&p.z> -3.8)||(p.x< -2.51&&p.z> -3.32)||p.z>1))
-      this.rainIsolation=outside ? 0 : p.x>12.48 ? .64 : closed ? .56 : .29
+      const terraceRoof=!!p&&p.y>=6.49
+      const outside=!inside||!p||isGardenOutdoor(p)||isRoofOutdoor(p)||
+        (p.y<3.2&&((p.x< -2.51&&p.z> -3.32)||p.z>1))
+      // Use actual sash progress, not a requested endpoint. The air gap
+      // is outdoors; softly transition at the track without altering the
+      // isolated east suite or the upper storey as the ground door moves.
+      const room=.29+.27*door.closure
+      let isolation=terraceRoof?.19:p?.x>12.48?.64:p?.y>=3.2?.56:room
+      if(p&&p.y<3.2&&p.x>7.10&&p.x<=12.48){
+        // The rear gallery remains enclosed (z<=-3.77); a 0.51m
+        // veranda under the eave is outside but receives no vertical rain.
+        const t=Math.max(0,Math.min(1,(p.x-7.10)/.39))
+        if(p.z<=-3.77){
+          const nearOpening=Math.max(0,1-Math.hypot(p.x-8.84,p.z+3.975)/2.15)
+          isolation+=nearOpening*(.22*gallery.closure-.13*door.closure)
+        }
+        if(p.z> -3.26)isolation=room*(1-t*t*(3-2*t))
+        else if(p.z> -3.77)isolation=room*(1-t)+.14*t
+      }
+      if(p&&p.y<1&&Math.abs(p.x)<.90&&p.z>=ENTRY.z-.27&&p.z<1){
+        const outsideVestibule=p.z>ENTRY.z
+        isolation=outsideVestibule?.12+.06*entrance.openness:Math.max(isolation,.40-.14*entrance.openness)
+      }
+      const garageIsolation=garage.isolation(p)
+      this.rainIsolation=garageIsolation!==null&&inside?garageIsolation:outside ? 0 : isolation
       if(!inside){greeted=false;return}
       if(!greeted&&Math.abs(p.x)<1&&p.z<.85&&p.z>-.7&&p.y<1){
-        ctx.say('右边是客厅。按 E 拉窗帘、用手冲壶，或转动卫浴门旁的铜锁。')
+        ctx.say('右边是客厅。玄关会自动开关门，左侧鞋柜与换鞋凳可使用。')
         greeted=true
       }
     }

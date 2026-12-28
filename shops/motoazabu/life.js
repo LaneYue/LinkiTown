@@ -1,304 +1,301 @@
+// R8 replaces the old compressed privacy panels, fake bath disc and
+// permanently occupied washer fronts. R6 still owns the kitchen's cups.
 import * as T from 'three'
-import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
-import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
-
-// Session-only actions. Ephemeral objects stay local to the residence and are
-// released by the host, except for the independent first-person cup.
-export function living(ctx,settings,change,target,rest){
-  const {root,say}=ctx
-  const brass=0xbc9456, white=0xe6daca, dark=0x453c33
-  function mesh(g,c,x,y,z,parent=root){
-    const obj=new T.Mesh(g,new T.MeshBasicMaterial({color:c}))
-    obj.position.set(x,y,z);parent.add(obj)
-    return obj
-  }
-  const box=(x,y,z,w,h,d,c,parent)=>mesh(new T.BoxGeometry(w,h,d),c,x,y,z,parent)
-  const cyl=(x,y,z,r,h,c,parent)=>mesh(new T.CylinderGeometry(r,r,h,22),c,x,y,z,parent)
-  const toggles=[]
-  function switchAt(key,x,y,z,label,side=false){
-    box(x,y,z,side ? .036 : .122,.173,side ? .122 : .036,dark)
-    const button=box(x,y,z,side ? .05 : .081,.116,side ? .081 : .05,brass)
-    toggles.push([key,button])
-    target(x,y,z,.17,.206,.17,()=>{change(key,!settings[key]);say(label+(settings[key]?'已打开。':'已关闭。'))})
-  }
-  switchAt('living',1.36,1.36,.808,'客餐厅灯')
-  switchAt('vanity',-1.044,1.19,-1.991,'客卫镜灯')
-  switchAt('bedside',16.089,.768,-2.523,'床头灯')
-  // The living-room cord is on the room side of the curtain rail.
-  cyl(2.015,1.96,.588,.009,1.64,brass)
-  cyl(2.015,1.179,.588,.039,.16,0xad7844)
-  target(2.015,1.41,.588,.135,.76,.139,()=>{
-    change('curtains',!settings.curtains)
-    say(settings.curtains?'拉开纱帘，望向月见丘。':'合上了客厅纱帘。')
-  })
-
-  // A pocket panel and a brass latch on the fixed jamb. Gates are XZ-only in
-  // LinkiTown, so apply the physical barrier only on its own storey.
-  const privacy=[]
-  function slider(x,y,z,w,side,name){
-    const gate=ctx.gate(x,z,side ? .068 : w,side?w:.068)
-    const panel=new T.Group()
-    panel.name="panels";panel.userData.moving=true;root.add(panel)
-    panel.rotation.y=side?-Math.PI/2:0
-    box(0,1.161,0,w,2.32,.048,0x926647,panel)
-    for(let i=0;i<8;i++)box((i-3.5)*w/8,1.161,0,w/8-.006,2.29,.057,0xb78c63,panel)
-    for(const d of [-1,1])box(w*.36,1.11,d*.034,.033,.26,.018,brass,panel)
-    box(x,y+2.351,z,side ? .117 : w+.09,.067,side?w+.09:.117,dark)
-    const latchX=side?x:x+w*.5+.04,latchZ=side?z+w*.5+.04:z
-    const latch=box(latchX,y+1.138,latchZ,side ? .194 : .082,.214,side ? .082 : .194,brass)
-    let shut=false,armed=false,offset=1
-    function draw(){
-      panel.scale.x=1-offset*.965
-      panel.position.set(x-(side?0:w*offset*.5),y,z-(side?w*offset*.5:0))
-      latch.material.color.setHex(shut?0xc47048:brass)
+import {wetKit,W,clamp,smooth,privacyDoors,wetSound} from './wet-controls.js'
+import {laundry} from './wet-machines.js'
+export const WET_DEFAULTS={mainVanity:true,upperVanity:true}
+export function living(ctx,settings,change,carry){
+  const f=wetKit(ctx),{group,box,cylinder,oval,band,tube,water,pack,bind}=f
+  const lod=new T.LOD();lod.name='r8-wet-lod';lod.position.set(8,2,-2.6);ctx.root.add(lod)
+  const root=group(null,-8,-2,2.6,'r8-wet-near');lod.addLevel(root,0);lod.addLevel(group(null),37,.12)
+  const doors=privacyDoors(ctx,f,root),sound=wetSound(ctx)
+  const clothes=laundry(ctx,f,root,carry,sound)
+  const glaze=ctx.root.getObjectByName('wc-glaze')?.material,roll=ctx.root.getObjectByName('wc-paper')?.material
+  const toilets=[],basins=[],showers=[],mirrors=[]
+  let player=null,phase=0
+  function toilet(id,x,y,z,s){
+    const unit=group(root,x,y,z,'r8-'+id+'-wc')
+    const top=group(unit,0,.499,-s*.174,'r8-'+id+'-lid-hinge')
+    // Real hinged cover has the same footprint as its seat when closed.
+    // D-shaped porcelain cover. The flat hinge line clears the cistern.
+    const outline=new T.Shape()
+    outline.moveTo(-.141,0)
+    outline.bezierCurveTo(-.21,0,-.215,.076,-.215,.184)
+    outline.bezierCurveTo(-.215,.355,-.131,.482,0,.482)
+    outline.bezierCurveTo(.131,.482,.215,.355,.215,.184)
+    outline.bezierCurveTo(.215,.076,.21,0,.141,0)
+    outline.closePath()
+    const shell=new T.ExtrudeGeometry(outline,{depth:.018,bevelThickness:.009,bevelSize:.007,bevelSegments:4,curveSegments:16})
+    shell.translate(0,0,-.009).rotateX(s*Math.PI/2)
+    const lid=f.mesh(top,shell,0xd5d1c7,0,0,0,'ceramic')
+    for(const u of [-1,1]){
+      box(top,u*.129,-.032,s*.355,.033,.028,.042,0x939a90,'rubber',.004)
+      const k=band(unit,u*.138,.493,-s*.174,.021,.007,W.brass);k.rotation.y=Math.PI/2
     }
-    draw()
-    target(latchX,y+1.138,latchZ,.252,.33,.252,()=>{
-      if(!gate(!shut)){say('请先离开门轨。');return}
-      armed=shut=!shut
-      say(name+(shut?'已关门。再按铜锁开门。':'已开门。'))
-    },2)
-    privacy.push((p,dt)=>{
-      const active=!!p&&p.y>=y-.27&&p.y<y+2.35
-      if(armed!== (shut&&active)){
-        if(!gate(shut&&active))shut=false
-        armed=shut&&active
-      }
-      const before=offset
-      offset=shut?Math.max(0,offset-dt*3):Math.min(1,offset+dt*3)
-      if(before!==offset)draw()
-    })
-  }
-  slider(-.751,.089,-3.09,1,true,'客卫')
-  slider(18.06,.094,-3.15,1.14,true,'主卫')
-  slider(-1.11,3.336,-2.64,1.08,false,'二楼洗浴间')
-
-  const streams=[],flushes=[],lids=[]
-  function cover(x,y,z,s){
-    const hinge=new T.Group()
-    hinge.userData.moving=true
-    root.add(hinge);hinge.position.set(x,y+.502,z-s*.199)
-    const top=mesh(new RoundedBoxGeometry(.416,.044,.477,3,.022),0xe5dccf,0,0,s*.232,hinge)
-    for(const k of [-1,1])box(k*.126,-.025,s*.373,.034,.013,.044,0xb6b8b4,hinge)
-    const lid={hinge,s,v:1,open:true}
-    hinge.rotation.x=-s*1.58
-    ctx.interact(top,()=>{lid.open=!lid.open;say(lid.open?'打开马桶盖。':'盖好马桶盖。')},1.98)
-    lids.push(lid)
-  }
-  const fill=mesh(new T.CylinderGeometry(1,1,.011,44),0x7ba4a7,20.618,.47,-1.008)
-  fill.userData.moving=true
-  fill.scale.set(.481,1,.875)
-  const pour=cyl(20.357,.638,-1.729,.013,.44,0x9dd4d6)
-  pour.userData.moving=true
-  pour.visible=false
-  let filling=true,level=1
-  target(20.357,.875,-1.838,.233,.186,.295,()=>{
-    filling=!filling
-    say(filling?'开始放水，注满后会自动停止。':'已打开浴缸排水口。')
-  },2.25)
-
-  function tap(x,y,z,h){
-    const water=cyl(x,y-h*.5,z,.007,h,0x9ec4cf)
-    water.userData.moving=true
-    water.visible=false
-    const flow={water,time:0};streams.push(flow)
-    target(x,y-.04,z,.224,.29,.311,()=>{
-      flow.time=flow.time>0?0:4
-      water.visible=flow.time>0
-      say(water.visible?'水流将在四秒后自动停下。':'关上龙头。')
-    },2)
-  }
-  tap(-1.747,1.115,-2.177,.218)
-  tap(-1.81,4.392,-1.44,.194)
-  for(let x of [19,20.35])tap(x,1.21,-5.036,.218)
-  for(let x of [4.845,5.44])tap(x,1.296,-5.097,.34)
-  function flush(x,y,z,s){
-    cover(x,y,z,s)
-    const ring=mesh(new T.TorusGeometry(.076,.006,5,26),0xc4e8ef,x,y+.238,z)
-    ring.userData.moving=true
-    ring.rotation.x=-Math.PI/2;ring.visible=false
-    const ripple={ring,time:0};flushes.push(ripple)
-    box(x+.308,y+.926,z-s*.347,.157,.113,.032,0x543e2c)
-    box(x+.308,y+.926,z-s*.347,.124,.078,.045,brass)
-    target(x+.308,y+.926,z-s*.347,.164,.128,.067,()=>{
-      ripple.time=1.86
-      say('已按下冲水键。')
-    },1.91)
-  }
-  flush(-1.872,.089,-3.565,1)
-  flush(18.653,.094,-.193,-1)
-  flush(-1.57,3.336,.4,-1)
-  const droplets=[]
-  for(const [x,y,z] of [[20.626,2.141,-1.893],[-.43,5.48,.36]]){
-    const jets=new T.Group();jets.name="spray";jets.userData.moving=true;root.add(jets)
-    jets.position.set(x,y,z);jets.visible=false
-    for(let j=0;j<12;j++){
-      const a=j*2.4,r=.024+.006*j
-      const line=cyl(r*Math.cos(a),-.83,r*Math.sin(a),.003,1.65,0xadcbd4,jets)
-      line.rotation.z=.032*Math.cos(a)
-    }
-    const shower={jets,time:0};droplets.push(shower)
-    target(x,y-1.142,z+(x>0?-.291:.326),.339,.185,.146,()=>{
-      shower.time=shower.time?0:10
-      say(shower.time?'打开了花洒，十秒后停水。':'关上了花洒。')
-    })
-    target(x,y,z,.278,.157,.265,()=>{shower.time=shower.time?0:10})
-  }
-
-  // Turn only the visible cloth inside each porthole, not the collision body.
-  const machines=[]
-  for(const [index,z] of [-3.86,-3.03].entries()){
-    const indicator=box(20.374,.904,z+.11,.008,.024,.157,0x687471)
-    const drum=new T.Group()
-    drum.userData.moving=true
-    root.add(drum);drum.position.set(20.337,.503,z)
+    const seat=f.mesh(unit,new T.RingGeometry(.69,1,48).scale(.221,.312,1).rotateX(-Math.PI/2),0xd5d1c7,0,.453,0,'ceramic')
+    if(glaze)seat.material=lid.material=glaze
+    let openness=1,want=1,flushing=0,tissue=0
+    bind(lid,id+'-lid',()=>{if(ctx.resting){ctx.say('起身后再合盖。');return}want=want?0:1;sound.play('click');ctx.say(want?'打开马桶盖。':'盖上马桶盖。')},[.02,.04,.025])
+    bind(seat,id+'-seat',()=>{
+      if(!want||openness<.97){ctx.say('先打开马桶盖。');return}
+      if(carry.current){ctx.say('先将手中物品放好。');return}
+      ctx.rest([x,y+1.19,z+s*.075],[x,y+1.12,z+s*1.05])
+    },[.013,.035,.018],()=>want===1&&openness>.93,2.2)
+    const flush=box(unit,.311,.926,-s*.347,.136,.089,.054,W.brass,'metal',.007)
+    box(unit,.311,.926,-s*.347,.164,.125,.032,W.ink,'metal')
+    bind(flush,id+'-flush',()=>{if(flushing<=0){flushing=1.86;sound.play('flush');ctx.say('冲水中。')}},[.045,.06,.045])
+    const rings=[]
     for(let i=0;i<3;i++){
-      const a=i*2.094
-      const bundle=mesh(new T.SphereGeometry(.097,10,7),[0xb2b5a9,0x647781,0xa2937f][i],0,.094*Math.sin(a),.094*Math.cos(a),drum)
-      bundle.scale.set(.125,.807,1)
+      const r=band(unit,0,.237,0,.084,.003,0xcce5e0,'metal');r.rotation.x=-Math.PI/2;r.material=r.material.clone();r.material.transparent=true;r.material.opacity=.65;r.material.depthWrite=false;r.visible=false;rings.push(r)
     }
-    const state={time:0,indicator,drum,label:index?'烘干':'洗衣'}
-    machines.push(state)
-    target(20.35,.84,z,.117,.281,.682,()=>{
-      state.time=state.time?0:15
-      say(state.time?state.label+'机开始运行，15 秒后结束。':state.label+'机已停止。')
-    })
-  }
-  // Undercounter fridge: the tambour screen retracts inside the cabinet.
-  const shutter=new T.Group();shutter.name="shutter";shutter.userData.moving=true;root.add(shutter)
-  shutter.position.set(2.982,.944,-4.796)
-  box(0,-.384,0,.559,.768,.056,0x696e70,shutter)
-  box(0,-.368,.037,.52,.663,.017,0x90948e,shutter)
-  box(0,-.694,.056,.357,.027,.04,brass,shutter)
-  box(2.982,.555,-5.285,.561,.763,.03,0x354952)
-  for(const y of [.191,.58,.934])box(2.982,y,-5.041,.558,.03,.489,white)
-  for(let j=0;j<3;j++){
-    const x=2.82+j*.149
-    cyl(x,.707,-4.973,.051,.204,white)
-    cyl(x,.829,-4.973,.033,.049,0x518694)
-    cyl(x,.733,-4.973,.052,.058,0x779391)
-    box(x,.336,-4.972,.104,.245,.124,0x896448)
-  }
-  let cold=false,milk=false,brew=0,held=null
-  const mug=new T.Group()
-  mug.position.set(.186,-.144,-.406);mug.rotation.x=.35
-  cyl(0,0,0,.052,.092,white,mug)
-  const drink=cyl(0,.047,0,.047,.003,0x572c18,mug)
-  mesh(new T.TorusGeometry(.035,.007,8,22),white,.053,.001,0,mug)
-  ctx.onDispose(()=>mug.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose()}}))
-  const steam=new T.Group();steam.userData.moving=true;root.add(steam);steam.visible=false
-  for(let j=0;j<6;j++){
-    const cloud=mesh(new T.SphereGeometry(.023,8,5),0xfff8e2,3.2,1.276,-5.06,steam)
-    cloud.material.transparent=true;cloud.material.depthWrite=false
-  }
-  const front=box(3.179,.996,-4.693,.12,.026,.02,0x392318)
-  const chilled=box(2.814,.997,-4.693,.12,.026,.02,0x282a28)
-  target(2.982,.566,-4.742,.526,.766,.108,()=>{
-    if(brew){say('请等这壶咖啡冲完。');return}
-    cold=!cold
-    if(cold){milk=true;say('取了鲜奶。对准黑色手冲壶按 E 做拿铁，再按冷柜可改回黑咖啡。')}
-    else{milk=false;say('收起鲜奶，下次冲黑咖啡。')}
-  })
-  const serve=()=>{
-    const label=milk?'拿铁':'黑咖啡'
-    drink.material.color.setHex(milk?0xc1996c:0x572c18)
-    held={label:'喝'+label,model:mug,use(){
-      if(held!==this)return
-      held=null;say('喝完了'+label+'。')
-    }}
-    milk=false;cold=false
-    say(label+'好了。按 F 喝，或对准桌上的杯垫按 E 放下。')
-  }
-  const stations=[]
-  function coaster(x,y,z){
-    cyl(x,y+.008,z,.103,.015,0x795237)
-    const cup=new T.Group();cup.userData.moving=true;root.add(cup);cup.position.set(x,y+.018,z)
-    cyl(0,.05,0,.052,.098,white,cup)
-    const top=cyl(0,.101,0,.047,.004,0x643b21,cup)
-    mesh(new T.TorusGeometry(.033,.007,6,18),white,.054,.056,0,cup)
-    cup.visible=false
-    const spot={cup};stations.push(spot)
-    target(x,y+.073,z,.227,.153,.216,()=>{
-      if(held){
-        top.material.color.copy(drink.material.color);cup.visible=true;held=null
-        say('咖啡放好了。再按 E 端起。')
-      }else if(cup.visible){
-        cup.visible=false;milk=top.material.color.getHex()===0xc1996c;serve()
-      }else say('先到厨房用黑色手冲壶冲一杯咖啡。')
-    })
-  }
-  coaster(4.876,.811,-3.278);coaster(4.10,.446,-.57);coaster(10.37,.583,.72)
-  target(3.2,1.224,-5.035,.373,.371,.324,()=>{
-    if(held||stations.some(s=>s.cup.visible)){say('还有一杯咖啡没喝完。');return}
-    if(brew){say('还在冲泡。');return}
-    brew=2.8;cold=false
-    say(milk?'在冲拿铁。':'在冲黑咖啡。下次可以先开下方的银色冷柜取牛奶。')
-  })
-  for(let i=0;i<4;i++){
-    const a=Math.PI*.25+i*Math.PI*.5,x=4.56+Math.cos(a)*.938,z=-2.99+Math.sin(a)*.938
-    target(x,.549,z,.419,.112,.419,rest([x,1.25,z],[4.56,1.004,-2.99]))
-  }
-  // Batch rigid metalwork and jets within each independently moving assembly.
-  for(const group of root.children.filter(o=>o.name==='panels'||o.name==='shutter'||o.name==='spray')){
-    const pieces=[]
-    for(const part of [...group.children]){
-      part.updateMatrix()
-      const g=part.geometry.index?part.geometry.toNonIndexed():part.geometry
-      g.applyMatrix4(part.matrix)
-      const col=new Float32Array(g.attributes.position.count*3)
-      for(let i=0;i<col.length;i+=3)part.material.color.toArray(col,i)
-      g.setAttribute('color',new T.BufferAttribute(col,3))
-      pieces.push(g)
-      if(part.geometry!==g)part.geometry.dispose()
-      part.material.dispose()
-      group.remove(part)
+    // A curved perforated sheet folds away at the tear line, leaving a short fresh end.
+    const paper=group(unit,-.284,.718,s*.413)
+    const page=new T.PlaneGeometry(.121,.106,10,12)
+    const points=page.attributes.position
+    for(let i=0;i<points.count;i++){
+      const u=points.getX(i),v=.053-points.getY(i)
+      points.setXYZ(i,.012*(1-Math.cos(v*19))+.002*Math.sin(99*u)*v*9,-v,u)
     }
-    group.add(new T.Mesh(mergeGeometries(pieces),new T.MeshBasicMaterial({vertexColors:true})))
-    pieces.forEach(g=>g.dispose())
+    page.computeVertexNormals()
+    const sheet=f.mesh(paper,page,0xe4dece,0,0,0,'fabric')
+    if(roll)sheet.material=roll
+    for(let i=-4;i<=4;i++)box(paper,.003,-.031,i*.013,.001,.0015,.006,0xbab09c,'fabric')
+    bind(sheet,id+'-paper',()=>{
+      if(carry.current){ctx.say('先放回手中的物品。');return}
+      if(tissue<=0){tissue=.9;ctx.say('沿虚线取下一张卫生纸。');sound.play('click')}
+    },[.05,.08,.04],()=>true,1.95)
+    toilets.push({id,step(dt){
+      openness=clamp(openness+Math.sign(want-openness)*dt*2.15)
+      top.rotation.x=-s*1.57*smooth(openness)
+      if(flushing>0)flushing=Math.max(0,flushing-dt)
+      rings.forEach((r,i)=>{let t=((1-flushing/1.86)*1.9+i/3)%1;r.visible=flushing>0;r.scale.setScalar(.25+t*.86);r.scale.y*=1.37;r.material.opacity=(1-t)*.56})
+      tissue=Math.max(0,tissue-dt);const t=1-tissue/.9
+      paper.rotation.z=t<.56?.92*Math.sin(Math.PI*t/.56):0
+      paper.scale.y=t<.35?1:t<.56?1-.72*smooth((t-.35)/.21):.28+.72*smooth((t-.56)/.44)
+    },report:()=>({openness,want,flushing,tissue})})
   }
-  return {
-    get heldItem(){return held},
-    update(p,dt){
-      for(const tick of privacy)tick(p,dt)
-      for(const lid of lids){
-        lid.v=Math.min(1,Math.max(0,lid.v+dt*(lid.open?2.55:-2.55)))
-        lid.hinge.rotation.x=-lid.s*1.58*(lid.v*lid.v*(3-2*lid.v))
-      }
-      level=Math.min(1,Math.max(0,level+dt*(filling ? .188 : -.275)))
-      fill.visible=level>.01
-      fill.position.y=.219+.251*level
-      fill.scale.set(.447+.034*level,1,.825+.05*level)
-      pour.visible=filling&&level<1
-      pour.position.y=(.856+fill.position.y)*.5
-      pour.scale.y=(.856-fill.position.y)/.44
-      for(const machine of machines){
-        if(machine.time){
-          machine.time=Math.max(0,machine.time-dt)
-          machine.drum.rotation.x+=dt*(2+3*Math.sin(machine.time*.6))
-          if(!machine.time&&p&&Math.hypot(p.x-20.35,p.z+3.45)<4)say(machine.label+'完成。')
+  toilet('guest',-1.872,.089,-3.565,1)
+  toilet('suite',18.653,.094,-.193,-1)
+  toilet('upper',-1.57,3.336,.40,-1)
+
+  function stream(x,y,z,h,p=root){
+    const g=group(p,x,y,z)
+    const q=water(g,new T.CylinderGeometry(.006,.010,h,10),0,-h/2,0,.62)
+    const white=water(g,new T.CylinderGeometry(.002,.004,h*.98,5),.002,-h*.49,0,.42)
+    const r=band(g,0,-h+.007,0,.043,.002,0xd2e9e3,'metal');r.rotation.x=-Math.PI/2;r.material=r.material.clone();r.material.transparent=true;r.material.opacity=.64;r.material.depthWrite=false
+    return {g,q,white,r,animate(on,t){g.visible=on;if(on){r.scale.setScalar(.55+(t*2.3%1)*.7);r.material.opacity=.6*(1-t*2.3%1)}}}
+  }
+  function hand(g,x,y,z,a){
+    const p=group(g,x,y,z);p.rotation.y=a
+    oval(p,0,0,.016,.037,.015,.069,0xbe957b)
+    for(let i=0;i<4;i++)oval(p,-.025+i*.016,.004,-.041,.008,.009,.042,0xc6a087)
+    oval(p,.03,.004,.018,.012,.012,.033,0xb18a73)
+    box(p,0,-.012,.090,.081,.059,.062,0x739188,'fabric',.019)
+    pack(p);return p
+  }
+  function tap(id,x,y,z,endY,key,lx,ly,lz,orient=0,canWash=true){
+    const sink=group(root,x,y,z,'r8-'+id+'-wash-station')
+    const s=stream(0,0,0,y-endY,sink)
+    let running=0,wash=0,soap=0
+    const lever=box(sink,-.055,-.085,-.024,.083,.035,.063,W.brass,'metal',.009)
+    const turn=()=>{if(running){running=wash=0;ctx.say('龙头已关好。')}else{running=8;sound.play('water');ctx.say('打开龙头，点手盆或皂液泵洗手。')}}
+    bind(lever,id+'-tap',turn,[.035,.032,.035],()=>true,2)
+    const drain=band(sink,0,endY-y+.008,0,.025,.005,W.iron);drain.rotation.x=-Math.PI/2
+    for(let i=0;i<5;i++)box(sink,-.016+i*.008,endY-y+.008,0,.002,.003,.032,0x828b85,'metal')
+    const handRig=group(sink,0,-Math.min(.17,(y-endY)*.63),0,'r8-'+id+'-wash-hands');handRig.rotation.y=orient
+    const hands=[hand(handRig,-.037,0,.02,.33),hand(handRig,.037,.022,.018,-.38)]
+    const foam=group(handRig)
+    for(let i=0;i<9;i++)oval(foam,.033*Math.cos(i*2.4),.03+.012*Math.sin(i),.029*Math.sin(i*2.4),.011,.009,.011,0xf2f3df)
+    pack(foam)
+    const washStart=()=>{
+      if(!canWash){turn();return}
+      if(carry.current||ctx.resting){ctx.say('请先空手站好。');return}
+      wash=2.9;running=Math.max(4,running);soap=1;sound.play('water');ctx.say('搓洗双手，清水冲去泡沫。')
+    }
+    if(canWash){
+      bind(drain,id+'-hands',washStart,[.105,.028,.095],()=>true,1.95)
+      const pump=group(sink,.225,-.14,.058)
+      cylinder(pump,0,.04,0,.033,.038,.113,0x819b91,'ceramic')
+      cylinder(pump,0,.112,0,.021,.021,.025,W.ivory,'ceramic')
+      const press=box(pump,.014,.132,0,.058,.016,.034,W.brass,'metal',.005)
+      bind(press,id+'-soap',washStart,[.046,.045,.045],()=>true,2)
+      pack(pump)
+    }
+    if(key){
+      const m=group(root,lx,ly,lz)
+      m.rotation.y=orient
+      const button=box(m,0,0,0,.072,.104,.037,W.brass,'metal',.006)
+      bind(button,id+'-mirror-light',()=>{change(key,!settings[key]);ctx.say(settings[key]?'镜前灯亮了。':'镜前灯关闭。')},[.045,.05,.021],()=>true,2.45)
+      const strip=box(m,0,.143,0,.067,.018,.035,0xffffff,'emissive');strip.material=strip.material.clone()
+      mirrors.push({key,strip})
+    }
+    handRig.visible=false;s.g.visible=false
+    basins.push({id,step(dt,t){
+      running=Math.max(0,running-dt);wash=Math.max(0,wash-dt);soap=Math.max(0,soap-dt*.43)
+      s.animate(running>0,t);handRig.visible=wash>0&&running>0;foam.visible=soap>.15
+      if(wash>0){hands[0].rotation.z=.24*Math.sin(t*11);hands[1].rotation.z=-hands[0].rotation.z;hands[1].position.z=.023+.03*Math.sin(t*9)}
+    },report:()=>({running,wash})})
+  }
+  tap('guest',-1.747,1.115,-2.177,.892,'vanity',-1.044,1.19,-1.991,Math.PI)
+  tap('upper',-1.81,4.392,-1.44,4.188,'upperVanity',-1.98,4.43,-.95,Math.PI/2)
+  tap('main-left',19,1.21,-5.036,.984,'mainVanity',18.33,1.5,-5.38)
+  tap('main-right',20.35,1.21,-5.036,.984)
+  // Original kitchen faucet tap gameplay is retained independently of R6.
+  tap('kitchen-left',4.845,1.296,-5.097,.956,null,0,0,0,0,false)
+  tap('kitchen-right',5.44,1.296,-5.097,.956,null,0,0,0,0,false)
+  // Individual warm mirror lamps in the master suite and upstairs.
+  for(const [key,x,y,z,w,angle] of [['mainVanity',19.69,2.342,-5.309,2.66,0],['mainVanity',19.69,1.255,-5.309,2.66,0],['upperVanity',-1.974,5.522,-1.44,.88,Math.PI/2]]){
+    const g=group(root,x,y,z);g.rotation.y=angle
+    const lamp=box(g,0,0,0,w,.042,.057,0xffffff,'emissive',.008);lamp.material=lamp.material.clone();mirrors.push({key,strip:lamp})
+  }
+
+  // Fillable elliptical bath following actual ceramic cross section. No
+  // floating opaque cylinder: thin transparent mesh, radius follows bowl,
+  // a meniscus ring and a dynamic wave cap.
+  const tub=group(root,20.618,.094,-1.008,'r8-soaking-tub')
+  const n=52,rows=7,verts=[],inds=[]
+  for(let r=0;r<=rows;r++)for(let i=0;i<=n;i++){
+    const a=i/n*2*Math.PI,f=r/rows;verts.push(Math.cos(a)*f,0,Math.sin(a)*f)
+    if(r<rows&&i<n){const q=r*(n+1)+i;inds.push(q,q+n+1,q+1,q+1,q+n+1,q+n+2)}
+  }
+  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(verts,3));geo.setIndex(inds);geo.computeVertexNormals()
+  const surface=water(tub,geo,0,0,0,.42);surface.material.color.setHex(0x82b8b6)
+  const rim=band(tub,0,0,0,1,.004,0xd7e6da,'metal');rim.rotation.x=-Math.PI/2;rim.material=rim.material.clone();rim.material.transparent=true;rim.material.opacity=.55;rim.material.depthWrite=false
+  const source=stream(-.261,.762,-.721,.42,tub)
+  const vapor=group(tub)
+  const mist=new Uint8Array(32*64*4)
+  for(let j=0;j<64;j++)for(let i=0;i<32;i++){
+    const x=i/31*2-1,y=j/63*2-1,u=x+.15*Math.sin(8*y),f=Math.max(0,1-u*u-y*y)
+    const k=(j*32+i)*4;mist[k]=mist[k+1]=mist[k+2]=245;mist[k+3]=Math.round(255*f*f*f)
+  }
+  const mistMap=new T.DataTexture(mist,32,64,T.RGBAFormat);mistMap.needsUpdate=true;mistMap.magFilter=T.LinearFilter;mistMap.minFilter=T.LinearFilter
+  for(let i=0;i<8;i++){const s=new T.Sprite(new T.SpriteMaterial({map:mistMap,color:0xffffff,transparent:true,opacity:.12,depthWrite:false}));vapor.add(s)}
+  ctx.onDispose?.(()=>mistMap.dispose())
+  const waveRings=[]
+  for(let i=0;i<3;i++){const r=band(tub,-.2,0,-.56,.082,.0017,0xe3e9e2,'metal');r.rotation.x=-Math.PI/2;r.material=r.material.clone();r.material.transparent=true;r.material.depthWrite=false;waveRings.push(r)}
+  let amount=0,mode='idle'
+  const command=()=>{
+    if(mode==='fill'){mode='idle';ctx.say('已停止注水。');return}
+    if(amount>=.999){ctx.say('浴缸已盛满。需要放水请点排水钮。');return}
+    mode='fill';sound.play('water');ctx.say('放入温水，水面会缓慢升高。')
+  }
+  const fillKey=box(tub,-.508,.58,-.468,.073,.032,.102,W.brass,'metal',.009)
+  bind(fillKey,'bath-fill',command,[.048,.05,.05],()=>true,2.25)
+  const filler=box(root,20.28,.781,-2.099,.105,.038,.074,W.brass,'metal',.007)
+  bind(filler,'bath-faucet',command,[.045,.055,.07],()=>true,2)
+  const drainKey=box(tub,-.509,.58,-.291,.065,.033,.081,W.iron,'metal',.007)
+  bind(drainKey,'bath-drain',()=>{
+    if(ctx.resting){ctx.say('先从浴缸起身。');return}
+    if(amount<=.001){ctx.say('浴缸已经排空。');return}
+    mode=mode==='drain'?'idle':'drain';if(mode==='drain')sound.play('water');ctx.say(mode==='drain'?'打开排水口，水位下降。':'排水暂停。')
+  },[.04,.05,.04])
+  // Woven towel follows the rim and falls over the outside of the tub.
+  const cloth=new T.PlaneGeometry(1,1,22,32),a=cloth.attributes.position
+  for(let i=0;i<a.count;i++){
+    const u=a.getX(i),v=.5-a.getY(i),z=.46+.30*u
+    const x=-.56*Math.sqrt(1-(z/1.034)**2),fold=Math.sin(u*23+v)*.005+.003*Math.cos(39*u)
+    const t=Math.min(1,v/.42),bend=t*Math.PI/2
+    a.setXYZ(i,x+.051*(1-t)**2-.026*Math.sin(bend)-fold,.585-.034*(1-Math.cos(bend))-.34*Math.max(0,v-.42)+fold,z)
+  }
+  cloth.computeVertexNormals()
+  const restEdge=f.mesh(tub,cloth,0x819994,0,0,0,'fabric')
+  restEdge.material=restEdge.material.clone();restEdge.material.side=T.DoubleSide
+  for(const row of [28,30]){
+    const path=[]
+    for(let k=0;k<23;k++){const j=row*23+k;path.push([a.getX(j)-.002,a.getY(j),a.getZ(j)])}
+    f.tube(tub,path,.002,0xd1c5a6,'fabric',24)
+  }
+  bind(restEdge,'bath-rest',()=>{
+    if(carry.current){ctx.say('先把手中的物品放好。');return}
+    if(amount<.28){ctx.say('水量不足，先打开浴缸注水。');return}
+    if(mode==='drain'){ctx.say('先关闭排水口。');return}
+    if(ctx.rest([20.52,.91,-.543],[20.62,.98,-1.63]))ctx.say('坐进温水里，按 Q 或移动可以起身。')
+  },[.05,.055,.055],()=>true,2.35)
+  // Bath wash area and floor drainage: grate openings cast fine shadows.
+  for(const [x,y,z] of [[19.60,.101,-1.63],[-.43,3.468,.33]]){
+    const g=group(root,x,y,z);box(g,0,0,0,.168,.016,.168,W.iron,'metal')
+    for(let i=0;i<7;i++)box(g,-.066+i*.022,.012,0,.012,.008,.139,W.brass,'metal')
+    pack(g)
+  }
+  function shower(id,x,y,z,landingY,control){
+    const g=group(root,x,y,z,'r8-'+id+'-shower')
+    let on=false,remain=0
+    // The existing engine regression identifies live shower geometry by this
+    // semantic group; keep the actual moving jets and splash together.
+    const spray=group(g,0,0,0,'spray'),jets=[]
+    const upper=id==='upper',tilt=upper?.36:0
+    const droplets=new T.BufferGeometry()
+    const positions=new T.BufferAttribute(new Float32Array(24*9*3),3).setUsage(T.DynamicDrawUsage)
+    droplets.setAttribute('position',positions)
+    const mist=new T.Points(droplets,new T.PointsMaterial({color:0xd6f3ff,size:.009,transparent:true,opacity:.58,depthWrite:false}))
+    mist.frustumCulled=false;spray.add(mist)
+    for(let i=0;i<24;i++){
+      const a=i*2.39996,r=.098*Math.sqrt((i+.5)/24),u=r*Math.cos(a),v=r*Math.sin(a)
+      const start=new T.Vector3(u,-v*Math.sin(tilt),v*Math.cos(tilt))
+      const vy=3.15+.2*Math.sin(i*5),vx=u*4.7,vz=upper?-1.28+v*4.3:1.03+v*3.6
+      const arc=(time,out)=>out.set(start.x+vx*time,start.y-vy*time-4.905*time*time,start.z+vz*time)
+      const flight=h=>(Math.sqrt(vy*vy+19.62*(h+start.y))-vy)/9.81
+      const path=Array.from({length:9},(_,k)=>arc(.185*k/8,new T.Vector3()))
+      const jet=water(spray,new T.TubeGeometry(new T.CatmullRomCurve3(path),8,.0018,4,false),0,0,0,.34)
+      jets.push({arc,flight,jet})
+    }
+    const drop=new T.Vector3()
+    const splash=band(spray,0,landingY-y+.013,0,.096,.003,0xc9e1db);splash.rotation.x=-Math.PI/2;splash.material=splash.material.clone();splash.material.transparent=true;splash.material.depthWrite=false
+    const faucet=box(root,...control,.235,.067,.084,W.brass,'metal',.014)
+    bind(faucet,id+'-shower-control',()=>{on=!on;remain=on?18:0;if(on)sound.play('water');ctx.say(on?'花洒已打开。':'花洒已关闭。')},[.05,.04,.048],()=>true,2.55)
+    g.visible=false
+    showers.push({id,step(dt,t,bathY){
+      remain=Math.max(0,remain-dt);if(!remain)on=false
+      g.visible=on
+      if(on){
+        const length=id==='main'?y-bathY:y-landingY
+        for(let i=0;i<jets.length;i++){
+          const {arc,flight,jet}=jets[i],end=flight(length)
+          jet.material.opacity=.31+.075*Math.sin(t*16+i)
+          for(let j=0;j<9;j++){
+            const q=(t/end+(j+.22*Math.sin(j*23+i))/9+i*.38197)%1
+            arc(.14+q*(end-.14),drop)
+            positions.setXYZ(i*9+j,drop.x+.009*q*Math.cos(j+t*16),drop.y,drop.z+.008*q*Math.sin(i+t*12))
+          }
         }
-        machine.indicator.material.color.setHex(machine.time?0x74e8bc:0x495050)
+        positions.needsUpdate=true
+        splash.position.set(0,-length+.012,(upper?-1.28:1.03)*jets[0].flight(length))
+        splash.scale.setScalar(.7+(t*2.2%1)*.62);splash.material.opacity=.54*(1-t*2.2%1)
       }
-      for(const [key,m] of toggles)m.material.color.setHex(settings[key]?0xffd28e:0x765c4f)
-      for(const q of streams){q.time=Math.max(0,q.time-dt);q.water.visible=q.time>0}
-      for(const q of droplets){q.time=Math.max(0,q.time-dt);q.jets.visible=q.time>0;if(q.time)q.jets.scale.y=.936+.063*Math.cos(q.time*37)}
-      for(const q of flushes){
-        q.time=Math.max(0,q.time-dt);q.ring.visible=q.time>0
-        if(q.time){const r=.22+.85*((q.time*2)%1);q.ring.scale.set(r,1.26*r,1)}
-      }
-      shutter.scale.y=Math.max(.042,Math.min(1,shutter.scale.y+(cold?-1:1)*dt*3.5))
-      chilled.material.color.setHex(milk?0xb3edff:0x282a28)
-      front.material.color.setHex(brew?0xff6231:0x392318)
-      if(brew){
-        brew=Math.max(0,brew-dt)
-        if(!brew)serve()
-      }
-      steam.visible=brew>0
-      if(brew)steam.children.forEach((m,i)=>{
-        const t=(3-brew+i/6)%1
-        m.position.y=1.26+t*.39;m.position.x=3.2+.052*Math.sin(i+t*4)
-        m.scale.setScalar(.35+t*1.28);m.material.opacity=(1-t)*.43
-      })
-    }
+    },report:()=>({on,remain})})
   }
+  shower('main',20.626,2.145,-1.893,.202,[20.61,1.005,-2.176])
+  shower('upper',-.43,5.466,.351,3.468,[-.43,4.275,.655])
+  function bathDraw(){
+    const h=.109+amount*.384,ratio=(h<=.181?.71+(h-.108)/.073*.096:.806+(h-.181)/(.57-.181)*.074)
+    surface.position.y=h;surface.scale.set(.56*ratio,1,1.034*ratio);surface.visible=amount>.015
+    rim.position.y=h+.003;rim.scale.set(.56*ratio,1.034*ratio,1);rim.visible=surface.visible
+    const p=geo.attributes.position
+    if(player&&player.y<2.4&&Math.hypot(player.x-20.618,player.z+1.008)<6){for(let i=0;i<p.count;i++){let x=verts[i*3],z=verts[i*3+2],r=Math.hypot(x,z)
+      p.setY(i,(.003*Math.sin(14*r-phase*4)+.002*Math.sin(x*16+z*8+phase*2))*(1-r*r))}
+    p.needsUpdate=true;geo.computeVertexNormals()}
+    const len=.762-h
+    source.g.visible=mode==='fill';source.q.scale.y=source.white.scale.y=len/.42;source.q.position.y=source.white.position.y=-len/2;source.r.position.y=-len+.012
+    source.r.scale.setScalar(.75+.42*((phase*2)%1))
+    vapor.visible=amount>.35
+    vapor.children.forEach((o,i)=>{const q=(phase*.21+i/8)%1;o.position.set(.2*Math.sin(i*2.4+q),h+q*.46,(i%3-1)*.37);o.scale.set(.13+q*.21,.19+q*.36,1);o.material.opacity=.18*Math.sin(Math.PI*q)*amount})
+    waveRings.forEach((o,i)=>{const q=(phase*.7+i/3)%1;o.visible=mode==='fill'&&amount>.04;o.position.y=h+.006;o.scale.set(.42+q*2.0,.42+q*2.0,1);o.material.opacity=.40*(1-q)})
+    return h+.094
+  }
+  bathDraw()
+  return {update(p,dt,resting,view,muted){
+    player=p;phase=(phase+Math.max(0,dt))%10000
+    sound.enable(!!p&&!muted&&(p.x>18||p.x<-.6))
+    doors.update(p,dt)
+    toilets.forEach(q=>q.step(dt))
+    basins.forEach(q=>q.step(dt,phase))
+    mirrors.forEach(({key,strip})=>strip.material.color.setHex(settings[key]===false?0x393b38:0xffe7be))
+    if(mode==='fill'){amount=clamp(amount+dt*.137);if(amount===1){mode='idle';ctx.say('浴缸已注满。')}}
+    if(mode==='drain'){amount=clamp(amount-dt*.195);if(amount===0)mode='idle'}
+    // Geometry edits only while the water actually changes or the avatar
+    // is nearby. The program continues with the same session inventory.
+    const bathY=(surface.visible||mode!=='idle')?bathDraw():.203
+    showers.forEach(q=>q.step(dt,phase,bathY))
+    clothes.update(p,dt)
+  },report:()=>({doors:doors.report(),toilets:Object.fromEntries(toilets.map(q=>[q.id,q.report()])),basins:Object.fromEntries(basins.map(q=>[q.id,q.report()])),showers:Object.fromEntries(showers.map(q=>[q.id,q.report()])),bath:{amount,mode},laundry:clothes.report()})}
 }

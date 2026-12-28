@@ -1,7 +1,7 @@
 {
   "apiVersion": 1,
   "id": "motoazabu",
-  "name": "毛坯展位房",
+  "name": "桜島麻衣の家",
   "author": "kksdf286",
   "lot": 7,
   "slot": "hill-n2",
@@ -10,10 +10,10 @@
     1
   ],
   "indoor": [
-    -5.55,
+    -5.81,
     -5.56,
     21.35,
-    1.98
+    2.12
   ],
   "ambientGlow": "#ffc184"
 }
