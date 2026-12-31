@@ -148,6 +148,39 @@ test('C2 东翼超市独立于认领格，横竖屏能找到门面和货台，�
   assert.equal(layout.at(7,0).id,'beyond')
 })
 
+test('自由低空飞行按最近地界落地，东翼扩建后仍覆盖完整的超市与山坡',t=>{
+  for(const extra of [[],[shopEntry({id:'east',lot:7,slot:'hill-n5'})]]){
+    const entries=[...coreMainEntries,shopEntry({id:'wide',lot:6,slot:'hill-n2',span:[2,1]}),...extra]
+    const layout=createLayout(entries,{terraced:true})
+    const {market,hillside}=layout
+    const f=createFlight(entries,null,{matches:true},layout)
+    f.resize(1280,720)
+    function aim(x,z,dx,dz,target){
+      f.camera.position.set(x,1.7,z)
+      f.camera.lookAt(x+dx,1.7,z+dz)
+      f.look(0,0)
+      assert.equal(f.selection,target.id,'camera '+[x,z,dx,dz])
+      assert.equal(f.lot,target.lot)
+    }
+    aim(market.minX-1,8,1,0,market)
+    if(!extra.length){
+      const home=makeHome(),owner=createScope('east-landing')
+      const street=createStreet(new T.Scene(),home,entries,null,null,layout)
+      t.after(()=>{owner.dispose();street.dispose()})
+      street.setLot(f.lot)
+      const {pose}=createWalk(owner,street,home)
+      assert.deepEqual([pose.x,pose.z],[market.spawn.x,market.spawn.z])
+    }
+    aim(market.maxX-1,0,-1,0,market)
+    aim(market.minX-1,-8,1,0,market)
+    aim(market.minX-1,-8.1,1,0,hillside)
+    aim(hillside.maxX-1,-48,-1,0,hillside)
+    aim(hillside.maxX+1,-45,0,1,market)
+    aim(48,-48,1,0,layout.byLot.get(6))
+    aim(16,0,1,0,layout.byLot.get(1))
+  }
+})
+
 test('Phase 4.1 立体片区机位、多视角店铺检查、span [2,1] 宽铺取景与 27 店满载导航', () => {
   assert.deepEqual(DISTRICTS.map(d => d.id), ['district:hill', 'district:main', 'district:river', 'district:coast'])
 

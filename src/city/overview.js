@@ -14,12 +14,19 @@ export const DISTRICTS=Object.freeze([
 const districtById=new Map(DISTRICTS.map(d=>[d.id,d]))
 const INSPECT_ANGLES=new Set(['front','back','roof','side'])
 
-// Intersect the forward ray with both slabs of the square lot in XZ.
+function shopBounds(plot){
+  const span=(plot.span[0]-1)*SIDE
+  const x=plot.x+plot.cos*span,z=plot.z-plot.sin*span
+  return {minX:Math.min(plot.x,x)-SIDE/2,maxX:Math.max(plot.x,x)+SIDE/2,
+    minZ:Math.min(plot.z,z)-SIDE/2,maxZ:Math.max(plot.z,z)+SIDE/2}
+}
+
+// Intersect the forward ray with the full footprint in XZ.
 // Starting inside counts, but touching an edge while moving away does not.
 function lotEntry(origin,direction,plot){
   let enter=0,exit=Infinity
   for(const axis of ['x','z']){
-    const min=plot[axis]-SIDE/2,max=plot[axis]+SIDE/2
+    const min=axis==='x'?plot.minX:plot.minZ,max=axis==='x'?plot.maxX:plot.maxZ
     const p=origin[axis],v=direction[axis]
     if(Math.abs(v)<1e-10){
       // Match cellAt's half-open intervals for rays along a shared edge.
@@ -88,22 +95,9 @@ function aerialFrame(camera,layout,target,angle='front'){
       lerp(-.34,-1.08,narrow),lerp(-.46,-.66,narrow))
   }
   const plot=buildingFrame(target)
-  let minX,maxX,minZ,maxZ
-  if(plot){
-    if(Array.isArray(plot.occupiedCells) && plot.occupiedCells.length>1){
-      const x=plot.x+plot.cos*(plot.span[0]-1)*SIDE
-      const z=plot.z-plot.sin*(plot.span[0]-1)*SIDE
-      minX=Math.min(plot.x,x)
-      maxX=Math.max(plot.x,x)
-      minZ=Math.min(plot.z,z)
-      maxZ=Math.max(plot.z,z)
-    }else{
-      minX=maxX=plot.x
-      minZ=maxZ=plot.z
-    }
-  }else{
-    ({minX,maxX,minZ,maxZ}=layout)
-    if(layout.market)maxX=layout.market.maxX-SIDE/2
+  const {minX,maxX,minZ,maxZ}=plot?shopBounds(plot):{
+    minX:layout.minX-SIDE/2,maxX:layout.market?.maxX??layout.maxX+SIDE/2,
+    minZ:layout.minZ-SIDE/2,maxZ:layout.maxZ+SIDE/2
   }
   const overviewAngle=lerp(.24,1.32,narrow)
   let yaw,pitch
@@ -129,7 +123,7 @@ function aerialFrame(camera,layout,target,angle='front'){
   const minY=plot?baseY-.8:(layout.terraced?-3.6:-.8)
   const maxY=plot?baseY+Math.max(7.2,(plot.maxHeight??7)+.2):(layout.terraced?12.2:7.2)
   const targetY=plot?baseY+2:(layout.terraced?1.6:2)
-  return fitBounds(camera,[minX-SIDE/2,maxX+SIDE/2],[minY,maxY],[minZ-SIDE/2,maxZ+SIDE/2],targetY,yaw,pitch)
+  return fitBounds(camera,[minX,maxX],[minY,maxY],[minZ,maxZ],targetY,yaw,pitch)
 }
 
 // The camera remains parked while the player walks. No duplicate scene or
@@ -139,6 +133,8 @@ export function createFlight(catalog,startAt,reducedMotion,layout=createLayout(c
   camera.rotation.order='YXZ'
   const {shops,minX,maxX,minZ,maxZ,byLot,market}=layout
   const destinations=[...shops,...layout.visits]
+  // The two visitor sites already carry world bounds and move with the east edge.
+  const footprints=shops.map(shop=>shopBounds(byLot.get(shop.lot))).concat(layout.visits)
   const velocity=new Vector3(),intent=new Vector3(),forward=new Vector3()
   const {position,rotation}=camera
   // null is the overview preset, string is a district preset, undefined is manual flight.
@@ -184,11 +180,11 @@ export function createFlight(catalog,startAt,reducedMotion,layout=createLayout(c
     if(forward.x**2+forward.z**2<.0001)return {distance:0}
     // Keep the hit shop itself. On a shared edge two centres can be equidistant.
     let hit,distance=Infinity
-    for(const shop of shops){
-      const entry=lotEntry(position,forward,byLot.get(shop.lot))
+    for(let i=0;i<destinations.length;i++){
+      const entry=lotEntry(position,forward,footprints[i])
       if(entry<=limit && entry<distance){
         distance=entry
-        hit=shop
+        hit=destinations[i]
       }
     }
     return hit?{distance,hit}:{distance:0}
