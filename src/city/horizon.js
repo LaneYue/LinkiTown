@@ -3,15 +3,17 @@ import {createMeshBuilder} from '../render/mesh-builder.js'
 import {buildOrganicTree,buildHydrangeaBush,buildTsukimiMountains} from './craft.js'
 import * as T from 'three'
 import {SIDE} from './layout.js'
+import {addSea} from './sea.js'
+import {woodlandTree} from './headland.js'
+import {ESTUARY_X, WATER_Y} from './canal.js'
 import {PLAN_MAX_X} from './town-plan.js'
-import {GROUND_PALETTE} from './ground-textures.js'
+import {GROUND_PALETTE,makeWeatheredStoneWallTexture} from './ground-textures.js'
 
 const {PI, abs, cos, hypot, max, sin} = Math
 
 const HILL_Y = 4.2
 const MAIN_Y = 0.0
 const RIVER_Y = -2.4
-const WATER_Y = -3.4
 const OUTER = 260
 
 const ink = 0x182541
@@ -27,6 +29,8 @@ const barrierBlue = 0x286cb8
 const warmBulb = 0xffda8e
 const houseBodyPalette = [0x1e2943, 0x28324b, 0x313951, 0x1f2a40, 0x302d40]
 const roofPalette = [0x101830, 0x141d38, 0x1c2035]
+const sidingPalette = [0x92816b, 0x617369, 0x8191a3, 0xb2a28a, 0x675652]
+const tilePalette = [0x365062, 0x5a4948, 0x293952, 0x3e4d63, 0x37475c]
 const windowDark = 0x0b1426
 const treePalette = [0x153542, 0x1a424c, 0x1d4b52, 0x225558]
 const hedgePalette = [0x183d48, 0x1f4d54, 0x245c5c, 0x2a6660]
@@ -125,15 +129,17 @@ function neighborhoodAtlas() {
 
 function surfacePanels(parent, map, environment) {
   const vertices = [], uv = [], colors = [], indices = [], litUVs = []
-  function panel(tile, x,y,z, dx,dy,dz, ex,ey,ez, tint = 0xffffff) {
+  function panel(tile, x,y,z, dx,dy,dz, ex,ey,ez, tint = 0xffffff, inset = 0) {
     const k = vertices.length / 3, color = new T.Color(tint)
-    for (const [u,v] of [[0,0],[1,0],[1,1],[0,1]]) {
+    // Trim both geometry and UVs at the ridge so the roof tiles stay parallel.
+    for (const [u,v] of [[inset,0],[1-inset,0],[1,1],[0,1]]) {
       vertices.push(x+dx*u+ex*v, y+dy*u+ey*v, z+dz*u+ez*v)
       if (tile === 1 || tile === 2) litUVs.push(uv.length)
       uv.push((tile%4+.04+u*.92)/4, 1-(Math.floor(tile/4)+.04+v*.92)/2)
       colors.push(color.r,color.g,color.b)
     }
-    indices.push(k,k+1,k+2,k,k+2,k+3)
+    if (inset < .5) indices.push(k,k+1,k+2)
+    indices.push(k,k+2,k+3)
   }
   function finish() {
     const g = new T.BufferGeometry()
@@ -175,12 +181,32 @@ function shapes(parent,environment) {
   profile.lineTo(0, 1)
   profile.closePath()
   const gable = add(new T.ExtrudeGeometry(profile, {depth: 1, bevelEnabled: false}).translate(0, 0, -.5))
-  function pitchedRoof(x, y, z, w, d, wall, roof, slope, near = false) {
+  function hipRoof(x,y,z,w,d,roof,slope,slate) {
+    // Two trapezoids and two hips, with a level soffit under the whole overhang.
+    const a = w/2 + .42, b = d/2 + .42
+    const alongX = w > d
+    const ridge = max(a,b) - .76 * Math.min(a,b)
+    const rx = alongX ? ridge : 0, rz = alongX ? 0 : ridge
+    const rise = Math.min(a,b) * slope
+    const top = y + rise
+    addBox(x,y-.1,z,2*a,.2,2*b,roof)
+    for (const side of [-1,1]) {
+      details.panel(4,x-a,top,z+side*rz,2*a,0,0,0,-rise,side*(b-rz),slate,(a-rx)/(2*a))
+      details.panel(4,x+side*rx,top,z-b,0,0,2*b,side*(a-rx),-rise,0,slate,(b-rz)/(2*b))
+      for (const end of [-1,1]) {
+        const dx = side*(a-rx), dz = end*(b-rz)
+        addBox(x+side*rx+dx/2,y+rise/2+.04,z+end*rz+dz/2,hypot(dx,dz,rise)+.1,.12,.16,roof,
+          0,-Math.atan2(dz,dx),-Math.atan2(rise,hypot(dx,dz)))
+      }
+    }
+    addBox(x,top+.07,z,alongX ? ridge*2+.26 : .19,.21,alongX ? .19 : ridge*2+.26,roof)
+  }
+  function pitchedRoof(x, y, z, w, d, wall, roof, slope, slate = null) {
     const alongX = w > d
     const span = Math.min(w, d), length = max(w, d)
     const rise = span * .5 * slope
     gable(x, y, z, span, rise, length, wall, 0, alongX ? PI / 2 : 0)
-    if (near) {
+    if (slate) {
       for (const sign of [-1,1]) {
         const pos = sign * (length * .5 + .035)
         if (alongX) details.panel(3,x+pos,y+rise*.55,z-.59,0,0,1.18,0,-.42,0)
@@ -195,10 +221,9 @@ function shapes(parent,environment) {
       const offset = side * run * .5
       if (alongX) addBox(x, midY, z + offset, length + .62, .16, panel, roof, side * pitch)
       else addBox(x + offset, midY, z, panel, .16, length + .62, roof, 0, 0, -side * pitch)
-      if (near) {
+      if (slate) {
         const top = y + rise + .065 + .095 / cos(pitch)
         const len = length + .6, edge = run + .03
-        const slate = roof === roofPalette[2] ? 0x474259 : 0x344361
         const tile = slope > .43 ? 4 : 5
         if (alongX) details.panel(tile,x-len/2,top,z,len,0,0,0,-edge*slope,side*edge,slate)
         else details.panel(tile,x,top,z-len/2,0,0,len,side*edge,-edge*slope,0,slate)
@@ -230,6 +255,7 @@ function shapes(parent,environment) {
     spanZBox,
     cyl: (x, y, z, r, h, rgb, rx = 0, ry = 0, rz = 0) => addCyl(x, y, z, r, h, r, rgb, rx, ry, rz),
     pitchedRoof,
+    hipRoof,
     atlas,
     panel: details.panel,
     finish() { finish(); return details.finish() }
@@ -381,43 +407,38 @@ function addFadeApron(parent, x0, x1, z0, z1, y, innerHex, outerHex, axis, rever
 
 function addPerimeterCluster(craft, x, y, z, seed, tall = false, withHydrangea = false) {
   const r1 = .66 + hash2D(seed, 3) * .50
-  const r2 = .54 + hash2D(seed, 7) * .40
-  craft.withFrame({x, y: y + r1 * .46, z, ry: seed * 1.1}, () => {
-    craft.displacedDome(r1 * 1.08, r1 * .68, r1 * 1.05, 7, 4, {
-      color: hedgePalette[seed % hedgePalette.length],
-      surface: 4,
-      wobble: .18,
-      phase: seed * 1.7,
-      aoBottom: .52,
-      aoTop: .98,
-      motion: .16
-    })
-  })
-  craft.withFrame({
-    x: x + (hash2D(seed, 11) - .5) * .9,
-    y: y + r2 * .42,
-    z: z + (hash2D(seed, 13) - .5) * .6,
-    ry: seed * 1.9
-  }, () => {
-    craft.displacedDome(r2 * 1.02, r2 * .64, r2 * .98, 6, 3, {
-      color: hedgePalette[(seed + 1) % hedgePalette.length],
-      surface: 4,
-      wobble: .18,
-      phase: seed * 2.3,
-      aoBottom: .55,
-      aoTop: .98,
-      motion: .20,
-      fine: true
-    })
-  })
   if (withHydrangea) {
     buildHydrangeaBush(craft, x, y + .02, z, {
-      radius: r1 * .74,
+      radius: r1 * 1.08,
       seed: seed + 17,
       foliageColors: hedgePalette,
       flowerColors: hydrangeaPalette
     })
-  }
+  } else craft.withFrame({x,y,z,sx:r1,sy:r1,sz:r1,anchorCell:true}, () => {
+    craft.withFrame({y:.39,ry:seed*1.1},()=>craft.displacedDome(.92,.51,.8,7,4,{
+      color: hedgePalette[seed % hedgePalette.length],
+      surface: 4,
+      wobble: .29,
+      phase: seed * 1.7,
+      aoBottom: .52,
+      aoTop: .98,
+      motion: .16
+    }))
+    // The small leaf sprays replace a second solid dome and disappear at a distance.
+    for (let i=0;i<6;i++) {
+      const a=seed+i*2.4, dx=cos(a), dz=sin(a)
+      const rise = .24 + hash2D(seed,i)*.62
+      craft.grid(1,1,{botanical:4,surface:4,doubleSided:true,fine:true,
+        color:i%2 ? 0x426c41 : 0x386350,grain:hash2D(i,seed)},(u,v,p)=>{
+        const reach=.18+v*.81, side=(u-.5)*1.04
+        p.x=dx*reach-dz*side
+        p.y=.42+rise*v+.18*side
+        p.z=dz*reach+dx*side
+        p.ao=.46+.54*v
+        p.motion=.05+.27*v
+      })
+    }
+  })
   if (tall) {
     const th = 2.9 + hash2D(seed, 19) * 2.2
     buildOrganicTree(craft, x, y, z, {
@@ -493,12 +514,80 @@ function hash2D(gx, gz) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
 
+function roofAerial(obj,x,y,z,angle) {
+  const metal = 0x404553
+  obj.box(x,y+.54,z,.055,1.72,.055,metal)
+  obj.box(x,y+1.31,z,1.71,.04,.04,metal,0,angle)
+  for (let i=0; i<4; i++) {
+    const offset = i*.43-.64
+    obj.box(x+offset*cos(angle),y+1.32,z-offset*sin(angle),.036,.036,.94-i*.12,metal,0,angle)
+  }
+}
+
+// The lower timber cladding wraps the building, including the rear seen from the hill.
+function cladHouse(obj,x,y,z,w,h,d,siding,wood) {
+  const plinth = h > 5 ? 3.1 : 1
+  for (const dir of [-1,1]) {
+    for (const [top,bottom,tint] of [[h,plinth,siding],[plinth,0,wood]]) {
+      obj.panel(7,x-w/2,y+top,z+dir*(d/2+.02),w,0,0,0,bottom-top,0,tint)
+      obj.panel(7,x+dir*(w/2+.02),y+top,z-d/2,0,0,d,0,bottom-top,0,tint)
+    }
+  }
+  obj.box(x,y+plinth,z,w+.19,.14,d+.19,cedarDark)
+}
+
+function veranda(obj,x,y,z,w,front,hand,solid) {
+  const rail = z + front*.76
+  const size = w * (solid ? .69 : .85), center = x + (solid ? hand*w*.06 : 0)
+  obj.box(center,y-1.02,z+front*.38,size,.13,.86,stoneDark)
+  obj.box(center,y-.07,rail,size,.1,.13,stoneLight)
+  for (const end of [-1,1]) {
+    obj.box(center+end*(size-.09)/2,y-.07,z+front*.38,.1,.1,.76,stoneLight)
+  }
+  if (solid) {
+    obj.box(center,y-.58,rail,size,.72,.12,stoneMid)
+    for (const dx of [-.49,0,.49]) obj.box(center+dx*size,y-.19,rail,.07,.25,.08,ink)
+    // Laundry hung behind the parapet catches light without obscuring the windows.
+    for (const dx of [-1,1]) obj.box(center+dx*1.22,y+.31,z+front*.5,.047,2.64,.047,ink)
+    obj.box(center,y+1.53,z+front*.5,2.78,.046,.046,stoneDark)
+    for (const [offset,length,color] of [[-.76,.95,0xbfd3d4],[0,1.32,0xd7cbab],[.77,.96,0x688ba9]]) {
+      obj.box(center+offset,y+1.53-length/2,z+front*.5,.59,length,.063,color,-front*.05)
+    }
+  } else {
+    obj.box(center,y-.83,rail,size,.23,.12,cedarDark)
+    for (let j=-4;j<=4;j++) obj.box(center+j*size*.123,y-.5,rail,.065,.89,.08,stoneMid)
+    const flowerX = x + hand*w*.27
+    obj.box(flowerX,y-.28,rail+front*.1,1.14,.27,.32,0x814a37)
+    for (const offset of [-.34,0,.34]) {
+      obj.cyl(flowerX+offset,y-.13,rail+front*.1,.19,offset===0?.52:.32,0x396444)
+    }
+  }
+}
+
+function gardenWall(obj,x,y,z,w,front,hand,timber) {
+  const span=w*.39, mid=x+hand*w*.235, edge=z+front*.98
+  obj.box(mid,y+.4,edge,span,.52,.28,stoneDark)
+  obj.box(mid,y+.69,edge,span+.04,.09,.32,stoneMid)
+  const postX=x+hand*w*.04
+  obj.box(postX,y+.72,edge,.46,1.18,.34,stoneMid)
+  obj.box(postX,y+1.33,edge,.52,.08,.4,stoneLight)
+  obj.box(postX,y+.84,edge+front*.185,.35,.092,.05,ink)
+  obj.box(postX,y+1.16,edge+front*.185,.28,.127,.04,cedarDark)
+  if (timber) {
+    for (let i=1;i<=3;i++) obj.box(mid,y+.7+i*.15,edge-front*.06,span,.105,.083,cedar)
+  } else {
+    obj.box(mid,y+.97,edge-front*.12,span-.2,.57,.43,hedgePalette[2])
+  }
+}
+
 export function createHorizon({ground, objects, home, layout}) {
-  const westMinX = -24.0
+  const westMinX = ESTUARY_X
   const eastMaxX = (layout.activeMaxX + .5) * SIDE
   const northMinZ = -56.0
   const southMaxZ = 56.0
-  const eastBarrierX = eastMaxX - .55
+  const mainEnd = layout.market?.maxX ?? eastMaxX
+  const hillEnd = layout.hillside?.maxX ?? eastMaxX
+  const eastBarrierX = mainEnd - .55
 
   const obj = shapes(objects,home?.environment)
   const paving = surfacePanels(ground, obj.atlas, home?.environment)
@@ -523,45 +612,36 @@ export function createHorizon({ground, objects, home, layout}) {
   const skirtSouthMat = new T.MeshBasicMaterial({color: 0x253049, map: lanes})
 
   // North skirt (Z in [-OUTER, -56], y = +4.15)
-  addPlane(ground, -OUTER, OUTER, -OUTER, northMinZ, HILL_Y - .05, skirtHillMat)
+  addPlane(ground, westMinX, OUTER, -OUTER, northMinZ, HILL_Y - .05, skirtHillMat)
   // South skirt (Z in [56, OUTER], y = -2.45)
-  addPlane(ground, -OUTER, OUTER, southMaxZ, OUTER, RIVER_Y - .05, skirtSouthMat)
-  // West skirt (X in [-OUTER, -24], stepped by tier & split cleanly around open canal Z in [24.6, 33.6]!)
-  addPlane(ground, -OUTER, westMinX, northMinZ, -8.0, HILL_Y - .05, skirtHillMat)
-  addPlane(ground, -OUTER, westMinX, -8.0, 24.0, MAIN_Y - .05, skirtMat)
-  addPlane(ground, -OUTER, westMinX, 33.6, southMaxZ, RIVER_Y - .05, skirtSouthMat)
+  addPlane(ground, westMinX, OUTER, southMaxZ, OUTER, RIVER_Y - .05, skirtSouthMat)
+  const updateSea = addSea(ground, craft, obj, home, westMinX, OUTER)
   // East skirt (X in [eastMaxX, OUTER], stepped by tier & split cleanly around open canal Z in [24.6, 33.6]!)
-  addPlane(ground, eastMaxX, OUTER, northMinZ, -8.0, HILL_Y - .05, skirtHillMat)
+  addPlane(ground, hillEnd, OUTER, northMinZ, -8.0, HILL_Y - .05, skirtHillMat)
   addPlane(ground, eastMaxX, OUTER, -8.0, 24.0, MAIN_Y - .05, skirtMat)
   addPlane(ground, eastMaxX, OUTER, 33.6, southMaxZ, RIVER_Y - .05, skirtSouthMat)
 
-  // Soft 24m charcoal-slate-to-indigo perimeter fade aprons + 4 radial corner blends (zero corner seam!)
+  // Soft 24m charcoal-slate-to-indigo perimeter fade aprons with blended corners in the east
   const apronW = 24.0
   // Note: PlaneGeometry UV v=1 is north (-Z) and v=0 is south (+Z) after rotation.x = -PI/2; canvas y=0 is v=1.
   addFadeApron(ground, westMinX, eastMaxX, northMinZ - apronW, northMinZ, HILL_Y - .015, '#2f394c', '#131c33', 'v', true)
   addFadeApron(ground, westMinX, eastMaxX, southMaxZ, southMaxZ + apronW, RIVER_Y - .015, '#2f394c', '#10172b', 'v', false)
-  // West side aprons (east edge u=1 touches core -> fade west to u=0)
-  addFadeApron(ground, westMinX - apronW, westMinX, northMinZ, -8.0, HILL_Y - .015, '#2c3547', '#131c33', 'u', true)
-  addFadeApron(ground, westMinX - apronW, westMinX, -8.0, 24.0, MAIN_Y - .015, '#242c3e', '#11192e', 'u', true)
-  addFadeApron(ground, westMinX - apronW, westMinX, 33.6, southMaxZ, RIVER_Y - .015, '#2b3446', '#10172b', 'u', true)
   // East side aprons (west edge u=0 touches core -> fade east to u=1)
-  addFadeApron(ground, eastMaxX, eastMaxX + apronW, northMinZ, -8.0, HILL_Y - .015, '#2f394c', '#131c33', 'u', false)
-  addFadeApron(ground, eastMaxX, eastMaxX + apronW, -8.0, 24.0, MAIN_Y - .015, '#242c3e', '#11192e', 'u', false)
+  addFadeApron(ground, hillEnd, hillEnd + apronW, northMinZ, -8.0, HILL_Y - .015, '#2f394c', '#131c33', 'u', false)
+  addFadeApron(ground, mainEnd, mainEnd + apronW, -8.0, 24.0, MAIN_Y - .015, '#242c3e', '#11192e', 'u', false)
   addFadeApron(ground, eastMaxX, eastMaxX + apronW, 33.6, southMaxZ, RIVER_Y - .015, '#2f394c', '#10172b', 'u', false)
-  // 4 radial corner blends matching adjacent edge aprons seamlessly:
-  // NW corner (core corner is SE -> canvas x=128, y=128), NE corner (core corner is SW -> canvas x=0, y=128)
-  addCornerFade(ground, westMinX - apronW, westMinX, northMinZ - apronW, northMinZ, HILL_Y - .015, '#2d3749', '#131c33', 128, 128)
   addCornerFade(ground, eastMaxX, eastMaxX + apronW, northMinZ - apronW, northMinZ, HILL_Y - .015, '#2f394c', '#131c33', 0, 128)
-  // SW corner (core corner is NE -> canvas x=128, y=0), SE corner (core corner is NW -> canvas x=0, y=0)
-  addCornerFade(ground, westMinX - apronW, westMinX, southMaxZ, southMaxZ + apronW, RIVER_Y - .015, '#2c3547', '#10172b', 128, 0)
   addCornerFade(ground, eastMaxX, eastMaxX + apronW, southMaxZ, southMaxZ + apronW, RIVER_Y - .015, '#2f394c', '#10172b', 0, 0)
 
   // Clean vertical transition risers along tier step lines outside the core so aerial views see zero gaps or background slits
   const stepMat = new T.MeshBasicMaterial({color: 0x111a2e})
-  for (const [x0, x1] of [[-OUTER, westMinX], [eastMaxX, OUTER]]) {
+  {
+    const x0 = eastMaxX, x1 = OUTER
     const w = x1 - x0, cx = (x0 + x1) / 2
-    const northStep = new T.Mesh(new T.PlaneGeometry(w, HILL_Y - MAIN_Y + .2), stepMat)
-    northStep.position.set(cx, (HILL_Y + MAIN_Y) / 2, -8.0)
+    const wall=makeWeatheredStoneWallTexture({mossTop:true})
+    wall.repeat.set((x1-hillEnd)/5.4,1)
+    const northStep = new T.Mesh(new T.PlaneGeometry(x1-hillEnd, HILL_Y - MAIN_Y + .2), new T.MeshBasicMaterial({map:wall}))
+    northStep.position.set((x1+hillEnd)/2, (HILL_Y + MAIN_Y) / 2, -8.0)
     ground.add(northStep)
     // Flush with CANAL_Z0 = 24.6 (plus dark top ledge strip Z in [24.0, 24.6]) so zero backdrop slit ever appears!
     const southStep = new T.Mesh(new T.PlaneGeometry(w, MAIN_Y - WATER_Y + .5), stepMat)
@@ -576,15 +656,13 @@ export function createHorizon({ground, objects, home, layout}) {
   const roadTex = makeContRoadTexture()
   const stoneTex = makeContStoneTexture()
 
-  // T0 Main Street asphalt continuation all the way east & west into the night fog
-  addTiledPlane(ground, eastMaxX, OUTER, 3.64, 12.36, MAIN_Y + .005, roadTex, 10, 8.72)
-  addTiledPlane(ground, -OUTER, westMinX, 3.64, 12.36, MAIN_Y + .005, roadTex, 10, 8.72)
-  // T+1 Upper Kamakura Stone Street continuation east & west into the fog
-  addTiledPlane(ground, eastMaxX, OUTER, -44.36, -35.64, HILL_Y + .005, stoneTex, 6, 8.72)
-  addTiledPlane(ground, -OUTER, westMinX, -44.36, -35.64, HILL_Y + .005, stoneTex, 6, 8.72)
-  // Riverbed & stone embankment continuations all the way out to +/-OUTER (zero cutoff before fog!)
-  // Animated canal water mesh itself spans [-260, +260] continuously in canal.js.
-  for (const [cx0, cx1] of [[eastMaxX, OUTER], [-OUTER, westMinX]]) {
+  // T0 Main Street asphalt continuation all the way east into the night fog
+  addTiledPlane(ground, mainEnd, OUTER, 3.64, 12.36, MAIN_Y + .005, roadTex, 10, 8.72)
+  // T+1 Upper Kamakura Stone Street continuation east into the fog
+  addTiledPlane(ground, hillEnd, OUTER, -44.36, -35.64, HILL_Y + .005, stoneTex, 6, 8.72)
+  // The east embankment continues into distant neighborhoods. The west end opens to the sea.
+  {
+    const cx0 = eastMaxX, cx1 = OUTER
     obj.spanBox(cx0, cx1, WATER_Y - .55, 29.1, .22, 9.8, 0x10182b)
     obj.spanBox(cx0, cx1, (WATER_Y + MAIN_Y) / 2 - .1, 24.3, MAIN_Y - WATER_Y + .5, .65, stoneDark)
     obj.spanBox(cx0, cx1, MAIN_Y + .04, 24.3, .11, .74, stoneMid)
@@ -592,10 +670,8 @@ export function createHorizon({ground, objects, home, layout}) {
     obj.spanBox(cx0, cx1, RIVER_Y + .04, 33.75, .1, .48, stoneMid)
     addTiledPlane(ground, cx0, cx1, 33.6, 38.6, RIVER_Y + .004, stoneTex, 4.5, 4.5)
     // Tapering warm amber canal-wash & promenade lamp sprites fading smoothly into the mist
-    const dir = cx0 >= eastMaxX ? 1 : -1
-    const originX = dir > 0 ? eastMaxX : westMinX
     for (let step = 1; step <= 6; step++) {
-      const gx = originX + dir * (step * 12.5)
+      const gx = eastMaxX + step * 12.5
       const fade = max(.08, .44 - step * .065)
       objects.add(makeGlowSprite(home, 0xffaa4c, gx, WATER_Y + .38, 24.9, 2.8, fade))
       objects.add(makeGlowSprite(home, 0xffaa4c, gx, WATER_Y + .38, 33.3, 2.5, fade * .85))
@@ -627,15 +703,20 @@ export function createHorizon({ground, objects, home, layout}) {
     }
   }
 
-  // South edge (Z = +56.4, T-1 meeting southern night neighborhood): low garden curb + lush double-row hedges & trees
+  // Keep the planting strip behind the low wall and out of the house porches.
   obj.spanBox(westMinX, -20.2, RIVER_Y + .2, southMaxZ + .38, .4, .36, stoneDark)
   obj.spanBox(-14.2, eastMaxX, RIVER_Y + .2, southMaxZ + .38, .4, .36, stoneDark)
-  for (let px = westMinX + 1.2, idx = 1; px <= eastMaxX + 2.0; px += 3.1, idx++) {
+  for (const [start,end] of [[westMinX,-20.2],[-14.2,eastMaxX]]) {
+    obj.spanBox(start,end,RIVER_Y+.08,southMaxZ+1.19,.21,1.42,0x344830)
+    obj.spanBox(start,end,RIVER_Y+.16,southMaxZ+1.96,.33,.16,stoneDark)
+    obj.spanBox(start,end,RIVER_Y+.42,southMaxZ+.38,.08,.41,stoneMid)
+  }
+  for (let px = westMinX + 1.2, idx = 1; px <= eastMaxX - .65; px += 3.1, idx++) {
     if (px > -20.6 && px < -13.8) continue // leave Enoden railway viaduct clear
-    const zOff = southMaxZ + 1.05 + hash2D(idx, 17) * 1.4
-    addPerimeterCluster(craft, px, RIVER_Y, zOff, idx + 600, idx % 2 === 0, idx % 4 === 0)
-    if (idx % 3 === 0) {
-      addPerimeterCluster(craft, px + 1.1, RIVER_Y, zOff + 2.8 + hash2D(idx, 23) * 1.8, idx + 650, true, false)
+    const zOff = southMaxZ + 1.14 + hash2D(idx,17) * .24
+    addPerimeterCluster(craft,px,RIVER_Y+.14,zOff,idx+600,idx%3!==2,idx%4===0)
+    if (idx%4 !== 1 && px + 2.3 < eastMaxX && (px < -22.6 || px > -13.8)) {
+      addPerimeterCluster(craft,px+1.54,RIVER_Y+.14,zOff+.11,idx+650,false,false)
     }
   }
 
@@ -649,31 +730,16 @@ export function createHorizon({ground, objects, home, layout}) {
   ]
   let eastIdx = 800
   for (const [z0, z1, ey, withHyd] of eastEdgeSpans) {
-    obj.spanZBox(eastMaxX + .38, ey + .22, z0, z1, .34, .44, stoneDark)
-    obj.spanZBox(eastMaxX + .38, ey + .56, z0, z1, .08, .28, cedarDark)
+    const edge = ey===MAIN_Y ? mainEnd : ey===HILL_Y ? hillEnd : eastMaxX
+    obj.spanZBox(edge + .38, ey + .22, z0, z1, .34, .44, stoneDark)
+    obj.spanZBox(edge + .38, ey + .56, z0, z1, .08, .28, cedarDark)
     for (let pz = z0 + 1.0; pz <= z1 - .6; pz += 3.0) {
       eastIdx++
-      const xOff = eastMaxX + 1.1 + hash2D(eastIdx, 9) * 1.2
+      const xOff = edge + 1.1 + hash2D(eastIdx, 9) * 1.2
       addPerimeterCluster(craft, xOff, ey, pz, eastIdx, eastIdx % 2 === 0, withHyd && eastIdx % 3 === 0)
       if (eastIdx % 3 === 0) {
         addPerimeterCluster(craft, xOff + 2.6 + hash2D(eastIdx, 19) * 1.6, ey, pz + .8, eastIdx + 50, true, false)
       }
-    }
-  }
-
-  // West edge (X = -24.45, flanking the Enoden corridor & hillside greenery)
-  const westEdgeSpans = [
-    [-55.0, -9.2, HILL_Y, true],
-    [-6.8, 2.8, MAIN_Y, true],
-    [13.2, 23.0, MAIN_Y, false],
-    [35.2, 55.0, RIVER_Y, false]
-  ]
-  let westIdx = 1000
-  for (const [z0, z1, wy, withHyd] of westEdgeSpans) {
-    for (let pz = z0 + 1.4; pz <= z1 - 1.0; pz += 4.2) {
-      westIdx++
-      const xOff = westMinX - 1.35 - hash2D(westIdx, 21) * 1.2
-      addPerimeterCluster(craft, xOff, wy, pz, westIdx, westIdx % 2 === 1, withHyd && westIdx % 3 === 0)
     }
   }
 
@@ -717,7 +783,7 @@ export function createHorizon({ground, objects, home, layout}) {
   objects.add(makeGlowSprite(home, 0xffaa44, eastBarrierX - .15, 1.85, 8.0, 3.4, .42))
 
   // 3B. T+1 Upper Street East End Timber/Iron Safety Railing
-  const endRailX = eastMaxX - .35
+  const endRailX = hillEnd - .35
   obj.box(endRailX, HILL_Y + .92, -40.0, .09, .08, 8.4, cedar)
   obj.box(endRailX, HILL_Y + .48, -40.0, .06, .05, 8.4, ink)
   for (let rz = -44.0; rz <= -36.0; rz += 2.0) obj.box(endRailX, HILL_Y + .46, rz, .07, .92, .07, ink)
@@ -726,38 +792,34 @@ export function createHorizon({ground, objects, home, layout}) {
   objects.add(makeGlowSprite(home, 0xffb456, endRailX - .25, HILL_Y + .68, -40.0, 2.0, .44))
 
   // 3C. T-1 Waterfront Promenade East End Safety Railing
-  obj.box(endRailX, RIVER_Y + .92, 39.0, .09, .08, 10.2, cedarDark)
-  obj.box(endRailX, RIVER_Y + .48, 39.0, .06, .05, 10.2, ink)
-  for (let rz = 34.0; rz <= 44.0; rz += 2.0) obj.box(endRailX, RIVER_Y + .46, rz, .07, .92, .07, ink)
-  obj.cyl(endRailX - .25, RIVER_Y + .38, 38.8, .11, .76, dark)
-  obj.cyl(endRailX - .25, RIVER_Y + .64, 38.8, .08, .18, warmBulb)
-  objects.add(makeGlowSprite(home, 0xffb456, endRailX - .25, RIVER_Y + .68, 38.8, 2.0, .44))
+  const riverRailX = eastMaxX - .35
+  obj.box(riverRailX, RIVER_Y + .92, 39.0, .09, .08, 10.2, cedarDark)
+  obj.box(riverRailX, RIVER_Y + .48, 39.0, .06, .05, 10.2, ink)
+  for (let rz = 34.0; rz <= 44.0; rz += 2.0) obj.box(riverRailX, RIVER_Y + .46, rz, .07, .92, .07, ink)
+  obj.cyl(riverRailX - .25, RIVER_Y + .38, 38.8, .11, .76, dark)
+  obj.cyl(riverRailX - .25, RIVER_Y + .64, 38.8, .08, .18, warmBulb)
+  objects.add(makeGlowSprite(home, 0xffb456, riverRailX - .25, RIVER_Y + .68, 38.8, 2.0, .44))
 
   // =========================================================================
   // 4. Northern「月见山」(Tsukimi Mountain) Continuous Undulating Forested Ridge (Z < -64)
   // =========================================================================
   const {heightAt: mountainHeightAt} = buildTsukimiMountains(craft, {
     hillY: HILL_Y,
-    minX: -235,
+    minX: westMinX,
     maxX: 245,
     nearZ: -62,
     farZ: -215
   })
   // Hillside evergreens & sparse warm glowing hillside cabin windows perched on 月见山
   for (let i = 0; i < 56; i++) {
-    const rx = -165 + hash2D(i, 11) * 370
+    const rx = westMinX + 4 + hash2D(i, 11) * 241
     // Leave the foothill lots clear of tree trunks and hillside cabins.
     const rz = -108 - hash2D(i, 23) * 57
     const elev = mountainHeightAt(rx, rz)
     const treeH = 3.8 + hash2D(i, 37) * 3.4
-    buildOrganicTree(craft, rx, elev - .18, rz, {
-      height: treeH,
-      seed: 1200 + i,
-      trunkRadius: .15,
-      barkColor: 0x322634,
-      foliageColors: treePalette,
-      compact: true
-    })
+    // Only silhouettes survive at this depth. Spend the branching budget along the town edge.
+    craft.withFrame({cellKey:'horizon:ridge'},()=>
+      woodlandTree(craft,rx,elev-.18,rz,treeH,hash2D(i,53),hash2D(i,67)))
     if (i % 5 === 0 && rz > -147) {
       const cx = rx + 3.8, cz = rz + 3.9
       const celev = mountainHeightAt(cx, cz) - .3
@@ -773,39 +835,41 @@ export function createHorizon({ground, objects, home, layout}) {
   // 5. The outer town shares three batches: boxes, cylinders and gables.
   // =========================================================================
   const buildings = []
-  const coreMinX = westMinX - 2.0
   const coreMaxX = eastMaxX + 2.0
+  const planEast = (PLAN_MAX_X + .5) * SIDE
   const coreMinZ = northMinZ - 2.0
   const coreMaxZ = southMaxZ + 2.0
 
   // Deterministic world-coordinate grid so expanding activeMaxX cleanly yields ONLY the newly claimed columns!
   const stepX = 16
   const stepZ = 16
-  for (let gx = -12; gx <= 16; gx++) {
+  for (let gx = 0; gx <= 16; gx++) {
     for (let gz = -11; gz <= 12; gz++) {
       const h0 = hash2D(gx, gz)
       const wx = gx * stepX + (h0 - .5) * 5.2
       const wz = gz * stepZ + (hash2D(gx + 19, gz - 7) - .5) * 5.2
 
-      // Keep inside outer circular horizon radius ~205m
+      // Keep inside outer circular horizon radius ~220m
       const radial = hypot(wx - 20, wz)
-      if (radial > 205) continue
+      if (radial > 220) continue
 
       const bw = 5.4 + hash2D(gx + 3, gz + 5) * 6.4
       const bd = 5.2 + hash2D(gx + 9, gz + 13) * 6.2
       const hw = bw / 2 + 1.2, hd = bd / 2 + 1.2
 
-      // 1) Strictly skip ANY footprint overlapping the active core [-24, eastMaxX + 2] x [-58, 58]
-      if (wx + hw > coreMinX && wx - hw < coreMaxX && wz + hd > coreMinZ && wz - hd < coreMaxZ) continue
-      // 2) Keep road, canal, and Enoden railway continuation corridors clear!
+      // Reserve the active town and the mountain village above the railway.
+      if (wx - hw < coreMaxX && wz + hd > coreMinZ && wz - hd < coreMaxZ) continue
+      if (wx - hw < hillEnd+2 && wz + hd > coreMinZ && wz - hd < -8) continue
+      if (wx - hw < mainEnd + 2 && wz + hd > -12 && wz - hd < 26) continue
+      if (wz < northMinZ && wx - hw < planEast) continue
+      // Leave both streets and the canal open.
       if (wz + hd > 1.5 && wz - hd < 14.5) continue // T0 Main Street corridor
       if (wz + hd > -46.5 && wz - hd < -33.5) continue // T+1 Upper Street corridor
       if (wz + hd > 22.0 && wz - hd < 36.2) continue // Tsukimi Canal corridor
-      if (wx + hw > -22.2 && wx - hw < -12.2) continue // Enoden Railway corridor
-      // 3) Leave northern mountain ridge (-Z < -96) mostly forested
+      // Leave the northern mountain ridge mostly forested.
       if (wz < -96) continue
       // Keep a low ring around the entire plan so claiming a lot never changes nearby rooflines.
-      const near = max(westMinX - wx, wx - (PLAN_MAX_X + .5) * SIDE, abs(wz) - southMaxZ) < 2 * SIDE
+      const near = max(wx - planEast, abs(wz) - southMaxZ) < 2 * SIDE
       if (hash2D(gx - 31, gz + 47) > (near ? .88 : .62)) continue
 
       const groundY = wz < -8 ? HILL_Y : wz > 24 ? RIVER_Y : MAIN_Y
@@ -815,14 +879,25 @@ export function createHorizon({ground, objects, home, layout}) {
       const bh = stories * 2.9 + .54
       const bodyCol = houseBodyPalette[Math.floor(hash2D(gx + 11, gz + 17) * houseBodyPalette.length)]
       const roofCol = roofPalette[Math.floor(hash2D(gx + 23, gz + 3) * roofPalette.length)]
+      const style = hash2D(gx + 5,gz + 100)
+      const siding = sidingPalette[Math.floor(hash2D(gx+12,gz+41)*sidingPalette.length)]
 
       const wallHeight = baseY + bh - groundY + .1
       obj.box(wx, baseY + bh - wallHeight / 2, wz, bw, wallHeight, bd, bodyCol)
       if (!tall) {
-        obj.pitchedRoof(wx, baseY + bh, wz, bw, bd, bodyCol, roofCol, .36 + hash2D(gx - 9, gz + 39) * .22, near)
+        const slope = .36 + hash2D(gx - 9, gz + 39) * .22
+        const hip = near && (style < .26 || style > .75)
+        const slate = near ? tilePalette[Math.floor(hash2D(gx+31,gz-19)*tilePalette.length)] : null
+        if (hip) obj.hipRoof(wx,baseY+bh,wz,bw,bd,roofCol,slope,slate)
+        else obj.pitchedRoof(wx,baseY+bh,wz,bw,bd,near ? siding : bodyCol,roofCol,slope,slate)
+        if (near && stories === 2 && style > .4) {
+          const ridgeY = baseY + bh + (Math.min(bw,bd)*.5 + (hip ? .42 : 0)) * slope
+          roofAerial(obj,wx,ridgeY,wz,h0*PI)
+        }
       } else {
         obj.box(wx, baseY + bh + .3, wz, bw + .24, .6, bd + .24, roofCol)
-        obj.box(wx + bw * .18, baseY + bh + .95, wz - bd * .12, bw * .32, .85, bd * .32, roofCol)
+        obj.box(wx + bw * (style-.5)*.58, baseY + bh + 1.17, wz - bd * .12, bw * .32, 1.14, bd * .32, bodyCol)
+        if (style < .4) obj.cyl(wx-bw*.22,baseY+bh+1.5,wz+bd*.15,.81,1.8,stoneMid)
       }
 
       // Sparse warm amber & cool cyan glowing window dots on core-facing facades
@@ -838,12 +913,12 @@ export function createHorizon({ground, objects, home, layout}) {
         hand*(x1-x0),0,0,0,0,-front*(z1-z0))
       if (near) {
         const trim = 0x536079
-        const siding = h0 < .4 ? 0x554854 : 0x495573
-        obj.panel(7,wx-bw/2,baseY+bh,faceZ,bw,0,0,0,-bh,0,siding)
-        obj.panel(7,faceX,baseY+bh,wz-bd/2,0,0,bd,0,-bh,0,siding)
+        cladHouse(obj,wx,baseY,wz,bw,bh,bd,siding,style < .5 ? 0x765043 : 0x424958)
         const pipeX = wx + hand * (bw/2 - .17)
         obj.cyl(pipeX,baseY + bh/2,faceZ + front*.1,.075,bh,trim)
         obj.box(wx,baseY+bh-.1,faceZ,bw+.3,.16,.31,trim)
+        obj.cyl(faceX+side*.09,baseY+bh/2,wz-front*(bd/2-.26),.067,bh,trim)
+        obj.box(faceX,baseY+bh-.14,wz,.32,.13,bd+.28,trim)
         const edgeX = wx - hand*(bw*.5+.33)
         obj.box(edgeX,baseY+.29,wz,.23,.72,bd+.57,stoneDark)
         obj.box(edgeX,baseY+.67,wz,.29,.07,bd+.61,stoneMid)
@@ -858,11 +933,8 @@ export function createHorizon({ground, objects, home, layout}) {
         obj.panel(3,wx - hand*bw*.25 - .72,baseY+2.24,faceZ+front*.1,1.44,0,0,0,-1.95,0)
         obj.box(wx, baseY + 2.63, faceZ + front * .43, bw * .98, .16, 1.31, roofCol, front * .23)
         for (const dx of [-.42,.42]) obj.box(wx + bw * dx, baseY + 1.31, faceZ + front * .84, .15, 2.48, .15, cedarDark)
-        if (h0 > .45) {
-          const px = wx + hand * bw * .31, pz = faceZ + front*.85
-          obj.box(px,baseY+.43,pz,.82,.48,.44,cedarDark)
-          obj.cyl(px,baseY+.83,pz,.41,.5,hedgePalette[2])
-        } else {
+        if (style > .32) gardenWall(obj,wx,baseY,faceZ,bw,front,hand,style > .7)
+        if (h0 <= .45) {
           obj.box(faceX+side*.26,baseY+.64,wz-bd*.26,.52,.96,1.23,stoneMid)
           obj.panel(3,faceX+side*.53,baseY+1.03,wz-bd*.26-.52,0,0,1.04,0,-.78,0)
         }
@@ -884,24 +956,25 @@ export function createHorizon({ground, objects, home, layout}) {
           if (fl) {
             obj.box(wx - hand * bw * .24, wy, faceZ, 1.68, 1.24, .12, windowDark)
             obj.panel(lit < .28 ? 2 : 3,wx-hand*bw*.24-.8,wy+.58,faceZ+front*.1,1.6,0,0,0,-1.16,0)
-            const railZ = faceZ + front*.76
-            obj.box(wx, wy - .07, railZ, bw * .85, .1, .13, stoneLight)
-            obj.box(wx, wy - .83, railZ, bw * .85, .23, .12, cedarDark)
-            for (let j = -4; j <= 4; j++) obj.box(wx + j*bw*.105, wy-.5, railZ, .065,.89,.08, stoneMid)
-            for (const end of [-1,1]) obj.box(wx+end*bw*.42,wy-.07,faceZ+front*.38,.1,.1,.76,stoneLight)
-            obj.box(wx, wy - 1.02, faceZ + front * .38, bw * .85, .13, .86, stoneDark)
-            const flowerX = wx + hand * bw * .27
-            obj.box(flowerX,wy-.28,railZ+front*.1,1.14,.27,.32,0x814a37)
-            for (const offset of [-.34,0,.34]) {
-              obj.cyl(flowerX+offset,wy-.13,railZ+front*.1,.19,offset===0?.52:.32,0x396444)
-            }
+            veranda(obj,wx,wy,faceZ,bw,front,hand,style>.56)
           }
           obj.box(faceX, wy, wz, .12, 1.04, bd * .35, windowDark)
           obj.panel(lit < .18 ? 2 : 0,faceX+side*.1,wy+.49,wz-bd*.17,0,0,bd*.34,0,-.98,0)
           obj.box(faceX + side * .09, wy, wz, .1, 1.04, .13, cedar)
           obj.box(faceX + side * .11, wy + .58, wz, .48, .13, bd * .4, roofCol)
+          const bay = wz + front*bd*.32
+          obj.panel(fl ? 3 : 0,faceX+side*.08,wy+.62,bay-.54,0,0,1.08,0,-.85,0)
+          obj.box(faceX+side*.23,wy+.73,bay,.65,.09,1.45,roofCol,0,0,-side*.16)
+          // A kitchen strip and a shutter at the back keep oblique views out of blank walls.
+          obj.panel(lit < .35 ? 2 : 0,wx-bw*.22,wy+.44,wz-front*(bd/2+.065),bw*.44,0,0,0,-.86,0)
+          obj.panel(fl ? 0 : 3,wx-side*(bw/2+.065),wy+.57,wz-bd*.21,0,0,bd*.42,0,-1.14,0)
         } else {
           const rooms = tall ? 3 : 2
+          if (tall && fl) {
+            // One projecting band per floor reads as an apartment gallery through the haze.
+            if (style > .4) obj.box(wx,wy-.91,faceZ+front*.25,bw*.93,.49,.71,stoneMid)
+            else obj.box(faceX+side*.25,wy-.91,wz,.71,.49,bd*.93,stoneDark)
+          }
           for (let i = 0; i < rooms; i++) {
             if (!fl && i === (hand > 0 ? 0 : rooms - 1)) continue
             const shift = (i+.5)/rooms - .5
@@ -913,16 +986,14 @@ export function createHorizon({ground, objects, home, layout}) {
         }
       }
 
-      // Occasional distant streetlamp orb or suburban evergreen beside the house
+      // Keep individual yard trees in the foreground; batch distant silhouettes by district.
       if (hash2D(gx + 97, gz + 101) > (near ? .52 : .7)) {
         const tx = wx + hand * (bw * .5 + .95), tz = wz + bd * .36
         if (near) {
           buildOrganicTree(craft,tx,baseY,tz,{height:3.2 + h0 * 1.6,seed:gx*91+gz,compact:true})
         } else {
-          const leaves = treePalette[abs(gx + gz) % treePalette.length]
-          obj.cyl(tx, baseY + .65, tz, .12, 1.5, cedarDark)
-          obj.cyl(tx, baseY + 1.88, tz, .95, 1.28, leaves)
-          obj.cyl(tx, baseY + 2.86, tz, .62, .75, leaves)
+          craft.withFrame({cellKey:tz<0 ? 'horizon:north-gardens' : 'horizon:south-gardens'},()=>
+            woodlandTree(craft,tx,baseY,tz,2.8+style*1.7,h0,style))
         }
       } else if (hash2D(gx + 107, gz + 113) > .76) {
         obj.cyl(wx - bw * .58, baseY + 2.1, wz + bd * .52, .08, 4.2, dark)
@@ -933,6 +1004,38 @@ export function createHorizon({ground, objects, home, layout}) {
     }
   }
 
+  // Let the north ridge taper into the vacant hillside and the opposite bank.
+  // Sample in world space so extending the street only removes the plots it reaches.
+  const grove = []
+  for(let i=0;i<930;i++){
+    const x=-10+hash2D(i,114)*168, north=i%2===0
+    const z=north ? -14-hash2D(i,83)*39 : 43+hash2D(i,86)*50
+    if(x<(north?hillEnd:eastMaxX)+3 && z<60)continue
+    if(north && (z< -31 && z> -48))continue
+    if(buildings.some(p=>abs(x-p.x)<p.w/2+3.3 && abs(z-p.z)<p.d/2+3.3))continue
+    if(grove.some(p=>(x-p.x)**2+(z-p.z)**2 < 2.5**2))continue
+    grove.push({x,z})
+    const y=north?HILL_Y:RIVER_Y
+    const h=3.4+hash2D(i,3)*4.6
+    const edge = north ? hillEnd : eastMaxX
+    if (max(x-edge,abs(z)-southMaxZ)<22) {
+      buildOrganicTree(craft,x,y,z,{height:h*.95,trunkRadius:h*.029,seed:i+700,compact:true})
+      const angle = i*2.4
+      craft.withFrame({x:x+.8*cos(angle),y:y+.42,z:z+.8*sin(angle),ry:angle},()=>
+        craft.displacedDome(1.43,.48,.78,7,3,{surface:4,color:hedgePalette[i%4],wobble:.3,phase:i,aoBottom:.42}))
+    } else {
+      woodlandTree(craft,x,y,z,h,hash2D(i,62),hash2D(i,16))
+    }
+    craft.withFrame({x,y:y-.15,z},()=>craft.displacedDome(2.72,.39,2.16,7,3,
+      {surface:4,color:0x374b37,wobble:.28,phase:i}))
+  }
+
+  // The peripheral roads and yards use unlit night textures. Expose them with the town.
+  const streets = new Map()
+  for (const {material} of ground.children) {
+    if (material?.isMeshBasicMaterial && material.map) streets.set(material,material.color.clone())
+  }
+  let daylight
   const syncWindows = obj.finish()
   const syncPaving = paving.finish()
   craft.finish()
@@ -941,6 +1044,18 @@ export function createHorizon({ground, objects, home, layout}) {
     // Three uploads geometry before onBeforeRender, even for a single still.
     syncWindows?.()
     syncPaving?.()
+    const day = home?.environment?.profile.day
+    if (day !== daylight) {
+      daylight = day
+      for (const [material,night] of streets) {
+        material.color.copy(night)
+        if (day) {
+          if (material.map === lanes) material.color.setHex(0x6c809a)
+          else material.color.multiply(new T.Color(6.2,5.4,3.8))
+        }
+      }
+    }
+    updateSea(time, reducedMotion)
     if (reducedMotion) {
       for (const {mat, glow} of beacons) {
         mat.color.setHex(0xffb838)

@@ -3,14 +3,21 @@ import {createMeshBuilder} from '../render/mesh-builder.js'
 import {buildHydrangeaBush,buildOrganicTree} from './craft.js'
 import {addContact} from '../render/moving.js'
 import * as T from 'three'
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
+import {finishes,surfaceMaterial} from '../render/surface.js'
+import {addCascadingIvy} from './terrain.js'
 import {createWetMaterial} from './wet-shader.js'
-import {GROUND_PALETTE, makeAshlarFlagstoneTexture} from './ground-textures.js'
+import {GROUND_PALETTE, makeAshlarFlagstoneTexture, makeWeatheredStoneWallTexture} from './ground-textures.js'
 import {R} from '../runtime/physics/index.js'
+import {CAR_CENTRES,DOOR_OFFSET,createSeasideStation,SEASIDE_PLATFORM} from './seaside-station.js'
+import {stationAccess,accessHeight,addStationColliders} from './station-access.js'
+import {RADIUS} from './shop.js'
 
 const {PI, abs, cos, hypot, max, min, sin} = Math
 
 export const RAIL_X = -17.2
 export const TRAIN_CYCLE = 35.0
+const stopZ = (SEASIDE_PLATFORM.minZ + SEASIDE_PLATFORM.maxZ) / 2
 export const PLAZA_MIN_X = -14.2
 export const PLAZA_MAX_X = -8.0
 export const PLAZA_MIN_Z = 3.64
@@ -49,6 +56,9 @@ const roofGrey = 0x3a4354
 const hazardYellow = 0xf0c23c
 const warmBulb = 0xffda8e
 const windowAmber = 0xffd98a
+const smokedGlass = 0x50636a
+const frontPosts = [14,17.8,21.6]
+const postX = -11.65, postHalf = .119
 
 function paint(w, h, draw) {
   if (typeof document === 'undefined') return new T.Texture()
@@ -64,7 +74,7 @@ function paint(w, h, draw) {
 
 const tags=palette({
   stone:[stoneDark,stoneMid,stoneLight],iron:[ink,railSteel,mastGrey,trussGreen,trussDark],
-  wood:[cedar,cedarDark,sleeperWood],bulb:[warmBulb,windowAmber]
+  wood:[cedar,cedarDark,sleeperWood],bulb:[warmBulb,windowAmber],glass:[smokedGlass]
 })
 
 function shapes(parent,environment,casts=true) {
@@ -116,21 +126,44 @@ function makeCrossingRoadTexture() {
       c.fillStyle = i % 3 === 0 ? '#0e132266' : '#2a354b26'
       c.fillRect((i * 73) % 512, (i * 139) % 512, 5, 2)
     }
-    // Center yellow dashed line east of the crossing (x in [-13.8, -8])
-    c.strokeStyle = '#efbc62'
-    c.lineWidth = 8
+    // The station approach keeps the full width at the main street seam.
+    // Pull in the road markings before the gate, leaving two pedestrian margins.
+    for(const edge of [0,512]){
+      const dy=edge===0 ? 1 : -1
+      c.fillStyle='#46495481'
+      c.beginPath()
+      c.moveTo(316,edge)
+      c.lineTo(316,edge+73*dy)
+      c.lineTo(512,edge)
+      c.fill()
+      c.strokeStyle='#d2c7ad9c'
+      c.lineWidth=4
+      c.beginPath()
+      c.moveTo(330,edge+69*dy)
+      c.lineTo(512,edge+3*dy)
+      c.stroke()
+      c.fillStyle='#10131b'
+      c.fillRect(315,edge+5*dy,197,7*dy)
+      for(let x=315;x<512;x+=17){
+        c.fillStyle='#435069'
+        c.fillRect(x,edge+13*dy,16,12*dy)
+      }
+    }
+    c.strokeStyle = '#bea05d'
+    c.lineWidth = 6
     c.setLineDash([28, 22])
     c.beginPath()
-    c.moveTo(335, 256)
+    c.moveTo(403, 256)
     c.lineTo(506, 256)
-    c.moveTo(6, 256)
-    c.lineTo(118, 256)
     c.stroke()
     c.setLineDash([])
     // White crossing stop lines on east (-13.9) and west (-20.4) approaches
     c.fillStyle = '#ccd6e4'
-    c.fillRect(326, 26, 9, 460)
-    c.fillRect(114, 26, 9, 460)
+    c.fillRect(326, 65, 9, 382)
+    c.fillRect(114, 65, 9, 382)
+    // An inset crossing leads south to the entrance, never across the rails.
+    c.fillStyle='#adb3b1b3'
+    for(let y=63;y<435;y+=42)c.fillRect(349,y,42,21)
     // Subtle yellow-black fumikiri hazard bars beside the track zone
     for (let y = 36; y < 476; y += 34) {
       c.fillStyle = (Math.floor(y / 34) % 2 === 0) ? '#e5b83c99' : '#181e33aa'
@@ -143,6 +176,8 @@ function makeCrossingRoadTexture() {
     g.addColorStop(1, '#ffaa4e00')
     c.fillStyle = g
     c.fillRect(0, 0, 512, 512)
+    c.fillStyle = '#11192853'
+    for(let i=0;i<1950;i++)c.fillRect(316+(i*67)%196,(i*197)%512,1+(i%2),2)
   })
 }
 
@@ -230,12 +265,11 @@ function buildTrainModel(home) {
   const destMap = makeDestinationTexture()
   const destMat = new T.MeshBasicMaterial({map: destMap})
 
-  // 2 articulated vintage Kamakura Enoden commuter cars centered at z = -6.15 and z = +6.15
+  // The same centres and door offset place the queue markings on the platform.
   const carLen = 11.6
   const carW = 2.42
-  const carCenters = [-6.1, 6.1]
 
-  for (const [carIdx, cz] of carCenters.entries()) {
+  for (const [carIdx, cz] of CAR_CENTRES.entries()) {
     // Underframe & twin rail bogies
     tObj.box(0, .52, cz, carW - .22, .38, carLen - .4, dark)
     for (const bz of [cz - 3.6, cz + 3.6]) {
@@ -255,20 +289,37 @@ function buildTrainModel(home) {
     // Dark green window lintel & slate-grey curved roof + rooftop AC boxes
     tObj.box(0, 2.98, cz, carW - .06, .16, carLen - .08, enodenGreen)
     tObj.box(0, 3.16, cz, carW - .28, .22, carLen - .28, roofGrey)
+    for (const side of [-1,1]) {
+      tObj.cyl(side*1.065,3.131,cz,.134,carLen-.18,roofGrey,PI/2)
+      tObj.box(side*1.19,2.945,cz,.097,.067,carLen,ink)
+      tObj.box(side*1.156,.686,cz,.123,.083,carLen-.047,ink)
+      for(const dz of [-3.6,3.6])tObj.box(side*.979,.415,cz+dz,.14,.117,2.04,railSteel)
+    }
     for (const az of [cz - 2.6, cz + 2.6]) {
       tObj.box(0, 3.38, az, 1.28, .24, 1.75, mastGrey)
       tObj.box(0, 3.51, az, 1.05, .05, 1.45, dark)
     }
 
-    // Glowing warm amber passenger windows along both flanks (5 wide windows per side)
-    for (let w = 0; w < 5; w++) {
-      const wz = cz - 4.1 + w * 2.05
-      const isDoor = w === 1 || w === 3
-      const winH = isDoor ? .98 : .76
-      const winY = isDoor ? 2.18 : 2.32
-      for (const side of [-1, 1]) {
-        tObj.box(side * (carW / 2 + .015), winY, wz, .04, winH + .08, 1.38, dark)
-        tObj.box(side * (carW / 2 + .028), winY, wz, .03, winH, 1.26, windowAmber)
+    // Recessed sliding pairs, door sills and split passenger sashes.
+    for (const side of [-1,1]) {
+      for (const d of [-1,1]) {
+        const z=cz+d*DOOR_OFFSET
+        tObj.box(side*1.227,1.817,z,.035,2.153,1.473,ink)
+        tObj.box(side*1.25,1.279,z,.028,.97,1.366,enodenGreen)
+        tObj.box(side*1.25,2.292,z,.028,1.075,1.366,enodenCream)
+        tObj.box(side*1.271,2.271,z,.022,.914,1.189,dark)
+        tObj.box(side*1.285,2.277,z,.014,.832,1.102,windowAmber)
+        tObj.box(side*1.296,1.794,z,.027,2.095,.087,ink)
+        tObj.box(side*1.263,.714,z,.198,.066,1.468,railSteel)
+        tObj.box(side*1.264,.678,z,.19,.034,1.459,enodenGold)
+      }
+      for (const dz of [-4.11,0,4.11]) {
+        const z=cz+dz
+        tObj.box(side*1.222,2.293,z,.057,.942,1.851,dark)
+        tObj.box(side*1.253,2.293,z,.018,.842,1.746,windowAmber)
+        tObj.box(side*1.269,2.551,z,.032,.041,1.772,ink)
+        tObj.box(side*1.27,2.293,z,.031,.898,.053,ink)
+        tObj.box(side*1.269,1.832,z,.067,.039,1.86,railSteel)
       }
     }
 
@@ -280,11 +331,11 @@ function buildTrainModel(home) {
     if (carIdx === 0) {
       const pz = cz - 1.2
       tObj.box(0, 3.34, pz, 1.1, .12, 1.1, dark)
-      tObj.box(0, 3.82, pz - .36, .06, 1.02, .06, railSteel, .48, 0, 0)
-      tObj.box(0, 3.82, pz + .36, .06, 1.02, .06, railSteel, -.48, 0, 0)
-      tObj.box(0, 4.46, pz - .32, .055, .96, .055, railSteel, -.48, 0, 0)
-      tObj.box(0, 4.46, pz + .32, .055, .96, .055, railSteel, .48, 0, 0)
-      tObj.box(0, 4.88, pz, 1.28, .06, .18, mastGrey)
+      for(const s of [-1,1]){
+        tObj.box(0,3.775,pz+s*.325,.06,1.019,.06,railSteel,s*.69)
+        tObj.box(0,4.545,pz+s*.325,.055,1.019,.055,railSteel,-s*.69)
+      }
+      tObj.box(0,4.917,pz,1.28,.06,.18,mastGrey)
     }
   }
 
@@ -296,14 +347,30 @@ function buildTrainModel(home) {
   const noseLights = {north: [], south: []}
   for (const [dirName, nz, rotY] of [['north', -11.92, PI], ['south', 11.92, 0]]) {
     const sign = nz < 0 ? -1 : 1
-    // Twin cab windshields
-    for (const wx of [-.52, .52]) {
-      tObj.box(wx, 2.34, nz, .76, .74, .05, dark)
-      tObj.box(wx, 2.34, nz + sign * .018, .66, .64, .03, windowAmber)
+    // Cab windshields, waist grab rail, windscreen wipers and lamp bezels.
+    tObj.box(0,1.848,nz,.716,2.177,.06,ink)
+    tObj.box(0,1.269,nz+sign*.034,.641,.894,.022,enodenGreen)
+    tObj.box(0,2.253,nz+sign*.038,.557,.816,.029,windowAmber)
+    tObj.box(0,1.028,nz+sign*.07,.419,.042,.073,enodenGold)
+    tObj.box(0,.663,nz,2.326,.135,.135,dark)
+    tObj.box(0,.45,nz,1.717,.32,.109,roofGrey)
+    tObj.box(0,.443,nz+sign*.067,.406,.294,.099,dark)
+    tObj.box(0,.479,nz+sign*.162,.218,.132,.273,ink)
+    for (const s of [-1,1]) {
+      const wx=s*.761
+      tObj.box(wx,2.284,nz,.737,.865,.054,dark)
+      tObj.box(wx,2.284,nz+sign*.027,.646,.771,.028,smokedGlass)
+      tObj.box(wx,2.582,nz+sign*.04,.644,.109,.011,windowAmber)
+      tObj.box(wx,2.129,nz+sign*.069,.023,.52,.023,dark,0,0,s*.71)
+      tObj.box(wx,1.829,nz+sign*.067,.732,.036,.077,railSteel)
+      tObj.cyl(wx,1.32,nz,.191,.114,dark,PI/2)
+      tObj.cyl(wx,1.32,nz+sign*.055,.157,.027,enodenGold,PI/2)
+      tObj.box(s*.893,.454,nz-sign*.083,.298,.316,.109,roofGrey,0,s*sign*.729)
+      for(const h of [.373,.459,.545])tObj.box(s*.521,h,nz+sign*.057,.433,.039,.029,dark)
     }
     // Backlit destination rollsign above cab windows
     const destMesh = new T.Mesh(new T.PlaneGeometry(1.15, .28), destMat)
-    destMesh.position.set(0, 2.84, nz + sign * .03)
+    destMesh.position.set(0, 2.84, nz + sign * .065)
     destMesh.rotation.y = rotY
     trainGroup.add(destMesh)
 
@@ -311,7 +378,7 @@ function buildTrainModel(home) {
     for (const lx of [-.76, .76]) {
       const mat = new T.MeshBasicMaterial({color: 0xfff2c6})
       const lens = new T.Mesh(new T.CircleGeometry(.14, 12), mat)
-      lens.position.set(lx, 1.32, nz + sign * .035)
+      lens.position.set(lx, 1.32, nz + sign * .071)
       lens.rotation.y = rotY
       trainGroup.add(lens)
       const glow = makeGlowSprite(home, 0xfff0b8, lx, 1.32, nz + sign * .22, 2.8, .62)
@@ -345,6 +412,41 @@ function buildTrainModel(home) {
   }
 
   return {trainGroup, setDirection}
+}
+
+// Across the railway a handful of lobes preserves the shrub silhouette at low cost.
+export function tracksideShrubs(b,x,y,z,r,seed){
+  b.withFrame({x,y,z,anchorCell:true},()=>{
+    for(const [i,color] of [0x385537,0x527142,0x466836,0x627e42].entries()){
+      const phase=seed+i*2.4,h=r*(.53+.2*sin(phase))
+      b.withFrame({x:r*.55*cos(phase),y:-.035,z:r*.338*sin(phase)},()=>
+        b.displacedDome(.731*r,h,.56*r,7,3,{surface:finishes.leaf,color,phase,wobble:.37,aoBottom:.35}))
+    }
+  })
+}
+
+// The rail cut and abutments share one weathered masonry pass. Keep the
+// abutment returns aligned with the two canal walls, outside the track bed.
+function railMasonry(objects,home){
+  const faces=[]
+  function wall(x,z,bottom,top,w,yaw){
+    const face=new T.PlaneGeometry(w,top-bottom)
+    const uv=face.attributes.uv
+    for(let i=0;i<uv.count;i++)uv.setX(i,uv.getX(i)*w/5.2)
+    faces.push(face.rotateY(yaw).translate(x,(top+bottom)/2,z))
+  }
+  wall(-14.814,-28,-.08,HILL_Y-.13,40,-PI/2)
+  wall(-11.412,-7.985,-.03,HILL_Y-.125,6.824,0)
+  wall(-21.9,-45.983,-.08,3.785,4.2,0)
+  for(const s of [-1,1]){
+    const z=s<0 ? 24.35 : 33.85
+    wall(RAIL_X,z-s*.59,BED_Y,-.142,4.305,s<0 ? 0 : PI)
+    for(const edge of [-1,1])wall(RAIL_X+edge*2.165,z,BED_Y,-.142,1.183,edge*PI/2)
+    wall(RAIL_X+s*1.816,45.2,RIVER_Y,0,21.6,s*PI/2)
+  }
+  const map=makeWeatheredStoneWallTexture({mossTop:true})
+  const material=home?.environment ? surfaceMaterial(home.environment,{wallMap:map}) : new T.MeshBasicMaterial({map})
+  objects.add(new T.Mesh(mergeGeometries(faces),material))
 }
 
 export function createTrain({ground, objects, home}) {
@@ -395,14 +497,16 @@ export function createTrain({ground, objects, home}) {
   // Lush trackside shrubs north of crossing beside Lot 0
   buildHydrangeaBush(plants, -12.6, 0, 2.3, {radius: .72, seed: 101})
   buildHydrangeaBush(plants, -9.6, 0, 2.1, {radius: .68, seed: 102})
-  buildOrganicTree(plants, -11.4, 0, -2.4, {height: 4.1, seed: 103})
-  buildOrganicTree(plants, -21.8, 0, .5, {height: 4.4, seed: 104, compact: true})
+  buildOrganicTree(plants, -11.4, 0, -2.4, {height: 4.1, seed: 103, planted:true})
+  obj.box(-14.057,.028,-1.601,.214,.056,9.994,ink)
+  for(let i=0;i<23;i++)obj.box(-14.057,.061,-6.36+i*.427,.193,.017,.383,stoneMid)
 
   // =========================================================================
   // 2. Continuous Single-Track Enoden Ballasted Railway (X = -17.2, Z in [-130, +130])
   // =========================================================================
   // Gravel ballast bed (skipping open canal water span Z in [24.4, 33.8])
   obj.spanZBox(RAIL_X, -.08, -130, 24.4, 3.1, .22, ballastDark)
+  obj.spanZBox(RAIL_X, -.23, -42, 24.4, 5.25, .28, ballastDark)
   obj.spanZBox(RAIL_X, -.08, 33.8, 130, 3.1, .22, ballastDark)
   // Wooden railway sleepers (枕木) every 0.9m
   for (let sz = -128; sz <= 128; sz += .9) {
@@ -413,19 +517,25 @@ export function createTrain({ground, objects, home}) {
   // Flush timber/concrete crossing deck planks at fumikiri (Z in [3.9, 12.1])
   obj.box(RAIL_X, .035, 8.0, 2.55, .06, 8.15, stoneMid)
   obj.box(RAIL_X, .042, 8.0, 1.0, .055, 8.1, cedarDark)
+  for(let i=1;i<8;i++)obj.box(RAIL_X,.07,3.95+i*1.012,2.51,.009,.029,dark)
+  for(const side of [-1,1]){
+    obj.box(RAIL_X+side*.676,.073,8,.143,.027,8.1,ink)
+    obj.box(RAIL_X+side*1.24,.068,8,.058,.013,8.1,railSteel)
+  }
   // Twin narrow-gauge dark-steel rails (1067mm Cape Gauge)
   for (const rx of [RAIL_X - .56, RAIL_X + .56]) {
     obj.spanZBox(rx, .11, -130, 130, .085, .11, railSteel)
   }
   // Overhead catenary support masts & twin overhead wires
-  for (let mz = -112; mz <= 112; mz += 18) {
+  for (let mz = -40; mz <= 112; mz += 18) {
     if (mz > 22 && mz < 36) continue // keep bridge clear of side mast
-    const mx = RAIL_X - 2.05
+    const side = mz < 0 ? 1 : -1
+    const mx = RAIL_X + side * 2.05
     obj.box(mx, 2.85, mz, .16, 5.7, .16, mastGrey)
     obj.box(mx, .32, mz, .34, .64, .34, stoneDark)
     // Cantilever bracket arm reaching over RAIL_X
-    obj.box(RAIL_X - .95, 5.38, mz, 2.45, .09, .09, mastGrey)
-    obj.box(RAIL_X - 1.05, 5.06, mz, 2.35, .065, .065, mastGrey, 0, 0, -.26)
+    obj.box(RAIL_X + side * .95, 5.38, mz, 2.45, .09, .09, mastGrey)
+    obj.box(RAIL_X + side * 1.05, 5.06, mz, 2.35, .065, .065, mastGrey, 0, 0, side * .26)
     obj.cyl(RAIL_X, 5.18, mz, .055, .28, stoneLight)
   }
   obj.spanZBox(RAIL_X, 4.96, -130, 130, .032, .032, ink)
@@ -438,12 +548,19 @@ export function createTrain({ground, objects, home}) {
   // East mossy retaining wall meeting T+1 (+4.2m) at X = -8
   obj.spanZBox(-11.4, (HILL_Y - .8) / 2, -56, -8, 6.8, HILL_Y + .8, stoneDark)
   obj.spanZBox(-14.7, HILL_Y - .04, -56, -8, .28, .18, stoneLight)
+  obj.box(-11.4,HILL_Y-.037,-8.015,6.835,.18,.263,stoneLight)
+  obj.box(-11.4,.105,-7.321,6.79,.21,1.389,stoneMid)
+  obj.box(-11.4,.173,-6.639,6.79,.206,.19,stoneLight)
+  for(const [i,x] of [-14.19,-13.14,-10.33,-9.26,-8.6].entries())
+    tracksideShrubs(plants,x,.216,-7.262,.57+.13*cos(i*3),170+i)
+  for(const [i,x] of [-13.04,-9.77].entries())addCascadingIvy(plants,x,4.05,-7.92,1.36,1.62+i*.42,152+i*4)
+  for(const [i,z] of [-13.82,-24.53,-36.29].entries())addCascadingIvy(plants,-14.79,4.05,z,1.62,1.2+i*.54,160+i*4,-PI/2)
   // West hillside cut embankment
-  obj.spanZBox(-21.9, (HILL_Y - .8) / 2 - .2, -56, -8, 4.2, HILL_Y + .4, stoneDark)
-  for (let tz = -52; tz <= -12; tz += 7.5) {
+  obj.spanZBox(-21.9, (HILL_Y - .8) / 2 - .2, -56, -46, 4.2, HILL_Y + .4, stoneDark)
+  obj.spanZBox(-21.9, -.37, -46, -8, 4.2, .72, stoneDark)
+  for (let tz = -28; tz <= -12; tz += 7.5) {
     const seed = Math.round(abs(tz))
     buildOrganicTree(plants, -10.8, HILL_Y, tz, {height: 4.4, seed: 200 + seed, compact: true})
-    buildOrganicTree(plants, -21.6, HILL_Y - .4, tz + 2.2, {height: 4.6, seed: 240 + seed, compact: true})
     buildHydrangeaBush(plants, -14.1, HILL_Y, tz + 1.5, {radius: .74, seed: 280 + seed})
   }
   // Southern railway masonry viaduct descending into T-1 (-2.4m) + 远岸树影
@@ -462,28 +579,49 @@ export function createTrain({ground, objects, home}) {
   for (const az of [24.35, 33.85]) {
     obj.box(RAIL_X, (BED_Y + MAIN_Y) / 2, az, 4.3, MAIN_Y - BED_Y, 1.15, stoneDark)
     obj.box(RAIL_X, -.04, az, 4.5, .18, 1.32, stoneLight)
+    obj.box(RAIL_X,-1.472,az,4.47,.194,1.433,stoneMid)
+    obj.box(RAIL_X,-1.582,az,4.391,.111,1.38,ink)
+    for(const s of [-1,1])obj.box(RAIL_X+s*1.55,-.855,az,.556,1.012,1.342,stoneDark)
   }
+  railMasonry(objects,home)
   // Twin dark-green riveted steel side girders & Warren truss diagonal bracing
   const brZ0 = 24.4, brZ1 = 33.8, brLen = brZ1 - brZ0, brMidZ = (brZ0 + brZ1) / 2
-  for (const gx of [RAIL_X - 1.55, RAIL_X + 1.55]) {
+  const bays = 6, bayLen = brLen / bays
+  for (const side of [-1,1]) {
+    const gx=RAIL_X+side*1.55
+    obj.box(RAIL_X+side*.335,.093,brMidZ,.069,.085,brLen+.97,ink)
+    // Longitudinal stringers seat every sleeper, including those between floor beams.
+    obj.box(RAIL_X+side*.56,-.127,brMidZ,.158,.251,brLen,trussDark)
+    obj.box(RAIL_X+side*.56,-.232,brMidZ,.248,.051,brLen,trussGreen)
     obj.box(gx, -.14, brMidZ, .24, .22, brLen, trussGreen)
     obj.box(gx, -1.32, brMidZ, .24, .22, brLen, trussDark)
-    const bays = 6
-    const bayLen = brLen / bays
+    obj.box(gx,-1.415,brMidZ,.334,.071,brLen,trussGreen)
+    // The inspection walk is supported by the floor beams, outside the moving car.
+    const rail=gx+side*.628
+    obj.box(gx+side*.321,-.026,brMidZ,.646,.086,brLen,stoneMid)
+    obj.box(rail,-.066,brMidZ,.072,.179,brLen,trussGreen)
+    for(const y of [.398,.812])obj.box(rail,y,brMidZ,.043,.042,brLen,trussGreen)
     for (let i = 0; i <= bays; i++) {
       const bz = brZ0 + i * bayLen
       obj.box(gx, -.73, bz, .16, 1.18, .16, trussGreen)
+      obj.box(rail,.351,bz,.061,.985,.069,trussGreen)
+      obj.box(gx+side*.307,-.336,bz,.744,.091,.088,trussGreen,0,0,side*.623)
+      for(const y of [-.253,-1.211]){
+        obj.box(gx+side*.134,y,bz,.049,.368,.399,trussGreen)
+        for(const s of [-1,1])obj.cyl(gx+side*.161,y,bz+s*.117,.037,.022,railSteel,0,0,PI/2)
+      }
       if (i < bays) {
         const diagZ = bz + bayLen / 2
-        const diagLen = hypot(bayLen, 1.12)
+        const diagLen = hypot(bayLen, 1.18)
         const dirSign = i % 2 === 0 ? 1 : -1
-        obj.box(gx, -.73, diagZ, .12, .12, diagLen, trussGreen, dirSign * .62, 0, 0)
+        obj.box(gx, -.73, diagZ, .12, .12, diagLen, trussGreen, dirSign*Math.atan2(1.18,bayLen))
       }
     }
   }
   // Cross floor beams under the rails
-  for (let bz = 25.0; bz <= 33.2; bz += 1.64) {
-    obj.box(RAIL_X, -.16, bz, 3.1, .16, .18, trussDark)
+  for (let i=0;i<=bays;i++) {
+    const bz=brZ0+i*bayLen
+    obj.box(RAIL_X, -.16, bz, 4.414, .16, .18, trussDark)
     obj.box(RAIL_X, -1.28, bz, 3.1, .14, .16, trussDark)
   }
   // Subtle warm amber under-bridge deck reflection glow
@@ -497,9 +635,14 @@ export function createTrain({ground, objects, home}) {
   obj.box(-15.0, .46, 18.0, 1.76, .04, 10.44, cedar)
   obj.box(-15.66, .486, 18.0, .14, .016, 10.1, hazardYellow)
   // Dark wooden canopy posts & warm cedar rafters
-  for (const pz of [14.0, 17.8, 21.6]) {
-    obj.box(-14.22, 1.88, pz, .16, 3.05, .16, cedarDark)
-    obj.box(-11.65, 1.65, pz, .15, 3.3, .15, cedarDark)
+  for (const pz of frontPosts) {
+    obj.box(-15.29, 1.88, pz, .16, 3.05, .16, cedarDark)
+    obj.box(postX, 1.65, pz, .15, 3.3, .15, cedarDark)
+    obj.box(postX,.176,pz,postHalf*2,.352,postHalf*2,stoneLight)
+    obj.box(postX,.38,pz,.188,.087,.188,trussGreen)
+    obj.box(postX,2.61,pz,.174,.072,.174,trussGreen)
+    obj.box(-11.967,2.89,pz,.868,.116,.127,cedarDark,0,0,-.736)
+    obj.box(-15.004,2.89,pz,.84,.116,.127,cedarDark,0,0,.761)
     // Cross tie beam spanning canopy
     obj.box(-13.6, 3.22, pz, 4.3, .16, .14, cedar)
   }
@@ -508,17 +651,40 @@ export function createTrain({ground, objects, home}) {
   obj.box(-13.6, 3.34, 17.75, 4.4, .08, 8.5, cedar, 0, 0, -.09)
   // Fascia trim beam facing east toward the plaza
   obj.box(-11.42, 3.24, 17.75, .12, .26, 8.72, cedarDark)
+  obj.box(-11.317,3.216,17.75,.142,.09,8.736,trussGreen)
+  obj.box(-11.259,3.286,17.75,.036,.084,8.745,trussGreen)
+  obj.box(-15.29,3.347,17.75,.148,.232,8.703,cedarDark)
+  for(let i=0;i<17;i++)obj.box(-13.59,3.561,13.54+i*.519,4.53,.036,.041,ink,0,0,-.09)
+  // Recess the downpipe against the back of the outer posts to keep the queue clear.
+  for (const pz of [frontPosts[0],frontPosts[2]]) {
+    obj.box(-11.247,3.156,pz,.18,.147,.19,trussGreen)
+    obj.box(-11.404,2.983,pz,.459,.114,.099,trussGreen,0,0,.731)
+    obj.cyl(-11.568,1.46,pz+.064,.046,2.826,trussGreen)
+    for(const y of [.44,2.555])obj.box(-11.572,y,pz+.058,.136,.045,.11,mastGrey)
+    obj.box(-11.466,.016,pz,.577,.022,.433,ink)
+    for(let i=-2;i<=2;i++)obj.box(-11.317,.028,pz+i*.073,.26,.013,.025,mastGrey)
+  }
+  obj.box(-11.136,.013,17.75,.078,.013,8.65,ink)
+  for(let i=0;i<15;i++)obj.box(-11.302,.014,13.61+i*.59,.232,.015,.572,stoneMid)
+  for(let i=0;i<11;i++)obj.box(-14.074,.209,13.272+i*.944,.089,.385,.923,cedar)
+  for(const z of [15.6,20.6]){
+    obj.box(-13.834,.015,z,.449,.014,1.16,0x9a6e3d)
+    for(let i=-3;i<=3;i++)obj.box(-13.836,.026,z+i*.142,.36,.013,.051,0xcb9b52)
+  }
 
   // Backlit Japanese station sign「月見坂駅  TSUKIMIZAKA」facing east plaza & west tracks
   const signTex = makeStationSignTexture()
   const signMat = new T.MeshBasicMaterial({map: signTex})
+  createSeasideStation({ground,objects,home,signMat})
+  stationAccess(obj,ground,home,objects)
   obj.box(-11.34, 2.74, 17.75, .12, .86, 2.76, cedarDark)
   const eastSign = new T.Mesh(new T.PlaneGeometry(2.68, .78), signMat)
   eastSign.position.set(-11.27, 2.74, 17.75)
   eastSign.rotation.y = PI / 2
   objects.add(eastSign)
+  obj.box(-15.415,2.62,17.75,.092,.713,2.285,cedarDark)
   const westSign = new T.Mesh(new T.PlaneGeometry(2.2, .64), signMat)
-  westSign.position.set(-14.32, 2.62, 17.75)
+  westSign.position.set(-15.469, 2.62, 17.75)
   westSign.rotation.y = -PI / 2
   objects.add(westSign)
 
@@ -537,19 +703,46 @@ export function createTrain({ground, objects, home}) {
   clockFace.rotation.y = PI / 2
   objects.add(clockFace)
 
-  // Wooden waiting bench on the raised platform
-  obj.box(-14.62, .86, 17.8, .48, .08, 2.6, cedar)
-  obj.box(-14.38, 1.18, 17.8, .07, .42, 2.6, cedar)
-  for (const bz of [16.8, 18.8]) obj.box(-14.62, .66, bz, .42, .4, .1, ink)
-
-  // Vintage timber ticket booth & glowing IC card touch post near platform edge (X = -14.2, Z = 20.5)
-  obj.box(-14.32, 1.2, 20.6, .85, 2.35, 1.65, cedarDark)
-  obj.box(-13.86, 1.48, 20.6, .08, .75, 1.15, windowAmber)
-  objects.add(makeGlowSprite(home, 0xffc66e, -13.6, 1.48, 20.6, 2.2, .45))
-  // IC card reader post at platform gate mouth
-  obj.box(-14.08, .58, 15.6, .26, 1.12, .32, mastGrey)
-  obj.box(-13.94, 1.08, 15.6, .18, .12, .22, 0x38d0ff)
-  objects.add(makeGlowSprite(home, 0x45d6ff, -13.9, 1.12, 15.6, 1.3, .45))
+  // Bench, glazed service window and IC reader all stay behind the platform edge.
+  for(let i=0;i<4;i++){
+    obj.box(-14.995+i*.137,.894,17.8,.121,.061,2.63,cedar)
+    obj.box(-15.019-i*.024,1.02+i*.121,17.8,.064,.098,2.63,cedar,0,0,.195)
+  }
+  for (const bz of [16.8,18.8]){
+    obj.box(-14.823,.686,bz,.42,.401,.102,ink)
+    obj.box(-15.092,1.097,bz,.083,.728,.093,trussGreen,0,0,.195)
+    obj.box(-14.796,1.128,bz,.583,.058,.083,trussGreen)
+    obj.box(-14.584,.999,bz,.055,.249,.083,trussGreen)
+  }
+  obj.box(-14.947,1.61,20.6,1.112,2.26,1.757,cedarDark)
+  obj.box(-14.963,2.754,20.6,1.253,.089,1.897,cedar)
+  obj.box(-14.383,1.59,20.6,.067,.941,1.482,ink)
+  obj.box(-14.349,1.59,20.6,.034,.836,1.382,windowAmber)
+  for(const sz of [20.214,20.6,20.986])obj.box(-14.307,1.59,sz,.057,.85,.039,cedarDark)
+  obj.box(-14.298,1.795,20.6,.064,.054,1.417,cedarDark)
+  obj.box(-14.344,1.089,20.6,.268,.091,1.593,cedar)
+  obj.box(-14.303,1.197,20.6,.134,.081,.359,trussGreen)
+  obj.box(-14.368,2.362,20.6,.135,.325,1.265,trussGreen)
+  for(let i=0;i<12;i++)obj.box(-14.38,.762,19.867+i*.133,.043,.515,.041,cedar)
+  const ticket = new T.Mesh(new T.PlaneGeometry(1.204,.272), new T.MeshBasicMaterial({
+    map:paint(384,88,c=>{
+      c.fillStyle='#efe5c7'
+      c.fillRect(0,0,384,88)
+      c.fillStyle='#225944'
+      c.textAlign='center'
+      c.font='bold 46px "Yu Gothic","Microsoft YaHei",sans-serif'
+      c.fillText('きっぷうりば',192,57)
+    })
+  }))
+  ticket.rotation.y=PI/2
+  ticket.position.set(-14.295,2.362,20.6)
+  objects.add(ticket)
+  objects.add(makeGlowSprite(home, 0xffc66e, -14.115, 1.48, 20.6, 2.2, .45))
+  obj.box(-14.423,.912,15.6,.244,.868,.307,trussGreen)
+  obj.box(-14.38,1.253,15.6,.311,.19,.316,ink,0,0,-.31)
+  obj.box(-14.312,1.351,15.6,.186,.036,.215,0x38d0ff,0,0,-.31)
+  obj.box(-14.28,1.056,15.6,.05,.115,.242,enodenCream)
+  objects.add(makeGlowSprite(home, 0x45d6ff, -14.183, 1.38, 15.6, 1.3, .45))
 
   // =========================================================================
   // 6. (-1, 0) 江之电复古踏切 (Animated Crossing Bars & Alternating Red Signal Posts)
@@ -562,6 +755,9 @@ export function createTrain({ground, objects, home}) {
     obj.box(x, .58, z, .42, 1.16, .42, hazardYellow)
     obj.box(x, .58, z, .44, .22, .44, dark)
     obj.box(x, .95, z, .44, .18, .44, dark)
+    obj.box(x,.09,z,.56,.18,.57,stoneMid)
+    obj.cyl(x,1.02,z,.14,.481,ink,0,0,PI/2)
+    obj.cyl(x,1.02,z,.087,.499,railSteel,0,0,PI/2)
     // Pivoting barrier arm (child group rotated dynamically in update())
     const pivot = new T.Group()
     pivot.position.set(x, 1.02, z)
@@ -602,6 +798,7 @@ export function createTrain({ground, objects, home}) {
     const pair = {}
     for (const [sideName, dz] of [['left', -.36], ['right', .36]]) {
       obj.cyl(x, 2.38, z + dz, .16, .24, dark, 0, 0, PI / 2)
+      obj.box(x+faceSignX*.107,2.54,z+dz,.392,.034,.338,dark,0,0,-faceSignX*.09)
       const mat = new T.MeshBasicMaterial({color: 0x3a0f18})
       const disc = new T.Mesh(new T.CircleGeometry(.125, 14), mat)
       disc.position.set(x + faceSignX * .13, 2.38, z + dz)
@@ -659,11 +856,11 @@ export function createTrain({ground, objects, home}) {
         flashing: false,
         flashSide: 0,
         trainVisible: true,
-        trainZ: 18.0,
+        trainZ: stopZ,
         direction: -1
       }
       setDirection(-1)
-      trainGroup.position.set(RAIL_X, 0, 18.0)
+      trainGroup.position.set(RAIL_X, 0, stopZ)
       trainGroup.visible = true
       for (const {pivot, armDirZ} of gatePivots) {
         pivot.rotation.x = -armDirZ * 1.42
@@ -698,8 +895,10 @@ export function createTrain({ground, objects, home}) {
       gateClosed = 1
       flashing = true
       trainVisible = true
-      const u = (phaseTime - 21) / 9
-      trainZ = direction < 0 ? T.MathUtils.lerp(125, -125, u) : T.MathUtils.lerp(-125, 125, u)
+      // Reverse the same journey on alternate runs. Both cars clear the crossing at rest.
+      const elapsed = direction < 0 ? phaseTime - 21 : 30 - phaseTime
+      trainZ = elapsed < 5 ? stopZ + (125 - stopZ) * (1 - elapsed / 5) ** 2
+        : elapsed < 7 ? stopZ : stopZ - (stopZ + 65) * ((elapsed - 7) / 2) ** 2
     } else if (phaseTime >= 30 && phaseTime < 33) {
       phase = 'rising'
       gateClosed = 1 - T.MathUtils.smoothstep(phaseTime, 30.2, 32.7)
@@ -751,15 +950,14 @@ export function createTrain({ground, objects, home}) {
   function canWalk(x, z) {
     if (x >= -8.0 || x < -24.0 || z < -56.0 || z > 56.0) return true
     // Walkable western station plaza & crossing approach up to the east crossing bar (-14.2)
-    if (x < PLAZA_MIN_X) return false
-    if (z < PLAZA_MIN_Z || z > PLAZA_MAX_Z) return false
-    return true
+    if (x >= PLAZA_MIN_X && z >= PLAZA_MIN_Z && z <= PLAZA_MAX_Z)
+      return abs(x-postX)>=RADIUS+postHalf || frontPosts.every(p=>abs(z-p)>=RADIUS+postHalf)
+    return accessHeight(x,z) != null
   }
 
   function groundHeightAt(x, z) {
     if (x >= -8.0 || x < -24.0 || z < -56.0 || z > 56.0) return null
-    if (x >= PLAZA_MIN_X && z >= PLAZA_MIN_Z && z <= PLAZA_MAX_Z) return MAIN_Y + .005
-    return MAIN_Y + .005
+    return accessHeight(x,z) ?? MAIN_Y + .005
   }
 
   function addBoxCollider(physics, scope, x, y, z, hx, hy, hz) {
@@ -773,6 +971,7 @@ export function createTrain({ground, objects, home}) {
 
   function loadCellColliders(physics, scope, col, row) {
     if (col !== -1) return
+    addStationColliders(physics,scope,row)
     if (row === 0 || row === 1) {
       const z0 = row === 0 ? 3.4 : 8.0
       const z1 = row === 0 ? 8.0 : 22.2
@@ -786,6 +985,7 @@ export function createTrain({ground, objects, home}) {
         // North fence keeping player off the northern trackside embankment
         addBoxCollider(physics, scope, -11.1, 1.0, 3.42, 3.2, 1.0, .2)
       } else {
+        for(const postZ of frontPosts)addBoxCollider(physics,scope,postX,1.6,postZ,postHalf,1.6,postHalf)
         // South plaza railing keeping player off the canal edge
         addBoxCollider(physics, scope, -11.1, 1.0, 22.25, 3.2, 1.0, .2)
       }

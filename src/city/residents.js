@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {toLocal, toWorld} from './layout.js'
+import {buildingFrame, toLocal, toWorld} from './layout.js'
 import {RADIUS, SIDEWALK} from './shop.js'
 import {createResidentModel} from './resident-model.js'
 
@@ -18,6 +18,7 @@ export function createStreetResidents(scene, layout, getPose, onTalk, reducedMot
     const pose = getPose(), plot = plots.get(shopId)
     if (!pose || !plot || pose.rest || Math.abs(pose.y - ((plot.y ?? 0) + SIDEWALK)) > .32) return false
     const local = toLocal(plot, pose.x, pose.z)
+    local.z -= plot.advance ?? 0
     return local.z >= 2.5 && Math.hypot(local.x - offset, local.z - pavement) <= reach
   }
 
@@ -43,7 +44,7 @@ export function createStreetResidents(scene, layout, getPose, onTalk, reducedMot
           scene.add(model.root)
         }
         const actor = actors.get(id)
-        const {x, z} = toWorld(plot, offset, pavement)
+        const {x, z} = toWorld(buildingFrame(plot), offset, pavement)
         actor.model.root.position.set(x, (plot.y ?? 0) + SIDEWALK, z)
         actor.shopId = place.id
         actor.yaw = plot.yaw

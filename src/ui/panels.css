@@ -311,10 +311,11 @@
 .handset .mm-hub { background: #163b5c; color: #7ae9ff; border: 1px solid #6fe3ff99; font-size: 12px }
 .handset .mm-beacon { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: #fff; border: 2px solid #29d3ff; box-shadow: 0 0 10px #29d3ff; transform: translate(-50%, -50%); pointer-events: none; z-index: 2 }
 .handset .minimap-hint { color: #9eb7e0; font-size: 12px; line-height: 1.4 }
-.handset .places-quick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px }
+.handset .places-quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
 .handset .places-quick .quick-pill { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 8px 6px; min-height: 46px; font-size: 13px; background: #fff; border-radius: 13px }
 .handset .places-quick .quick-pill small { font: 700 11px/1.2 Consolas, monospace; color: var(--muted) }
 .handset .places-quick .hub-pill { background: #e8f4ff; color: #0058c4 }
+.handset .places-quick .market-pill { background: #e1f3eb; color: #15533f }
 .handset .places-tier { display: grid; gap: 7px }
 .handset .places-tier-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 5px; font-size: 13px; color: #3a3d4c }
 .handset .places-tier-head .tier-count { font: 600 12px Consolas, monospace; color: var(--muted) }

@@ -1,7 +1,7 @@
 import {createScope} from '../../core/runtime.js'
 import {R,createPhysics} from '../physics/index.js'
 import {RADIUS,SIDE,SIDEWALK} from '../../city/shop.js'
-import {address,toWorld,ALLEY_EDGE,CURB} from '../../city/layout.js'
+import {address,toWorld,sidewalkBounds,CURB,EAST_CURB,HILL_CURB} from '../../city/layout.js'
 import {createPlayer} from './controller.js'
 
 const insideHome=p=>p.x>-6.55 && p.x<2.85 && p.z> -6.2 && p.z<.62
@@ -18,14 +18,16 @@ export function canPass(street,obstacles,x,z,opening){
   return !obstacles.some(({min,max})=>x>min.x && x<max.x && z>min.z && z<max.z)
 }
 
-// Stay on the flat road, clear of the curb at z=3.64. Prefer the entrance
+// Stay on the flat road, clear of each street's curb. Prefer the entrance
 // line so holding W after landing still takes the player through the door.
 function roadSpawn(street,obstacles,plot){
+  if(plot.spawn && canPass(street,obstacles,plot.spawn.x,plot.spawn.z,0))return plot.spawn
   const entrance=plot.lot===0?doorX:0
+  const curb=plot.sharedStreet?(plot.tier==='hill'?HILL_CURB:EAST_CURB):CURB
   for(let dx=0;dx<SIDE/2;dx+=.5){
     for(const x of dx?[entrance-dx,entrance+dx]:[entrance]){
       if(Math.abs(x)>SIDE/2-RADIUS)continue
-      for(let z=roadZ;z>=CURB+RADIUS;z-=.5){
+      for(let z=roadZ;z>=curb+RADIUS;z-=.5){
         const at=toWorld(plot,x,z)
         if(canPass(street,obstacles,at.x,at.z,0))return {...at,yaw:plot.yaw}
       }
@@ -36,7 +38,7 @@ function roadSpawn(street,obstacles,plot){
 // A walking session owns its simulation. Only neighbours supply colliders.
 // V1 rectangles already include a player margin, removed once for Rapier.
 export function createWalk(ctx,street,home){
-  const origin=address({lot:0})
+  const origin=street.layout?.byLot?.get(0)??address({lot:0})
   const start=street.plot??{...address({lot:street.lot}),x:street.x}
   let landing=roadSpawn(street,home.obstacles,start)
   if(!landing && street.lot!==0){
@@ -49,7 +51,7 @@ export function createWalk(ctx,street,home){
   const spawnX=landing?.x??doorX,spawnZ=landing?.z??roadZ
   const spawnY=street.groundHeightAt?.(spawnX,spawnZ)??((start.y??0)+.005)
   const player=createPlayer(ctx,physics,{
-    spawn:{x:doorX,z:roadZ,...landing,y:spawnY,pitch:.025},
+    spawn:{x:doorX,z:roadZ,pitch:.025,...landing,y:spawnY},
     canWalk:(x,z)=>canPass(street,home.obstacles,x,z,opening)
   })
   function load(lot,walls,shop,plot){
@@ -71,6 +73,9 @@ export function createWalk(ctx,street,home){
     // A continuous road, a 15 cm curb, and a second step at the original door.
     const spanX=plot.span?.[0]??1
     const centerX=(spanX-1)*SIDE/2
+    if(plot.sharedStreet)for(const {col,row} of plot.occupiedCells){
+      street.loadTerrainColliders(physics,scope,col,row)
+    }
     box(centerX,-.245,0,spanX*8,.25,8)
     if(lot===0){
       box(-1.65,SIDEWALK/2,-2.18,6.35,SIDEWALK/2,5.82)
@@ -88,16 +93,13 @@ export function createWalk(ctx,street,home){
           Math.max(.001,(max.x-min.x)/2-RADIUS),1,Math.max(.001,(max.z-min.z)/2-RADIUS))
       }
     }else if(!plot.empty){
-      const edge=street.alleys?ALLEY_EDGE:SIDE/2
-      const leftBound=!street.alleys || plot.edges?.left==='same-side' ? -SIDE/2 : -edge
-      const maxLocalX=-SIDE/2+spanX*SIDE
-      const rightBound=!street.alleys || plot.edges?.right==='same-side' ? maxLocalX : maxLocalX-(SIDE/2-edge)
-      box((leftBound+rightBound)/2,SIDEWALK/2,(CURB-edge)/2,(rightBound-leftBound)/2,SIDEWALK/2,(CURB+edge)/2)
+      const {left,right,edge}=sidewalkBounds(plot,street.alleys)
+      box((left+right)/2,SIDEWALK/2,(CURB-edge)/2,(right-left)/2,SIDEWALK/2,(CURB+edge)/2)
       for(const {x,z,w,d} of walls)box(x,1,z,w-RADIUS,1,d-RADIUS)
-      for(const [x,z,X,Z] of shop?.blocks??[])box((x+X)/2,1,(z+Z)/2,(X-x)/2,1,(Z-z)/2)
+      for(const [x,z,X,Z] of shop?.blocks??[])box((x+X)/2,1,(z+Z)/2+(plot.advance??0),(X-x)/2,1,(Z-z)/2)
     }
     for(const {center:at,half} of shop?.cuboids??[]){
-      box(at.x,SIDEWALK+at.y,at.z,half.x,half.y,half.z)
+      box(at.x,SIDEWALK+at.y,at.z+(plot.advance??0),half.x,half.y,half.z)
     }
     tiles.set(lot,tile)
   }
@@ -160,7 +162,7 @@ export function createWalk(ctx,street,home){
     rest.yaw+=yaw
     rest.pitch=Math.max(-1.48,Math.min(1.48,rest.pitch+pitch))
   }
-  function teleport(x,z,yaw=player.pose.yaw){
+  function teleport(x,z,yaw=player.pose.yaw,pitch){
     tiles.get(street.lot)?.shop?.stand?.()
     player.pose.rest=null
     const targetY=street.groundHeightAt?.(x,z)??((street.layout?.atWorld?.(x,z)?.y??0)+.005)
@@ -168,7 +170,7 @@ export function createWalk(ctx,street,home){
     if(Math.abs(x)<=SIDE*1.5 && Math.abs(z)<=SIDE*1.5)visit(0,undefined,undefined,origin)
     const destPlot=street.layout?.atWorld?.(x,z)
     street.setLot?.(destPlot?.lot??0)
-    player.teleport(x,targetY,z,yaw)
+    player.teleport(x,targetY,z,yaw,pitch)
     syncViewPose(1)
     return {x,y:targetY,z,yaw}
   }

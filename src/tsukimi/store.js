@@ -4,7 +4,7 @@ import {makeBakery} from './bakery.js'
 import {makeDeli} from './deli.js'
 import {makeHotFood} from './hot-food.js'
 import {hotCounter} from './hot-counter.js'
-import {arrangeShelves} from './shelves.js'
+import {arrangeShelves,shelfDisplay} from './shelves.js'
 import {makeNightClerk} from './chisa.js'
 import {makeSound} from './sound.js'
 import {voice} from './voice.js'
@@ -55,8 +55,9 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
     // Keep a pickable copy at its actual location, batch identical shelf packages for rendering.
     const bounds=new T.Box3().setFromObject(obj),center=bounds.getCenter(new V())
     const slots=obj.children.map(m=>instance(m.geometry,m,m.matrixWorld))
+    const i=stock.length
     stock.push({product,obj,bounds,center,front:new V(sin(a),0,cos(a)),chiller,
-      show(visible){obj.visible=visible;for(const change of slots)change(visible)}
+      show(visible){obj.visible=visible;shelves.show(i,visible);for(const change of slots)change(visible)}
     })
   }
   const tagPlane=new T.PlaneGeometry(1,1)
@@ -182,11 +183,13 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
   const handShadows=[-1,1].map(side=>shade(1.19+side*.145,1.312,-1.853,.271,.17,.5))
   // Counter candy, hot soup, coffee and a stack of takeaway cups
   put(candy,.894,1.312,-1.467,-.16)
+  const shelves=shelfDisplay(stock)
+  town.add(shelves.root)
   for(const batch of batches.values()){
     const {mesh,slots}=batch
     const draw=batch.draw=new T.InstancedMesh(mesh.geometry,mesh.material,slots.length)
     slots.forEach((matrix,i)=>draw.setMatrixAt(i,matrix))
-    town.add(draw)
+    shelves.near.add(draw)
   }
   const displayCandy=stock.at(-1).obj
   const candyShadow=shade(.894,1.311,-1.467,.192,.105,.72)
@@ -620,6 +623,7 @@ export function openStore({town,local,box,fixtures,cyl,rod,panel,shade,glow,text
   }
   function update(t,dt,view,inside,open,rainLevel){
     now=t
+    shelves.root.visible=!view||shelves.visibleFrom(view.position)
     const seconds=trade.time.seconds()
     handsOfClock[0].rotation.z=-seconds*pi/21600
     handsOfClock[1].rotation.z=-seconds*pi/1800

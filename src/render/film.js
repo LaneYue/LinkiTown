@@ -40,6 +40,8 @@ export function film(renderer,{hdr=false,environment,classicContact=false}={}){
     fragmentShader:`
       uniform sampler2D picture;
       uniform float focus,flash,outline;
+      uniform mat4 invProjection,eyeWorld;
+      uniform vec3 uHorizon;
       #ifdef TOWN_STYLE
         uniform float uWet,uDay,uEV,uGrade,uBloom;
         vec3 grade(vec3 color){
@@ -62,6 +64,16 @@ export function film(renderer,{hdr=false,environment,classicContact=false}={}){
         vec4 c=textureLod(picture,v,5.);
         vec3 glow=max(b.rgb-.49,0.)*.14+max(c.rgb-.25,0.)*.18;
         #ifdef TOWN_STYLE
+          // Fade distant terrain into the sky before its outer edge, also without a depth texture.
+          vec3 eye=eyeWorld[3].xyz;
+          if(eye.y>9.){
+            vec3 ray=mat3(eyeWorld)*(invProjection*vec4(v*2.-1.,0.,1.)).xyz;
+            if(ray.y<0.){
+              vec2 ground=eye.xz-ray.xz*(eye.y/ray.y);
+              float haze=smoothstep(9.,24.,eye.y)*smoothstep(126.,228.,length(ground));
+              a.rgb=mix(a.rgb,uHorizon,haze);
+            }
+          }
           float exposure=exp2(uEV-.12*uDay);
           a.rgb*=exposure;
           vec3 nearBloom=max(b.rgb*exposure-.36,0.);
@@ -148,7 +160,7 @@ export function film(renderer,{hdr=false,environment,classicContact=false}={}){
     mat.uniforms.outline.value=item?T.MathUtils.clamp(2.67+Math.log2(renderer.getPixelRatio()),1.5,3):0
     mat.uniforms.focus.value=inspect?1:0
     mat.uniforms.flash.value=flash
-    if(depth){
+    if(depth||environment){
       mat.uniforms.invProjection.value=camera.projectionMatrixInverse
       mat.uniforms.eyeWorld.value=camera.matrixWorld
     }

@@ -1,8 +1,10 @@
 import {createBatches,palette} from '../render/instances.js'
 import {createMeshBuilder,createBeveledCurbGeometry} from '../render/mesh-builder.js'
-import {buildOrganicTree} from './craft.js'
+import {buildGroundcover,buildOrganicTree} from './craft.js'
+import {cedarSeat} from './hill-garden.js'
+import {finishes} from '../render/surface.js'
 import * as T from 'three'
-import {ALLEY_EDGE, CURB as curb, SIDE} from './layout.js'
+import {ALLEY_EDGE, CURB as curb, SIDE, sidewalkBounds} from './layout.js'
 import {resolveMaxHeight} from './town-plan.js'
 import {createWetMaterial} from './wet-shader.js'
 import {GROUND_PALETTE} from './ground-textures.js'
@@ -99,7 +101,8 @@ export function makeVacantLand(ground, home, gaps) {
 }
 
 function paving(ground, home, meta, plot, random, alleys) {
-  const edge = alleys ? ALLEY_EDGE : 8
+  const {left:walkMinX,right:walkMaxX,edge} = sidewalkBounds(plot,alleys)
+  const shared = plot?.sharedStreet
   const spanX = plot?.span?.[0] ?? 1
   const totalW = spanX * SIDE
   const centerX = (spanX - 1) * SIDE / 2
@@ -107,8 +110,6 @@ function paving(ground, home, meta, plot, random, alleys) {
   const localMaxX = localMinX + totalW
   const leftSame = plot?.edges?.left === 'same-side'
   const rightSame = plot?.edges?.right === 'same-side'
-  const walkMinX = !alleys || leftSame ? localMinX : localMinX + (SIDE / 2 - edge)
-  const walkMaxX = !alleys || rightSame ? localMaxX : localMaxX - (SIDE / 2 - edge)
   const walkW = walkMaxX - walkMinX
   const walkCX = (walkMinX + walkMaxX) / 2
   const walkMinZ = -edge
@@ -208,9 +209,11 @@ function paving(ground, home, meta, plot, random, alleys) {
         if (leftSame) drawRojiBand(localMinX, localMinX + 2.0, localMinX)
         if (rightSame) drawRojiBand(localMaxX - 2.0, localMaxX, localMaxX)
 
-        const [left, back, right, front] = meta.indoor
+        const [left, rear, right, face] = meta.indoor
+        const back = rear+(plot?.advance??0), front = face+(plot?.advance??0)
         if (left < right && back < front) {
-          light((left + right) / 2, front + .36, (right - left) * .87, 3.6, glowHex + 'd0')
+          const reach=shared?Math.max(.5,curb-front-.36):3.6
+          light((left + right) / 2, front + .36, (right - left) * .87, reach, glowHex + (shared?'72':'d0'))
           for (let x = left; x <= right; x += .44) light(x, front, .8, .62, '#25102999')
           for (let z = back; z < front; z += .42) for (const x of [left, right]) light(x, z, .86, .78, '#1416367f')
         }
@@ -257,24 +260,28 @@ function paving(ground, home, meta, plot, random, alleys) {
             if (!rightSame) rect('#7b8a9f', localMaxX - (SIDE / 2 - edge) + .1, -edge, .06, edge + curb)
             rect('#7b8a9f', walkMinX, -edge - .16, walkW, .06)
           }
-          rect('#bcc8d8', x0, 4, width, .087)
+          if (!shared) rect('#bcc8d8', x0, 4, width, .087)
         }
         const [left, back, right, front] = meta.indoor
         if (left < right && back < front) {
-          light((left + right) / 2, 4.6, (right - left) * .72, 2.4, glowHex + '48')
+          light((left + right) / 2, 4.6+(plot?.advance??0), (right - left) * .72, 2.4, glowHex + '48')
         }
         const grainCount = (isStone || isWaterfront ? 700 : 1600) * spanX
         for (let i = 0; i < grainCount; i++) {
           rect('#0e132044', x0 + random() * width, z0 + random() * d, random() * .07, .02)
         }
       }
-      light(lampX + .3, 3.05, 3.7, 4, isStone ? '#ffb96a64' : '#46a6ff89')
+      if(!shared)light(lampX + .3, 3.05, 3.7, 4, isStone ? '#ffb96a64' : '#46a6ff89')
     })
-    wetSurface(ground, createWetMaterial(home, map, isWalk), new T.PlaneGeometry(width, d), (x0 + x1) / 2, (z0 + z1) / 2, isWalk)
+    wetSurface(ground, createWetMaterial(home, map, isWalk), new T.PlaneGeometry(width,d), (x0 + x1) / 2, (z0 + z1) / 2, isWalk)
   }
 
   surface(walkMinX, walkMaxX, walkMinZ, curb, true)
-  surface(localMinX, localMaxX, alleys ? -8 : curb, 8, false)
+  surface(localMinX, localMaxX, alleys ? -8 : curb, shared ? curb : 8, false)
+  if (shared) {
+    finish()
+    return
+  }
 
   // Continuous front curb stones across walkMinX..walkMaxX (zero breaks across same-side seams)
   const curbBlocks = Math.round(walkW / .74)
@@ -307,6 +314,89 @@ function paving(ground, home, meta, plot, random, alleys) {
     }
   }
   finish()
+}
+
+// Keep the through path clear. Plant inside the side returns, with the
+// crown trained towards the street rather than through an upper window.
+function shopGarden(b,plot,block){
+  const hill=plot.tier==='hill', seed=90+plot.lot*17
+  const right=['komorebi','amaniwa','motoazabu','katamen'].includes(plot.id)
+  const sx=right?1:-1
+  const x=(right?(plot.span[0]-1)*SIDE:0)+sx*6.36
+  const z=right?(plot.id==='katamen'?-1.55:-.36):hill?2.6:2.23
+  const color=hill?0x424440:0x4c4d50
+  const bed={color,surface:finishes.stone,bevel:.021,skipBottom:true}
+  b.withFrame({x,y:walkY,z,anchorCell:true},()=>{
+    b.bevelBox(0,.109,0,.68,.218,1.03,bed)
+    b.bevelBox(0,.25,0,.736,.084,1.084,bed)
+    b.bevelBox(0,.29,0,.58,.028,.93,{color:0x332922,surface:finishes.paint,bevel:.005})
+    for(const dz of [-.3,.29])buildGroundcover(b,0,.305,dz,.275,seed+(dz>0?1:0))
+    if(['komorebi','riverside-xiaochao','amaniwa','motoazabu','katamen'].includes(plot.id)){
+      b.withFrame({ry:-sx*PI/2},()=>buildOrganicTree(b,0,.296,0,{
+        height:hill?4.25:3.86,seed,trunkRadius:.094,compact:true,
+        leanX:sx*.55,leanZ:-.16,wallZ:1.04
+      }))
+    }else{
+      for(let j=0;j<3;j++)b.withFrame({x:.06*sin(seed+j),y:.45,z:(j-1)*.31},()=>{
+        b.displacedDome(.31,.37+.09*cos(j),.29,8,4,{color:0x3b6538,surface:finishes.leaf,
+          phase:j+seed,wobble:.17,aoBottom:.48,motion:.15})
+      })
+    }
+  })
+  block(x,z,.74,1.09)
+}
+
+// A small public seating recess against the record shop's west gable. The
+// display faces down the stone lane and stays out of the entrance sightline.
+function recordCorner(b,objects,block,advance){
+  const x=3.865,z=.22+advance
+  const cedar={color:0x663f2c,surface:finishes.wood,bevel:.012}
+  const iron={color:0x26313a,surface:finishes.iron,bevel:.009}
+  b.withFrame({x,y:walkY,z,ry:PI/2},()=>{
+    b.withFrame({z:.365},()=>cedarSeat(b))
+    b.bevelBox(0,1.81,0,2.04,1.35,.125,cedar)
+    for(const side of [-1,1]){
+      b.bevelBox(side*1.04,1.31,0,.1,2.62,.146,cedar)
+      b.bevelBox(side*1.04,.108,0,.134,.216,.163,iron)
+      b.tube([[side*1.04,2.14,.06],[side*1.04,2.59,.49]],.023,5,iron)
+    }
+    b.bevelBox(0,2.63,.24,2.44,.079,.7,{...iron,rx:.11})
+    b.bevelBox(0,2.57,.34,1.32,.046,.066,{color:0xffdc99,surface:finishes.strip})
+  })
+  block(x+.218,z,.89,2.35)
+  const map=paint(768,480,c=>{
+    c.fillStyle='#e2d5b3'
+    c.fillRect(0,0,768,480)
+    c.fillStyle='#263839'
+    c.fillRect(9,9,750,462)
+    c.textAlign='center'
+    c.font='bold 39px "Yu Mincho",serif'
+    c.fillStyle='#efe2c0'
+    c.fillText('月 見 丘　・　音 の 散 歩 道',384,65)
+    for(const [i,paper] of ['#c97343','#e2c989','#669a8a'].entries()){
+      c.save()
+      c.translate(131+i*253,265)
+      c.rotate((i-1)*.036)
+      c.fillStyle=paper
+      c.fillRect(-112,-164,224,328)
+      c.fillStyle='#202c32'
+      c.beginPath();c.arc(0,-32,88,0,2*PI);c.fill()
+      for(let r=30;r<84;r+=11){
+        c.strokeStyle='#b8c4b444'
+        c.beginPath();c.arc(0,-32,r,0,2*PI);c.stroke()
+      }
+      c.fillStyle='#f9efc3'
+      c.beginPath();c.arc(0,-32,26,0,2*PI);c.fill()
+      c.fillStyle='#23343a'
+      c.font='bold 36px "Yu Mincho",serif'
+      c.fillText(['海 岸','月 見','川 辺'][i],0,117)
+      c.restore()
+    }
+  })
+  const poster=new T.Mesh(new T.PlaneGeometry(1.965,1.235),new T.MeshBasicMaterial({map}))
+  poster.position.set(x+.067,walkY+1.81,z)
+  poster.rotation.y=PI/2
+  objects.add(poster)
 }
 
 function furniture(objects, home, meta, plot, block, random, alleys) {
@@ -394,6 +484,8 @@ function furniture(objects, home, meta, plot, block, random, alleys) {
     block(centerX, -7.88, totalW, .21)
   }
 
+  if(plot?.advance)shopGarden(craft,plot,block)
+  if(plot?.advance && plot.id==='katamen')recordCorner(craft,objects,block,plot.advance)
   // The shopkeeper's name belongs on the real street plate, not on the HUD.
   const x = Math.min(walkMaxX - .55, 7.25), z = 1.42
   block(x, z, .44, .44)

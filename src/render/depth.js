@@ -2,8 +2,6 @@
 // Do not darken the sky or reuse the product outline channel for occlusion.
 export const depthEffects=`
   uniform sampler2D sceneDepth;
-  uniform mat4 invProjection,eyeWorld;
-  uniform vec3 uHorizon;
   uniform float uContact,uFocusMetres;
 
   vec3 toEye(vec2 uv){

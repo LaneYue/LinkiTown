@@ -34,10 +34,11 @@ export function createInput(ctx,canvas,base){
   }
   function view(next,useMouse=true){
     if(modal)return
-    if(next)base.stopFlight?.()
     walking=next
     if(!next)clearContexts()
+    // Let the landing read the requested destination before stop clears an unfinished flight.
     base.view(next)
+    if(next)base.stopFlight?.()
     mouse.set(next && useMouse?'look':'off')
   }
   function pause(){

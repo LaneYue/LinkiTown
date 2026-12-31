@@ -7,6 +7,32 @@ export const SIDE = 16
 // In a multi-row town reserve a lane on each side and behind every shop.
 export const ALLEY_EDGE = 6.8
 export const CURB = 3.64
+// Public road sections use metres measured from each row's fixed lot centre.
+export const EAST_COL = 3
+export const EAST_ROAD = 5.8
+export const EAST_CURB = (SIDE - EAST_ROAD) / 2
+export const EAST_WALK = EAST_CURB - .4 - 1.8
+export const HILL_ROAD = 4.8
+export const HILL_CURB = (SIDE - HILL_ROAD) / 2
+
+// Street design belongs to this particular tenant at this particular address.
+// Never inherit the previous building's placement when a lot changes hands.
+const storefronts = new Map([
+  ['main-n1', ['komorebi', .35]], ['main-n2', ['tsukimidori', .45]],
+  ['main-s0', ['amaniwa', .15]], ['main-s1', ['inariyu', .25]],
+  ['main-s2', ['riverside-xiaochao', .30]], ['hill-n1', ['ishishiro', .85]],
+  ['hill-n2', ['motoazabu', .55]], ['hill-s2', ['katamen', .40]]
+])
+
+// A shared seam can be paved to the lot line. Keep the service lane open
+// at either outer end, including when the shop spans two cells.
+export function sidewalkBounds(plot, alleys) {
+  const edge = alleys ? ALLEY_EDGE : SIDE / 2
+  const left = plot?.edges?.left === 'same-side' ? -SIDE / 2 : -edge
+  const right = ((plot?.span?.[0] ?? 1) - 1) * SIDE + (plot?.edges?.right === 'same-side' ? SIDE / 2 : edge)
+  return {left, right, edge}
+}
+
 const home = Object.freeze({lot: 0, id: 'tsukimi', name: '月见便利店'})
 const directions = ['south', 'east', 'north', 'west']
 const worldSteps = {
@@ -98,6 +124,13 @@ export function toLocal(plot, x, z) {
   return {x: plot.cos * x - plot.sin * z, z: plot.sin * x + plot.cos * z}
 }
 
+// Plot coordinates stay fixed for roads and streaming. Shop-local positions
+// include the advance exactly once, along the front normal in either row.
+export function buildingFrame(plot) {
+  if (!plot?.advance) return plot
+  return {...plot, ...toWorld(plot, 0, plot.advance)}
+}
+
 function localSideOf(plot, dx, dz) {
   if (dx === plot.sin && dz === plot.cos) return 'front'
   if (dx === -plot.sin && dz === -plot.cos) return 'back'
@@ -136,6 +169,43 @@ export function createLayout(catalog, {terraced = false} = {}) {
   const boundRight = terraced ? Math.max(right, spineMaxX) : right
   const boundTop = terraced ? Math.min(top, spineMinZ) : top
   const boundBottom = terraced ? Math.max(bottom, spineMaxZ) : bottom
+
+  // The market faces west. Its 52 m site follows the active street, independent of claimable lots.
+  // A legacy address beyond the blueprint keeps its existing access and takes precedence.
+  const streetEnd=(activeMaxX+.5)*SIDE
+  // A legacy shop can turn across an avenue. Leave that avenue on legacy
+  // paving instead of drawing a public road through an occupied building.
+  function sharedStreet(north) {
+    if (!terraced) return false
+    const fronts = new Set()
+    for (let col=0; col<=activeMaxX; col++) for (const row of [north,north+1]) {
+      const plot=cells.get(key(col,row))
+      if (!plot) continue
+      if (plot.cos !== (row===north?1:-1) || plot.occupiedCells.some(c=>c.col<0||c.col>activeMaxX)) return false
+      fronts.add(plot)
+    }
+    for (const plot of fronts) {
+      plot.sharedStreet=true
+      const placement=storefronts.get(plot.slot)
+      if (placement && placement[0]===plot.id) plot.advance=placement[1]
+    }
+    return true
+  }
+  const mainStreet=sharedStreet(0),hillStreet=sharedStreet(-3)
+  const market=terraced && right<=activeMaxX ? {
+    id:'district:market',lot:'district:market',name:'スーパーS',tier:'main',empty:true,terrainCell:true,
+    col:activeMaxX+1,row:0,x:streetEnd+24,y:0,z:8,cos:0,sin:-1,yaw:-Math.PI/2,
+    minX:streetEnd,maxX:streetEnd+52,minZ:-8,maxZ:24,
+    approachWidth:mainStreet ? EAST_ROAD : SIDE-2*CURB,
+    spawn:{x:streetEnd+11.3,z:13.615,yaw:-Math.PI/2}
+  } : null
+  const hillside=market ? {
+    id:'district:chikyuya',lot:'district:chikyuya',name:'地球屋',tier:'hill',empty:true,terrainCell:true,
+    col:market.col,row:-2,x:streetEnd+22,y:TIERS.hill.elevation,z:-24,cos:-1,sin:0,yaw:Math.PI,
+    minX:streetEnd,maxX:streetEnd+3*SIDE,minZ:-56,maxZ:market.minZ,
+    spawn:{x:streetEnd+22,z:-38.1,yaw:Math.PI,pitch:.241}
+  } : null
+  const visits=market?[market,hillside]:[]
 
   function classifyEdge(col, row, dx, dz) {
     const plotA = cells.get(key(col, row)) ?? null
@@ -223,6 +293,10 @@ export function createLayout(catalog, {terraced = false} = {}) {
     next = row + 1
   }
   function at(col, row) {
+    if (market && Number.isInteger(col) && Number.isInteger(row) && col>=market.col) {
+      const zone=row<0?hillside:market
+      if(col*SIDE-SIDE/2<zone.maxX && row*SIDE>=zone.minZ && row*SIDE<zone.maxZ)return zone
+    }
     if (!Number.isInteger(col) || !Number.isInteger(row) ||
       col < boundLeft || col > boundRight || row < boundTop || row > boundBottom) return null
     const plot = cells.get(key(col, row))
@@ -256,11 +330,15 @@ export function createLayout(catalog, {terraced = false} = {}) {
     return {...address({lot, position: {x: col, z: row}}), empty: true}
   }
   function lookup(lot) {
+    for(const site of visits)if(lot===site.lot)return site
     return byLot.get(lot) ?? (Number.isInteger(lot) && lot > 0 && !cells.has(key(lot, 0)) ? at(lot, 0) : null)
   }
-  function atWorld(x, z) { return at(cellAt(x), cellAt(z)) }
+  function atWorld(x, z) {
+    const plot=at(cellAt(x), cellAt(z))
+    return market && plot===market && x>=market.maxX ? null : plot
+  }
   return {
-    shops, byLot, gaps, alleys: alleys || terraced, at, atWorld, lookup, edgeAt, inSpine,
+    shops, byLot, gaps, market, hillside, visits, mainStreet, hillStreet, alleys: alleys || terraced, at, atWorld, lookup, edgeAt, inSpine,
     terraced: Boolean(terraced),
     minY: terraced ? TIERS.river.waterY : -.8,
     maxY: terraced ? 16.2 : 7.2,

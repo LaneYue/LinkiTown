@@ -53,6 +53,16 @@ function fixture(t,{lock=true}={}){
 
 const idle={x:0,z:0,turn:0}
 const hover={x:0,y:0,z:0,boost:false}
+test('飞向海岸站途中按 V，先读取落地点再取消航程',t=>{
+  const {base,press,log}=fixture(t)
+  let selection='district:coast'
+  base.stopFlight=()=>{selection=undefined}
+  base.view=()=>log.push(selection)
+  press('KeyV')
+  assert.deepEqual(log,['district:coast'])
+  assert.equal(selection,undefined)
+})
+
 test('空中打开手机时停止飞行、释放拖拽，关闭后不继承按键或缩放',t=>{
   const {input,base,canvas,win,press,emit,pointer,capture}=fixture(t)
   let resume

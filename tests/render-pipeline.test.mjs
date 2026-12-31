@@ -60,6 +60,20 @@ test('静止视角仅节流镜面，相机移动、传送和调整窗口立即�
   assert.equal(disposed,2)
 })
 
+test('竖屏拉高全景时保持街区能见度，步行恢复天气雾',t=>{
+  const env=createEnvironment('day')
+  const {pipeline,scene,frame}=fixture(env)
+  t.after(pipeline.dispose)
+  for(const y of [100,250])for(const walking of [true,false]){
+    frame.view.position.y=y
+    pipeline.render({...frame,walking})
+    assert.ok(Math.abs(scene.fog.density*y-.22)<1e-6)
+  }
+  frame.view.position.y=1.7
+  pipeline.render(frame)
+  assert.equal(scene.fog.density,env.profile.density)
+})
+
 test('干燥主街跳过湿地镜面，河堤仍能反射，转雨不沿用干燥缓存',()=>{
   const env=createEnvironment('day')
   const {pipeline,frame,events}=fixture(env)
@@ -168,6 +182,18 @@ test('主场景异常时移除交互遮罩并恢复透明度',()=>{
   assert.equal(renderer.getRenderTarget(),null)
   assert.equal(alpha,.25)
   assert.equal(scene.children.length,0)
+  output.dispose()
+})
+
+test('低画质远景雾使用机位矩阵，无需额外的深度纹理',()=>{
+  const {renderer,scene,frame}=fixture()
+  let uniforms
+  renderer.render=node=>{if(node.isMesh)uniforms=node.material.uniforms}
+  const output=film(renderer,{environment:createEnvironment('day')})
+  output(scene,frame.view,false,0,null)
+  assert.equal(uniforms.eyeWorld.value,frame.view.matrixWorld)
+  assert.equal(uniforms.invProjection.value,frame.view.projectionMatrixInverse)
+  assert.ok(!uniforms.sceneDepth.value)
   output.dispose()
 })
 

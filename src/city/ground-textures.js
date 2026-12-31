@@ -415,6 +415,124 @@ export function makeWetAsphaltTexture() {
   }, true)
 }
 
+// The hill street has short staggered setts and a pair of long dressed-stone
+// runners. The pattern repeats over a whole block, not once per paving slab.
+export function makeHillLaneTexture(length,width) {
+  return paint(1536,round(1536*width/length),(c,W,H)=>{
+    const rand=makeRand(5233)
+    const px=W/length
+    c.scale(px,H/width)
+    c.fillStyle='#161b23'
+    c.fillRect(0,0,length,width)
+    function course(z,depth,count,shade){
+      const step=length/count,offset=step*rand()
+      const joints=Array.from({length:count},(_,i)=>(i+.24*rand())*step+offset)
+      for(let j=0;j<count;j++){
+        const w=(joints[j+1]??joints[0]+length)-joints[j]
+        const tone=shade+(rand()-.5)*12
+        const warmth=rand()*7-3
+        for(const x of [joints[j],joints[j]-length]){
+          if(x+w<0||x>length)continue
+          c.fillStyle=rgba(tone+warmth,tone+4,tone+10-warmth)
+          c.fillRect(x+.006,z+.008,w-.012,depth-.016)
+          c.fillStyle='#c7c4ab22'
+          c.fillRect(x+.01,z+.01,w-.022,.009)
+          c.fillStyle='#0b101b77'
+          c.fillRect(x+.01,z+depth-.022,w-.022,.012)
+        }
+      }
+    }
+    for(const y of [0,width-.14])course(y,.14,22,50)
+    const depth=(width-.28)/13
+    for(let i=0;i<13;i++){
+      const runner=i===3||i===9
+      course(.14+i*depth,depth,runner?16:i%2?32:28,runner?49:36+(i%3)*2)
+    }
+    for(let j=0;j<4200;j++){
+      c.fillStyle=j%3?'#12142244':'#bca68627'
+      c.fillRect(rand()*length,rand()*width,.012+rand()*.022,.014)
+    }
+  })
+}
+
+// Paint onto the asphalt itself so the markings receive the same shadows,
+// aggregate wear and rain as the road. All measurements below are in metres.
+export function makeStreetTexture(asphalt,length,span,width,col,crossings,last) {
+  return paint(1536,round(1536*span/length),(c,W,H)=>{
+    const rand=makeRand(4170+col)
+    c.scale(W/length,H/span)
+    c.translate(0,span/2)
+    for(let x=0;x<length;x+=width)for(let z=-1.5*width;z<span/2;z+=width)
+      c.drawImage(asphalt.image,x,z,width,width)
+    const rect=(x,z,w,h,fill)=>{c.fillStyle=fill;c.fillRect(x,z,w,h)}
+    const half=col===0?3:width/2
+    // Longitudinal roller seams, aggregate patches and shallow tyre wear.
+    for(const side of [-1,1]){
+      for(const track of [.61,2.03]){
+        const z=side*track
+        const worn=c.createLinearGradient(0,z-.36,0,z+.36)
+        worn.addColorStop(0,'#73819e00')
+        worn.addColorStop(.5,'#73819e14')
+        worn.addColorStop(1,'#73819e00')
+        rect(0,z-.36,length,.72,worn)
+      }
+      const dirt=c.createLinearGradient(0,side*(half-.42),0,side*half)
+      dirt.addColorStop(0,'#06091200')
+      dirt.addColorStop(1,'#060912cb')
+      rect(1.5,side*half,length-1.5,-side*.42,dirt)
+    }
+    for(const [x,z,w,d] of [[3.8+rand()*3,1.71,1.14,.85],[8+rand()*3,-2.85,1.6,1.39],[11+rand()*2,.17,2.12,.44]]){
+      rect(x,z,w,d,'#0a0e1799')
+      rect(x+.026,z+.03,w-.05,d-.06,'#29303cb3')
+    }
+    const origin=(col-.5)*length
+    const [a,b]=crossings.find(([x])=>x>=origin&&x<origin+length)??[]
+    const paint='#c8c7b9e0'
+    if(a!==undefined){
+      for(let i=-3;i<=3;i++)rect(a-origin,i*.77-.195,b-a,.39,'#cdcbbceb')
+      for(let i=0;i<3600;i++){
+        const x=a-origin+rand()*(b-a),z=(rand()-.5)*width
+        rect(x,z,.008+rand()*.064,.008+rand()*.021,rand()<.11?'#23253193':'#45434549')
+      }
+      if(col<2)rect((col===0?a-.55:b+.42)-origin,-half+.33,.14,2*half-.66,paint)
+    }
+    const from=col===0?2.8:b===undefined?0:b-origin+.68
+    const to=col===0?a-origin-.7:last?length-.27:length
+    for(const side of [-1,1]){
+      const z=side*(half-.26)-.043
+      if(col>1&&a!==undefined)rect(0,z,a-origin-.68,.086,paint)
+      rect(from,z,to-from,.086,paint)
+    }
+    for(let i=0;i<5200;i++){
+      const x=rand()*length,z=(rand()-.5)*width
+      rect(x,z,.006+rand()*.04,.007+rand()*.021,rand()>.52?'#979fad22':'#0c10175c')
+    }
+    // Cast-iron water cover with the town's crescent and concentric grip lugs.
+    c.save()
+    c.translate([5.9,10.5,8.1,5.84,11,6.7][col],col%2?1.37:-1.16)
+    function disc(r,fill,x=0,z=0){
+      c.beginPath()
+      c.arc(x,z,r,0,PI*2)
+      c.fillStyle=fill
+      c.fill()
+    }
+    disc(.371,'#16191f')
+    disc(.352,'#656769')
+    disc(.331,'#171e25')
+    disc(.303,'#414852')
+    disc(.29,'#1f262d')
+    for(let j=0;j<24;j++){
+      c.rotate(PI/12)
+      for(const r of [.148,.237])rect(-.011,r-.028,.022,.056,'#626974')
+    }
+    disc(.108,'#57606a')
+    disc(.095,'#20252c')
+    disc(.068,'#858578')
+    disc(.06,'#20252c',.026,-.019)
+    c.restore()
+  },false)
+}
+
 // 512x512 seamless clean large-format Japanese concrete sidewalk slabs.
 export function makeConcreteSidewalkTexture() {
   return paint(512, 512, (c, W, H) => {
@@ -488,6 +606,26 @@ export function makeSlopeORingTexture(widthM = 4.46, lengthM = 16.54) {
       c.fillRect(27, y, W - 54, 1.4)
       c.fillStyle = '#c1cada2b'
       c.fillRect(27, y + 1.5, W - 54, .8)
+    }
+
+    // Recessed anti-slip circles in the two wheel tracks. Keep a bare joint
+    // between casts and wear down the concrete nearest each tyre.
+    const pitch = W / widthM * .25
+    for(let row=0;row<slabs;row++){
+      const y0=H*row/slabs
+      for(let j=0;j<11;j++){
+        const y=y0+(j+.5)*H/(slabs*11)
+        for(const side of [-1,1])for(let k=0;k<5;k++){
+          const x=W*(.5+side*.83/widthM)+pitch*(k-2+(j%2 ? .25 : -.25))
+          const r=pitch*(.321+.023*rand())
+          c.lineWidth=2.1
+          c.strokeStyle='#b7c6d142'
+          c.beginPath();c.arc(x,y+1.4,r,0,2*PI);c.stroke()
+          c.lineWidth=1.7
+          c.strokeStyle=k===2?'#0f14238c':'#0f1423ae'
+          c.beginPath();c.arc(x,y,r,0,2*PI);c.stroke()
+        }
+      }
     }
 
     for (let s = 1; s < slabs; s++) {

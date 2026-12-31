@@ -25,6 +25,28 @@ function leafBlade(b,[x,y,z],angle,reach,rise,width,color,grain,motion){
   })
 }
 
+// Low, overlapping azalea clusters with darker foliage under the new shoots.
+export function buildGroundcover(b,x,y,z,r,seed){
+  const rand=makePrng(seed)
+  for(let i=0;i<4;i++){
+    const a=TAU*(i+rand()*.41)/4,h=r*(.23+rand()*.36)
+    const px=x+r*.52*cos(a),pz=z+r*.40*sin(a)
+    const color=[0x456633,0x385937,0x546d36,0x2b5439][i]
+    b.withFrame({x:px,y:y+h*.34,z:pz,ry:a},()=>{
+      b.displacedDome(.61*r,h,.54*r,8,4,{color,surface:finishes.leaf,wobble:.31,aoBottom:.3})
+      for(let j=0;j<7;j++){
+        const dir=TAU*rand(),dx=cos(dir),dz=sin(dir),tip=r*(.22+.18*rand())
+        b.grid(2,3,{color,surface:finishes.leaf,doubleSided:true,fine:true},(u,v,p)=>{
+          const side=(u-.5)*r*.19*sin(PI*v),reach=r*(.22+.36*v)
+          p.x=dx*reach-dz*side;p.z=dz*reach+dx*side
+          p.y=h*.61+tip*v+r*.15*sin(PI*v)-Math.abs(side)*.58
+          p.ao=.68+.32*v;p.motion=.16*v
+        })
+      }
+    })
+  }
+}
+
 function woodFinish(barkColor,rand){
   const color=new Color(barkColor).lerp(new Color(0x54452b),.74)
   return {color:color.toArray(),surface:finishes.bark,grain:rand()}

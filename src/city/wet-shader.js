@@ -29,7 +29,7 @@ export const wetShader = {
     varying vec3 vWorldPos;
     uniform sampler2D paint, mirror, aggregate;
     uniform float t, walk, mirrorY;
-    uniform float sloped;
+    uniform float sloped, crowned;
     #include <fog_pars_fragment>
     #ifdef TOWN_LIGHTING
       uniform vec3 uSkyLight, uSunColor, uSun;
@@ -88,6 +88,8 @@ export const wetShader = {
         base*=pigment*(1.-.51*chip);
       #endif
       float macro = noise(p*.28)*.51+noise(p*1.28)*.16+.165+.42*coarse.z+.14*chips.z-.14*grit.x;
+      // Runoff leaves a broken film on the crown and pools at the kerbs.
+      macro+=crowned*(.18*smoothstep(.09,.33,abs(v.y-.5))-.12);
       float pool=mix(smoothstep(.39,.59,macro),.11,sloped);
       float grain=grit.y+.5;
       float wav=noise(p*vec2(13.,47.)+t*.35)-.5;
@@ -130,7 +132,7 @@ export const wetShader = {
 }
 
 export function createWetMaterial(home, map, isWalk, options = {}) {
-  const {sloped = false, ...matOptions} = options
+  const {sloped = false, crowned = false, ...matOptions} = options
   const base = home?.wetShader ?? wetShader
   const fogUniforms = base.fog ? T.UniformsUtils.clone(T.UniformsLib.fog) : {}
   const material = new T.ShaderMaterial({
@@ -144,7 +146,8 @@ export function createWetMaterial(home, map, isWalk, options = {}) {
       t: home.clock,
       walk: {value: isWalk ? 1 : 0},
       mirrorY: home?.mirrorY ?? {value: 0},
-      sloped: {value: sloped ? 1 : 0}
+      sloped: {value: sloped ? 1 : 0},
+      crowned: {value: crowned ? 1 : 0}
     },
     ...matOptions
   })

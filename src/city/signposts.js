@@ -19,6 +19,18 @@ export const SIGNPOST_HUBS = freeze([
     spawn: freeze({x: -10.6, z: 16.0, yaw: PI})
   }),
   freeze({
+    id: 'seaside',
+    name: '月见坂站 · 海侧站台',
+    shortName: '海侧站台',
+    tier: 'main',
+    district: 'district:coast',
+    elevation: 0,
+    desc: '海岸步道、北侧站台和通往月见丘的跨线桥',
+    signPos: freeze({x: -23.5, y: 0, z: 7.04}),
+    signYaw: PI / 2,
+    spawn: freeze({x: -21.4, z: 6.4, yaw: 0})
+  }),
+  freeze({
     id: 'overlook',
     name: '月见展望台',
     shortName: '展望台',
@@ -62,6 +74,26 @@ function paint(w, h, draw) {
   map.colorSpace = T.SRGBColorSpace
   map.anisotropy = 4
   return map
+}
+
+export function addFingerpost(objects,box,x,y,z,yaw,text) {
+  const map=paint(512,118,c=>{
+    c.fillStyle='#28423e'
+    c.fillRect(0,0,512,118)
+    c.strokeStyle=c.fillStyle='#f9ecd1'
+    c.lineWidth=3
+    c.strokeRect(7,7,498,104)
+    c.font='bold 60px "Yu Gothic",sans-serif'
+    c.textAlign='center'
+    c.textBaseline='middle'
+    c.fillText(text,256,60,458)
+  })
+  box(x,y+1.04,z,.096,2.08,.096,cedarDark)
+  box(x,y+1.74,z,1.61,.4,.136,cedar,0,yaw)
+  const face=new T.Mesh(new T.PlaneGeometry(1.54,.35),new T.MeshBasicMaterial({map}))
+  face.position.set(x+.071*sin(yaw),y+1.74,z+.071*cos(yaw))
+  face.rotation.y=yaw
+  objects.add(face)
 }
 
 function shapes(parent) {
@@ -193,10 +225,11 @@ function makeGuideMapTexture(activeHub) {
     c.fillStyle = '#a4f0e8'
     c.fillText('T-1 月见川', mx + mw - 12, 289)
 
-    // Plot all 3 hub pins, highlighting activeHub with red 現在地 marker
+    // Highlight the active hub with a red 現在地 marker.
     const pinPos = {
       overlook: {x: mx + 172, y: 128, label: '展望台'},
       station: {x: mx + 68, y: 214, label: '月见坂站'},
+      seaside: {x: mx + 8, y: 169, label: '海侧站台'},
       canal: {x: mx + 114, y: 274, label: '1号石桥'}
     }
     for (const hub of SIGNPOST_HUBS) {

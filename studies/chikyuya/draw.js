@@ -11,6 +11,7 @@ export const mix=(a,b,t)=>a+(b-a)*t
 export const around=(n,fn)=>{for(let i=0;i<n;i++)fn(tau*i/n,i)}
 export const tint=(m,s)=>({...(typeof m==='number'?plain(m):m),gain:(m.gain||1)*s})
 export function canvas(w,h,fn){
+  if(typeof document==='undefined')return new T.Texture()
   const c=document.createElement('canvas');c.width=w;c.height=h
   fn(c.getContext('2d'),w,h)
   const t=new T.CanvasTexture(c)

@@ -5,6 +5,37 @@ const pi=Math.PI,H=pi/2
 const ink=0x24324b,cream=0xffedc7,wood=0xae6a44,steel=0x7794aa
 export const diffusers={x:[-4.3,-1.1,1.39],z:[-.6,-2.45,-4.6]}
 
+// Beyond three blocks the packages are only a few pixels high, even through
+// the shop windows. Keep their individual shelf positions and stock state.
+export function shelfDisplay(stock){
+  const root=new T.LOD(),near=new T.Group()
+  const far=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshBasicMaterial(),stock.length)
+  const matrix=new T.Matrix4(),size=new T.Vector3(),color=new T.Color()
+  function show(i,visible){
+    const {bounds,center}=stock[i]
+    if(visible)bounds.getSize(size)
+    else size.setScalar(0)
+    far.setMatrixAt(i,matrix.makeScale(size.x,size.y,size.z).setPosition(center))
+    far.instanceMatrix.needsUpdate=true
+  }
+  // From behind the solid north wall the only sightline is through the east
+  // window. Bound the steepest ray past its jamb, allowing for shelf labels.
+  let slope=0
+  stock.forEach(({obj,bounds},i)=>{
+    const {x,z}=bounds.max
+    slope=Math.max(slope,(z+3.52)/Math.max(.001,2.65-x))
+    const tint=obj.children.find(m=>m.material.vertexColors)?.geometry.attributes.color
+    far.setColorAt(i,tint?color.fromBufferAttribute(tint,0):obj.children[0].material.color)
+    show(i,obj.visible)
+  })
+  root.addLevel(near,0)
+  root.addLevel(far,48,.1)
+  function visibleFrom({x,z}){
+    return z> -6.25||z+3.52+(x-2.65)*slope>0
+  }
+  return {root,near,show,visibleFrom}
+}
+
 // Trace the ceiling strips analytically. Condensation stays on the sliding pane.
 function coolerGlass(){
   const pane=new T.ShaderMaterial({

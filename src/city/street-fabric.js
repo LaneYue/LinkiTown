@@ -1,6 +1,6 @@
 import {createBatches,palette} from '../render/instances.js'
 import * as T from 'three'
-import {ALLEY_EDGE, CURB, SIDE, toWorld} from './layout.js'
+import {CURB, EAST_CURB, SIDE, toWorld} from './layout.js'
 import {createWetMaterial} from './wet-shader.js'
 import {GROUND_PALETTE, makeTactilePavingTexture} from './ground-textures.js'
 
@@ -133,7 +133,7 @@ function makeGlowSprite(home, color, x, y, z, scale, opacity) {
 // - Mini-Shibuya Scramble Intersection connecting Lot 0's east road into the main avenue
 // - Recessed drainage grates & warm alley lanterns along 4m same-side Japanese narrow alleys (路地)
 // - Cross-lot overhead utility poles & sagging catenary wires anchored to Lot 0's east pole
-export function makeStreetFabric({ground, objects, home, layout}) {
+export function makeStreetFabric({ground, objects, home, layout, streetPosts=[]}) {
   const groundShapes = shapes(ground,home?.environment)
   const objShapes = shapes(objects,home?.environment)
 
@@ -155,7 +155,7 @@ export function makeStreetFabric({ground, objects, home, layout}) {
   const soloFronts = []
 
   for (const plot of layout.byLot.values()) {
-    if (plot.frontage && plot.frontage !== 'asphalt') continue
+    if (plot.sharedStreet || (plot.frontage && plot.frontage !== 'asphalt')) continue
     for (const {col, row} of plot.occupiedCells) {
       const fdx = plot.sin, fdz = plot.cos
       const dir = fdx === 0 ? (fdz > 0 ? 'south' : 'north') : (fdx > 0 ? 'east' : 'west')
@@ -253,10 +253,9 @@ export function makeStreetFabric({ground, objects, home, layout}) {
   // 2. Lot 0 East Road Seamless Connection & Mini-Shibuya Scramble Intersection
   if (homePlot) {
     if (hasEastShop) {
-      // Seamlessly bridge asphalt across X in [4.7, 9.2] (covering the X = 8.0 lot border!)
-      // from Z = -8.0 down to the main avenue center Z = 8.0 (or 12.36 with south row).
+      // Stop the slope at the public roadway when it owns the crossing.
       const roadZ0 = -8.0
-      const roadZ1 = hasScramble ? 11.92 : 7.96
+      const roadZ1 = layout.mainStreet ? CURB : hasScramble ? 11.92 : 7.96
       const roadX0 = 4.72
       const roadX1 = eastOfHome.facing === 'south' ? 9.18 : 8.0
       const roadW = roadX1 - roadX0
@@ -300,6 +299,12 @@ export function makeStreetFabric({ground, objects, home, layout}) {
             c.fillRect(5.22 + i * .62, 1.48, .35, 1.88)
           }
         }
+        if(layout.mainStreet){
+          c.fillStyle='#151d28'
+          c.fillRect(roadX0,roadZ1-.18,roadW,.18)
+          c.fillStyle='#55606b'
+          for(let x=roadX0;x<roadX1;x+=.079)c.fillRect(x,roadZ1-.165,.031,.15)
+        }
       }, {transparent: false, offset: -1})
     } else {
       // Solo Lot 0 without an eastern neighbor keeps its classic east yellow line at X = 7.36
@@ -317,22 +322,23 @@ export function makeStreetFabric({ground, objects, home, layout}) {
         drawRadialGlow(c, 6.95, 8.0, 4.4, 3.6, '#50b5ff28')
         drawRadialGlow(c, 3.5, 8.0, 2.6, 2.4, '#ff984c24')
 
-        // 1) Complete West Crosswalk across south half (continuing Lot 0's crosswalk at X in [1.82, 4.47])
-        c.fillStyle = white
-        for (let j = 0; j < 6; j++) {
-          c.fillRect(1.82, 8.14 + j * .67, 2.65, .38)
-        }
-        // Extend West stop line across south lane
-        c.fillRect(1.16, 8.0, .16, 3.96)
+        if(!layout.mainStreet){
+          // 1) Complete West Crosswalk across south half (continuing Lot 0's crosswalk at X in [1.82, 4.47])
+          c.fillStyle = white
+          for (let j = 0; j < 6; j++) {
+            c.fillRect(1.82, 8.14 + j * .67, 2.65, .38)
+          }
+          // Extend West stop line across south lane
+          c.fillRect(1.16, 8.0, .16, 3.96)
 
-        // 2) East Crosswalk across the entire main avenue (X in [9.45, 11.85], Z in [4.05, 11.95])
-        for (let j = 0; j < 11; j++) {
-          c.fillRect(9.45, 4.1 + j * .71, 2.35, .38)
+          // 2) East Crosswalk across the entire main avenue (X in [9.45, 11.85], Z in [4.05, 11.95])
+          for (let j = 0; j < 11; j++) {
+            c.fillRect(9.45, 4.1 + j * .71, 2.35, .38)
+          }
+          // East stop line
+          c.fillRect(12.26, 4.08, .16, 7.86)
         }
-        // East stop line
-        c.fillRect(12.26, 4.08, .16, 7.86)
-
-        // 3) Diagonal Shibuya Scramble Crossings across central box X in [4.75, 9.15], Z in [4.15, 11.85]
+        // Keep the diagonal crossing clear of the two sloped landings.
         const drawDiagonalZebra = (ax, az, bx, bz) => {
           const dx = bx - ax, dz = bz - az
           const len = hypot(dx, dz)
@@ -349,32 +355,36 @@ export function makeStreetFabric({ground, objects, home, layout}) {
           }
           c.restore()
         }
-        drawDiagonalZebra(4.95, 4.35, 8.95, 11.65)
-        drawDiagonalZebra(8.95, 4.35, 4.95, 11.65)
+        const south=layout.mainStreet?10.57:11.65
+        drawDiagonalZebra(4.95, 4.35, 8.95, south)
+        drawDiagonalZebra(8.95, 4.35, 4.95, south)
       }, {transparent: true, offset: -2})
 
-      // Crisp corner curb fillets flanking the Scramble junction
-      groundShapes.box(4.64, .125, 3.55, .24, .21, .24, steel)
-      // Warm yellow Japanese tactile paving strips (点字ブロック) at Scramble curb corners
-      // (Lot 0 SE corner already has tactile blocks; add matching strips at Lot 1 SW, Lot 3 NE, Lot 4 NW)
-      const tactileTex = makeTactilePavingTexture()
+      if(!layout.mainStreet){
+        // Crisp corner curb fillets flanking the Scramble junction
+        groundShapes.box(4.64, .125, 3.55, .24, .21, .24, steel)
+        // Warm yellow Japanese tactile paving strips (点字ブロック) at Scramble curb corners
+        // (Lot 0 SE corner already has tactile blocks; add matching strips at Lot 1 SW, Lot 3 NE, Lot 4 NW)
+        const tactileTex = makeTactilePavingTexture()
+        if (hasEastFacingSouth) {
+          addTactileStrip(ground, home, tactileTex, 9.85, 11.85, 2.98, 3.36)
+          addTactileStrip(ground, home, tactileTex, 9.38, 9.76, 1.55, 2.85)
+        }
+        if (hasSouthFacingHome) {
+          addTactileStrip(ground, home, tactileTex, 2.0, 4.45, 12.64, 13.02)
+          addTactileStrip(ground, home, tactileTex, 4.72, 5.62, 12.64, 13.02)
+        }
+        if (hasSeFacingNorth) {
+          addTactileStrip(ground, home, tactileTex, 9.45, 11.85, 12.64, 13.02)
+          addTactileStrip(ground, home, tactileTex, 8.45, 9.25, 12.64, 13.02)
+        }
+        tactileTex.dispose()
+      }
       if (hasEastFacingSouth) {
-        addTactileStrip(ground, home, tactileTex, 9.85, 11.85, 2.98, 3.36)
-        addTactileStrip(ground, home, tactileTex, 9.38, 9.76, 1.55, 2.85)
-      }
-      if (hasSouthFacingHome) {
-        addTactileStrip(ground, home, tactileTex, 2.0, 4.45, 12.64, 13.02)
-        addTactileStrip(ground, home, tactileTex, 4.72, 5.62, 12.64, 13.02)
-      }
-      if (hasSeFacingNorth) {
-        addTactileStrip(ground, home, tactileTex, 9.45, 11.85, 12.64, 13.02)
-        addTactileStrip(ground, home, tactileTex, 8.45, 9.25, 12.64, 13.02)
-      }
-      tactileTex.dispose()
-      if (hasEastFacingSouth) {
-        groundShapes.box(9.26, .125, 3.55, .24, .21, .24, steel)
+        if(!layout.mainStreet)groundShapes.box(9.26, .125, 3.55, .24, .21, .24, steel)
         // Compact glowing Shibuya-inspired corner street-sign pole on (1,0)'s SW sidewalk corner
-        const px = 9.48, pz = 3.24
+        const px = 9.5, pz = layout.mainStreet?2.62:3.24
+        streetPosts.push({x:px,z:pz,h:4.2})
         objShapes.cyl(px, .18, pz, .16, .05, dark)
         objShapes.cyl(px, 2.28, pz, .078, 4.2, poleGrey)
         objShapes.cyl(px, .65, pz, .115, .92, ink)
@@ -413,65 +423,51 @@ export function makeStreetFabric({ground, objects, home, layout}) {
 
   // 3. 4m Japanese Narrow Alleys (路地) between same-facing adjacent shops:
   //    Recessed iron drainage grate along the shared seam + subtle rear alley lantern post.
-  const alleySeams = new Set()
-  const rowPoles = [] // {x, z, yTop, row, side}
-
+  const rowPoles = []
   for (const plot of layout.byLot.values()) {
-    if (plot.lot === 0) continue
-    for (const {col, row} of plot.occupiedCells) {
-      // Check plot's local right edge (cos, -sin)
-      const rdx = plot.cos, rdz = -plot.sin
-      const dir = rdx === 0 ? (rdz > 0 ? 'south' : 'north') : (rdx > 0 ? 'east' : 'west')
-      const edge = layout.edgeAt(col, row, dir)
-      if (edge?.type !== 'same-side') continue
-      const nCol = col + rdx, nRow = row + rdz
-      const aKey = col + ',' + row, bKey = nCol + ',' + nRow
-      const seamKey = aKey < bKey ? aKey + '|' + bKey : bKey + '|' + aKey
-      if (alleySeams.has(seamKey)) continue
-      alleySeams.add(seamKey)
+    if (!plot.lot || plot.edges.right !== 'same-side') continue
+    // Only the outer seam of a two-cell shop is an alley. Keep its centre clear.
+    const edge = (plot.span[0] - .5) * SIDE
+    const verge = plot.sharedStreet ? edge - 1.46 : edge
+    const seamCenter = toWorld(plot, edge, -2.7)
+    const seamLantern = toWorld(plot, verge, -4.35)
+    const seamRear = toWorld(plot, verge, -6.35)
+    const seamFrontCurb = toWorld(plot, edge, plot.sharedStreet ? EAST_CURB-.2 : 3.32)
+    const alongZ = plot.sin === 0
+    const baseY = plot.y ?? 0
 
-      // Seam coordinates in world space at local x = +8 (halfway to neighbor)
-      const seamCenter = toWorld(plot, SIDE / 2, -2.7)
-      const seamLantern = toWorld(plot, SIDE / 2, -4.35)
-      const seamRear = toWorld(plot, SIDE / 2, -6.35)
-      const seamFrontCurb = toWorld(plot, SIDE / 2, 3.32)
-      const alongZ = plot.sin === 0
-      const baseY = plot.y ?? 0
-
-      // Recessed dark-iron drainage grate strip along the 4m narrow stone alley
-      const grateLen = 7.4
-      if (alongZ) {
-        groundShapes.box(seamCenter.x, baseY + walkY + .004, seamCenter.z, .22, .012, grateLen, ink)
-        for (let i = -10; i <= 10; i++) {
-          groundShapes.box(seamCenter.x, baseY + walkY + .011, seamCenter.z + i * .34, .18, .008, .04, blue)
-        }
-      } else {
-        groundShapes.box(seamCenter.x, baseY + walkY + .004, seamCenter.z, grateLen, .012, .22, ink)
-        for (let i = -10; i <= 10; i++) {
-          groundShapes.box(seamCenter.x + i * .34, baseY + walkY + .011, seamCenter.z, .04, .008, .18, blue)
-        }
+    // Recessed dark-iron drainage grate strip along the 4m narrow stone alley
+    const grateLen = 7.4
+    if (alongZ) {
+      groundShapes.box(seamCenter.x, baseY + walkY + .004, seamCenter.z, .22, .012, grateLen, ink)
+      for (let i = -10; i <= 10; i++) {
+        groundShapes.box(seamCenter.x, baseY + walkY + .011, seamCenter.z + i * .34, .18, .008, .04, blue)
       }
-
-      // Slim vintage Japanese alley lantern post mid-way down the 4m narrow alley (clear of rear utility pole)
-      objShapes.cyl(seamLantern.x, baseY + walkY + 1.5, seamLantern.z, .055, 3.0, ink)
-      objShapes.cyl(seamLantern.x, baseY + walkY + .15, seamLantern.z, .11, .3, dark)
-      objShapes.box(seamLantern.x, baseY + walkY + 3.08, seamLantern.z, .24, .32, .24, dark)
-      objShapes.box(seamLantern.x, baseY + walkY + 3.06, seamLantern.z, .18, .22, .18, 0xffd288)
-      objects.add(makeGlowSprite(home, 0xffa74f, seamLantern.x, baseY + walkY + 3.06, seamLantern.z, 2.3, .52))
-
-      // Record utility pole anchor points for continuous overhead catenary wires
-      rowPoles.push({
-        x: seamRear.x, z: seamRear.z,
-        frontX: seamFrontCurb.x, frontZ: seamFrontCurb.z,
-        row, col: (col + nCol) / 2, facing: plot.facing
-      })
+    } else {
+      groundShapes.box(seamCenter.x, baseY + walkY + .004, seamCenter.z, grateLen, .012, .22, ink)
+      for (let i = -10; i <= 10; i++) {
+        groundShapes.box(seamCenter.x + i * .34, baseY + walkY + .011, seamCenter.z, .04, .008, .18, blue)
+      }
     }
+
+    // Slim vintage Japanese alley lantern post mid-way down the 4m narrow alley (clear of rear utility pole)
+    if(plot.sharedStreet)streetPosts.push({...seamLantern,y:baseY+walkY,h:3.2})
+    objShapes.cyl(seamLantern.x, baseY + walkY + 1.5, seamLantern.z, .055, 3.0, ink)
+    objShapes.cyl(seamLantern.x, baseY + walkY + .15, seamLantern.z, .11, .3, dark)
+    objShapes.box(seamLantern.x, baseY + walkY + 3.08, seamLantern.z, .24, .32, .24, dark)
+    objShapes.box(seamLantern.x, baseY + walkY + 3.06, seamLantern.z, .18, .22, .18, 0xffd288)
+    objects.add(makeGlowSprite(home, 0xffa74f, seamLantern.x, baseY + walkY + 3.06, seamLantern.z, 2.3, .52))
+
+    // Record utility pole anchor points for continuous overhead catenary wires
+    rowPoles.push({
+      x: seamRear.x, z: seamRear.z,
+      frontX: seamFrontCurb.x, frontZ: seamFrontCurb.z,
+      row:plot.row, facing:plot.facing
+    })
   }
 
   // 4. Cross-Lot Overhead Utility Poles & Continuous Sagging Catenary Wires
   let wireMat = null
-  const polesBuilt = []
-
   function buildUtilityPole(x, z, h = 7.65, yaw = 0) {
     objShapes.cyl(x, h / 2, z, .115, h, poleGrey)
     objShapes.cyl(x, .75, z, .14, 1.15, dark)
@@ -488,7 +484,7 @@ export function makeStreetFabric({ground, objects, home, layout}) {
       }
     }
     const pole = {x, z, h, yaw}
-    polesBuilt.push(pole)
+    streetPosts.push(pole)
     return pole
   }
 
@@ -540,7 +536,9 @@ export function makeStreetFabric({ground, objects, home, layout}) {
 
   const southSeams = rowPoles.filter(p => p.facing === 'north' && p.row === 1).sort((a, b) => a.x - b.x)
   for (const s of southSeams) {
-    const p = buildUtilityPole(s.frontX, s.frontZ, 7.55, PI / 2)
+    // Leave both tactile ramps and the north-south passage at X=8 open.
+    const corner=layout.mainStreet && s.frontX===SIDE/2
+    const p = buildUtilityPole(corner?7.23:s.frontX,corner?13.43:s.frontZ,7.55,PI/2)
     southRowPoles.push(p)
   }
   for (let i = 1; i < southRowPoles.length; i++) {
