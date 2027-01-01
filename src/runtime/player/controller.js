@@ -41,8 +41,8 @@ export function createPlayer(ctx,physics,{spawn,radius=.21,canWalk=()=>true}){
     if(controller.computedGrounded())vertical=0
     // Keep the legacy walkable footprint and lot limits as the final guard,
     // with independent axes so that impassable corners still allow sliding.
-    if(!canWalk(pose.x+delta.x,pose.z))delta.x=0
-    if(!canWalk(pose.x+delta.x,pose.z+delta.z))delta.z=0
+    if(!canWalk(pose.x+delta.x,pose.z,pose.y))delta.x=0
+    if(!canWalk(pose.x+delta.x,pose.z+delta.z,pose.y))delta.z=0
     pose.x+=delta.x
     pose.y+=delta.y
     pose.z+=delta.z

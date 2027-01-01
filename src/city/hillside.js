@@ -12,6 +12,8 @@ import {makeAshlarFlagstoneTexture} from './ground-textures.js'
 import {createWetMaterial} from './wet-shader.js'
 import {HILL_ROAD} from './layout.js'
 import {chikyuya} from './chikyuya.js'
+import {houseWalk} from './chikyuya-walk.js'
+import {W} from '../../studies/chikyuya/house.js'
 import {RADIUS} from './shop.js'
 import {addFingerpost} from './signposts.js'
 
@@ -215,7 +217,9 @@ export function createHillside(root,site,home){
       if(i!==2)tree(x+w*.23,h,z-1.59,4.78+i*.61,55+i+Math.floor(x))
     }
   }
-  block(19.94,-22.26,26.04,12.54,0,HILL_Y+1)
+  // Retain the hillside either side of the two-storey house.
+  for(const [l,r] of [[6.92,22-W],[22+W,32.96]])block((l+r)/2,-22.26,r-l,12.54,0,HILL_Y+1)
+  block(22,-16.55,2*W,1.12,0,.88)
   for(let j=0;j<7;j++){
     const z=landing-j*1.18,h=2.16+j*.342
     box(6.42,h/2,z,.91,h,1.2,stone)
@@ -231,7 +235,8 @@ export function createHillside(root,site,home){
   house.rotation.y=site.yaw
   objects.add(house)
   const roofs=[{minX:site.x-4.75,maxX:site.x+4.75,minZ:site.z-5.25,maxZ:site.z+5.25,topY:site.y+8.62}]
-  block(22,-28.69,8.46,.26,HILL_Y,3.26)
+  const interior=houseWalk(site,house.position.y)
+  block(20.665,-29.14,.55,.55,HILL_Y+.18,1.14)
   block(19.12,-30.21,2.2,.76,HILL_Y,1.25)
   block(23.48,-29.18,1.46,.85,HILL_Y,1.08)
   block(22,-29.24,8.44,1.16,HILL_Y,.175)
@@ -377,18 +382,23 @@ export function createHillside(root,site,home){
   finish()
 
   function groundHeightAt(x,z){
+    const floor=interior.groundHeightAt(x,z)
+    if(floor!==null)return floor
     const u=x-minX
     if(Math.abs(u-22)<4.22 && z> -29.82 && z<porch)return HILL_Y+.18
     for(const [l,r,a,c,y,end] of floors)if(u>=l && u<=r && z>=c && z<=a)return .005+level(z,a,c,y,end)
     return z< -17?HILL_Y+.005:.005
   }
-  function canWalk(x,z){
+  function canWalk(x,z,feet){
+    const inside=interior.canWalk(x,z,feet)
+    if(inside!==null)return inside
     const u=x-minX
     if(u>47.34 || z< -44.2 || (u<west && z>top && z<=bottom) || (z>bottom && u>41))return false
     if(blocks.some(([x0,z0,w,d,,h])=>h>.2 && Math.abs(u-x0)<w+RADIUS && Math.abs(z-z0)<d+RADIUS))return false
     return floors.some(([l,r,a,c])=>u>=l-RADIUS && u<=r && z>=c && z<=a+RADIUS)
   }
   function loadColliders(physics,scope){
+    interior.loadColliders(physics,scope)
     for(const [l,r,a,c,y,end] of floors){
       if(y===end)addBoxCollider(physics,scope,minX+(l+r)/2,y-.245,(a+c)/2,(r-l)/2,.25,(a-c)/2)
       else addNorthSlopeCollider(physics,scope,minX+l,minX+r,a,y+.005,c,end+.005)

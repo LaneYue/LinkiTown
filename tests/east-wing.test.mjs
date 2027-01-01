@@ -96,6 +96,12 @@ for(const extended of [false,true])test('东翼弯道按步行距离露出门面
   }
   assert.ok(!garden.canWalk(base+21.56,-13.95))
   assert.ok(!garden.canWalk(base+16.31,-30.12))
+  const rooms=hill.getObjectByName('chikyuya-interior')
+  for(const name of ['AntiqueShop','Parlour','Luthier','MusicRoom'])
+    assert.ok(rooms.getObjectByName(name)?.children.length,name)
+  assert.ok(garden.canWalk(base+22,-28.65))
+  assert.ok(!garden.canWalk(base+22,-26,4.385),'upstairs chair')
+  assert.ok(garden.canWalk(base+22,-26,.965),'open workshop aisle below the chair')
   const light=hill.getObjectByName('chikyuya-curtains').material.uniforms.uEmissiveIntensity
   const daytime=light.value
   home.environment.select('rain')

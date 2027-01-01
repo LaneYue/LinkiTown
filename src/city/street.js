@@ -189,11 +189,11 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   function refreshBuilding(lot){
     loaded.get(lot)?.shadows?.refresh()
   }
-  function canWalk(x,z){
+  function canWalk(x,z,feet){
     if(!Number.isFinite(x) || !Number.isFinite(z) || world.closed || residents?.blocks(x,z))return false
     const margin=SIDE/2-RADIUS
     if(market && x>maxX+margin){
-      if(z<layout.market.minZ+RADIUS)return hillside.canWalk(x,z)
+      if(z<layout.market.minZ+RADIUS)return hillside.canWalk(x,z,feet)
       return market.canWalk(x,z)
     }
     if(x<minX-margin || x>maxX+margin || z<minZ-margin || z>maxZ+margin)return false

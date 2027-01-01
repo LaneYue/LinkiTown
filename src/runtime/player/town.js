@@ -10,8 +10,8 @@ const roadZ=7.55
 
 // This predicate also covers the street boundary and v1 shop floor plans.
 // The Rapier capsule can slide, but it cannot cut a corner that v1 forbids.
-export function canPass(street,obstacles,x,z,opening){
-  if(!street.canWalk(x,z))return false
+export function canPass(street,obstacles,x,z,opening,feet){
+  if(!street.canWalk(x,z,feet))return false
   if(Math.abs(x)>=SIDE/2+RADIUS || Math.abs(z)>=SIDE/2+RADIUS)return true
   const offset=Math.abs(x-doorX)
   if(Math.abs(z-doorZ)<.04+RADIUS && offset<1.1+RADIUS && offset+RADIUS>opening)return false
@@ -52,7 +52,7 @@ export function createWalk(ctx,street,home){
   const spawnY=street.groundHeightAt?.(spawnX,spawnZ)??((start.y??0)+.005)
   const player=createPlayer(ctx,physics,{
     spawn:{x:doorX,z:roadZ,pitch:.025,...landing,y:spawnY},
-    canWalk:(x,z)=>canPass(street,home.obstacles,x,z,opening)
+    canWalk:(x,z,feet)=>canPass(street,home.obstacles,x,z,opening,feet)
   })
   function load(lot,walls,shop,plot){
     const scope=createScope('physics:'+lot)

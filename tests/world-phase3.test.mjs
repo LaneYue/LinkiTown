@@ -11,6 +11,7 @@ import {SEASIDE_CANOPY_ROOF, SEASIDE_PLATFORM} from '../src/city/seaside-station
 import {createScope} from '../src/core/runtime.js'
 import {initPhysics} from '../src/runtime/physics/index.js'
 import {createWalk, updateStreet} from '../src/runtime/player/town.js'
+import {upstairs,toStair,downstairs} from '../studies/chikyuya/route.js'
 
 await initPhysics()
 const dt = 1 / 60
@@ -122,7 +123,8 @@ test('C2 从本通转上两段花阶，到地球屋再从东坡下花园，能�
   street.setLot(layout.hillside.lot)
   const walk=createWalk(scope,street,home)
   assert.deepEqual([walk.pose.x,walk.pose.z,walk.pose.yaw,walk.pose.pitch],[78,-38.1,Math.PI,.241])
-  for(const [x,z] of [[78,-28.65],[78,-26],[57,-17],[66,-8.2],[60,-45],[105,-29],[55.9,-9.2],[89,-14]])
+  assert(street.canWalk(78,-28.65),'open front door')
+  for(const [x,z] of [[80,-28.65],[78,-26],[57,-17],[66,-8.2],[60,-45],[105,-29],[55.9,-9.2],[89,-14]])
     assert(!street.canWalk(x,z),'blocked '+[x,z])
   assert.equal(street.groundHeightAt(55.2,-8),.005)
   assert.equal(street.groundHeightAt(60.3,-17.6),2.105)
@@ -136,6 +138,10 @@ test('C2 从本通转上两段花阶，到地球屋再从东坡下花园，能�
   followRoute(street,walk,[...steps,...upper,...slope,...steps.slice(0,2).reverse()])
   followRoute(street,walk,[[67.3,6],[67.3,-4.5],[74,-4.5],[74,-7.34],[92.5,-7.34],[92.5,-10],
     ...slope.slice(0,3).reverse(),...upper.slice().reverse(),...steps.slice().reverse()])
+  walk.teleport(78,-35,0)
+  const visit=[[78,-35,4.205],[78,-29.97,4.205],...[...upstairs.slice(1),...toStair,...downstairs]
+    .map(([x,y,z])=>[78-x,-24-z,4.385+y])]
+  followRoute(street,walk,[...visit,...visit.slice(0,-1).reverse()])
   street.updateWorldRain(new T.Vector3(78,6,-30),1,.9)
   assert(street.worldRain.getActiveRoofs().some(r=>r.minZ< -29 && r.maxZ> -20 && r.minX<78 && r.maxX>78))
 })
