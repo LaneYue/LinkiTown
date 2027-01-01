@@ -31,12 +31,21 @@ export function riverPath(craft,layout,registerBox) {
   for(let i=0;i<line.length-1;i++) {
     const seam=i%2?.26:-.26
     for(const [a,b,color] of [[-1.16,-1.02,stone],[-1,seam-.009,0x433e39],[seam+.009,1,0x403b34],[1.02,1.16,stone]]) {
-      craft.grid(1,1,{surface:finishes.stone,color},(u,v,p)=>{
-        const k=i+u, d=v?b:a
-        const width=1+.22*(1-T.MathUtils.smoothstep(Math.min(k,line.length-1-k),0,3))
-        const at=line[k].clone().lerp(line[i+1-u],.01).addScaledVector(normals[k],d*width)
-        p.x=at.x;p.z=at.z;p.y=y+.018
-        p.ao=.87+.10*sin(i*13)
+      const span=b-a
+      const lip=span<.2
+      const start=line[i],end=line[i+1]
+      const distance=start.distanceTo(end),margin=.012/distance
+      const rim=.009/span
+      const width=k=>1+.22*(1-T.MathUtils.smoothstep(Math.min(k,line.length-1-k),0,3))
+      // Interpolate the offset edges, keeping the joints normal to the path through bends.
+      craft.grid(3,3,{surface:finishes.stone,color,grain:i*.731+span},(u,v,p)=>{
+        const t=[margin,margin*2,1-margin*2,1-margin][Math.round(3*u)]
+        const d=a+span*[0,rim,1-rim,1][Math.round(3*v)]
+        const o=start.clone().addScaledVector(normals[i],d*width(i))
+        o.lerp(end.clone().addScaledVector(normals[i+1],d*width(i+1)),t)
+        const edge=u===0||u===1||v===0||v===1
+        p.x=o.x;p.z=o.z;p.y=y+(lip?.034:.018)-(edge?.009:0)
+        p.ao=(edge?.6:.89)+.07*sin(i*13+span)
       })
     }
   }
@@ -62,18 +71,30 @@ export function riverPath(craft,layout,registerBox) {
       p.x=x;p.z=z-side*v*depth
       const arch=sin(PI*v)*Math.min(.28,depth*.13)
       p.y=y+.012+arch*(.8+.2*cos(x*2.16+v*5))
-      p.ao=.8+.18*sin(1.5*x+v)
-      p.color=sin(x*.87+v*2)>.22?0x536d42:0x415735
+      const shade=sin(PI*v)**3*(.5+.5*cos(PI*(u*(beds.length-1)-1)))
+      p.ao=.82-.32*shade+.1*sin(1.5*x+v)
+      p.color=sin(x*.87+v*2)>.22?0x476339:0x354f34
     })
     for(let i=1;i<beds.length;i++){
       const {x,z,depth}=beds[i]
       if(depth<.92)continue
       for(let j=0;j<3;j++){
         const gx=x+.19*(j-1),gz=z-side*(.17+.12*cos(i+5*j))
+        const root=y+.012+sin(PI*Math.abs(z-gz)/depth)*Math.min(.28,depth*.13)
+        if(j!==1)for(let k=0;k<3;k++){
+          const a=i*.87+j+k*2.39,len=.12+.06*sin(i*7+j*3+k)
+          craft.grid(1,2,{surface:finishes.leaf,botanical:1,tile:k===2?13:12,
+            color:k===1?0x648542:0x456a42,grain:i*.41,doubleSided:true},(u,v,p)=>{
+            p.x=gx+len*(cos(a)*v-sin(a)*(u-.5))
+            p.z=gz+len*(sin(a)*v+cos(a)*(u-.5))
+            p.y=root-.014+len*(.68*v+.29*sin(PI*v))
+            p.ao=.42+.5*v;p.motion=.12*v
+          })
+        }
         for(let k=0;k<5;k++)craft.grid(1,2,{surface:finishes.leaf,color:k%2?0x51682f:0x365a2b,doubleSided:true,fine:true},(u,v,p)=>{
           const lean=k*2.4+i,h=.09+.054*sin(7*j+3*k+2*i)
           p.x=gx+.085*v*cos(lean)+(u-.5)*.03*(1-v)
-          p.y=y+.026+h*v+.013*j+.074*sin(PI*v)
+          p.y=root-.017+h*v+.013*j+.074*sin(PI*v)
           p.z=gz+v*.065*sin(lean)
           p.ao=.63+.34*v;p.motion=.1*v
         })

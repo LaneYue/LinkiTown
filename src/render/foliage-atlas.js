@@ -143,7 +143,18 @@ export function borderMap(){
     else if(i===12)p.groundLeaf()
     else if(i===13)p.twig(5,false)
     else if(i===14)p.bloom(0,259,208,.2,239)
-    else p.leaf(0,0,0,471,115,214)
+    else{
+      // Drooping willow sprays occupy the last cell of the roadside atlas.
+      for(let k=0;k<4;k++){
+        let x=0,y=0
+        for(let j=1;j<=24;j++){
+          const t=j/24,X=(k-1.5)*83*sin(t*1.65)+sin(t*9+k)*19,Y=t*(420-k*27)
+          p.line(x,y,X,Y,5-2*t,'#847557')
+          x=X;y=Y
+          p.leaf(x,y,(j%2?1:-1)*(33+rnd()*63),40+rnd()*23,5+rnd()*5,116+rnd()*130)
+        }
+      }
+    }
     c.restore()
   }
   borderSheet=new T.CanvasTexture(canvas)

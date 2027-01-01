@@ -1,3 +1,4 @@
+import {finishMasonry} from './masonry.js'
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {SEASIDE_PLATFORM as platform, STATION_BLOCKS} from './seaside-station.js'
@@ -186,6 +187,7 @@ export function stationAccess(obj,ground,home,objects=ground){
     patch(platform.minX,edge,end,promenadeEnd,4.8)
   ]),createWetMaterial(home,makeAshlarFlagstoneTexture({tone:'waterfront'}),true))
   const deck=new T.Mesh(patch(platform.minX,edge,begin,end,2.7),createWetMaterial(home,makeWetCedarDeckTexture(),true))
+  finishMasonry(walk)
   ground.add(walk,deck)
   box(edge,.019,benchZ,.087,.029,end-begin,steel)
   for(const sz of [begin,end])box((platform.minX+edge)/2,.019,sz,edge-platform.minX,.029,.075,steel)

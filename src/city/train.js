@@ -1,6 +1,7 @@
+import {finishMasonry} from './masonry.js'
 import {createBatches,palette} from '../render/instances.js'
 import {createMeshBuilder} from '../render/mesh-builder.js'
-import {buildHydrangeaBush,buildOrganicTree} from './craft.js'
+import {buildGroundcover,buildHydrangeaBush,buildOrganicTree} from './craft.js'
 import {addContact} from '../render/moving.js'
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
@@ -414,13 +415,7 @@ function buildTrainModel(home) {
 
 // Across the railway a handful of lobes preserves the shrub silhouette at low cost.
 export function tracksideShrubs(b,x,y,z,r,seed){
-  b.withFrame({x,y,z,anchorCell:true},()=>{
-    for(const [i,color] of [0x385537,0x527142,0x466836,0x627e42].entries()){
-      const phase=seed+i*2.4,h=r*(.53+.2*sin(phase))
-      b.withFrame({x:r*.55*cos(phase),y:-.035,z:r*.338*sin(phase)},()=>
-        b.displacedDome(.731*r,h,.56*r,7,3,{surface:finishes.leaf,color,phase,wobble:.37,aoBottom:.35}))
-    }
-  })
+  b.withFrame({x,y,z,sy:1.35,sz:.82},()=>buildGroundcover(b,0,0,0,r,seed))
 }
 
 // The rail cut and abutments share one weathered masonry pass. Keep the
@@ -450,7 +445,7 @@ function railMasonry(objects,home){
   }
   const map=makeWeatheredStoneWallTexture({mossTop:true})
   const material=home?.environment ? surfaceMaterial(home.environment,{wallMap:map}) : new T.MeshBasicMaterial({map})
-  objects.add(new T.Mesh(mergeGeometries(faces),material))
+  objects.add(finishMasonry(new T.Mesh(mergeGeometries(faces),material)))
 }
 
 export function createTrain({ground, objects, home}) {
@@ -478,6 +473,7 @@ export function createTrain({ground, objects, home}) {
   const plazaMesh = new T.Mesh(plazaGeo, createWetMaterial(home, plazaTex, true))
   plazaMesh.position.set((PLAZA_MIN_X + PLAZA_MAX_X) / 2, MAIN_Y + .006, (12.36 + PLAZA_MAX_Z) / 2)
   tilePlane(plazaGeo,plazaMesh.position.x,plazaMesh.position.z,4.8)
+  finishMasonry(plazaMesh)
   plazaMesh.rotation.x = -PI / 2
   ground.add(plazaMesh)
 

@@ -1,3 +1,4 @@
+import {finishMasonry} from './masonry.js'
 import * as T from 'three'
 import {addEastPaving} from './east-paving.js'
 import {borders} from './east-garden.js'
@@ -116,7 +117,7 @@ export function createHillside(root,site,home){
       position.setXYZ(i,x,y+.016,z)
       uv.setXY(i,x/2.84,-z/2.48)
     }
-    ground.add(new T.Mesh(geo,walkMaterial))
+    ground.add(finishMasonry(new T.Mesh(geo,walkMaterial)))
     for(let j=0;j<count;j++)for(const side of [0,1]){
       b.grid(1,1,{color:j%3?0x57473b:0x5c5046,surface:'paint'},(u,v,p)=>{
         const t=(j+.02+.96*u)/count

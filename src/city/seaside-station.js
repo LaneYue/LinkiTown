@@ -1,3 +1,4 @@
+import {finishMasonry} from './masonry.js'
 import * as T from 'three'
 import {createBatches, palette} from '../render/instances.js'
 import {createMeshBuilder} from '../render/mesh-builder.js'
@@ -61,6 +62,7 @@ export function createSeasideStation({ground,objects,home,signMat}){
   box(x,-.15,mid,width,.596,run,stone)
   const floor=plane(ground,createWetMaterial(home,makeAshlarFlagstoneTexture({tone:'plaza'}),true),x,p.topY,mid,width,run,-Math.PI/2)
   tilePlane(floor.geometry,x,mid,4.8)
+  finishMasonry(floor)
   // The wet pavement shader desaturates bright markings to white in sunlight.
   const studs=new T.MeshBasicMaterial({map:makeTactilePavingTexture(),polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})
   studs.map.repeat.set(.32/.64,run/.64)

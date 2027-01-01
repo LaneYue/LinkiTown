@@ -5,7 +5,8 @@ import * as T from 'three'
 import {SIDE} from './layout.js'
 import {addSea} from './sea.js'
 import {woodlandTree} from './headland.js'
-import {ESTUARY_X, WATER_Y} from './canal.js'
+import {surfaceMaterial} from '../render/surface.js'
+import {ESTUARY_X, WATER_Y, canalWallV} from './canal.js'
 import {hillWallV} from './terrain.js'
 import {PLAN_MAX_X} from './town-plan.js'
 import {GROUND_PALETTE,WALL_SCALE,makeWeatheredStoneWallTexture} from './ground-textures.js'
@@ -416,7 +417,7 @@ function addPerimeterCluster(craft, x, y, z, seed, tall = false, withHydrangea =
       flowerColors: hydrangeaPalette
     })
   } else craft.withFrame({x,y,z,sx:r1,sy:r1,sz:r1,anchorCell:true}, () => {
-    craft.withFrame({y:.39,ry:seed*1.1},()=>craft.displacedDome(.92,.51,.8,7,4,{
+    craft.withFrame({y:.39,ry:seed*1.1},()=>craft.displacedDome(.72,.42,.63,7,4,{
       color: hedgePalette[seed % hedgePalette.length],
       surface: 4,
       wobble: .29,
@@ -426,10 +427,10 @@ function addPerimeterCluster(craft, x, y, z, seed, tall = false, withHydrangea =
       motion: .16
     }))
     // The small leaf sprays replace a second solid dome and disappear at a distance.
-    for (let i=0;i<6;i++) {
+    for (let i=0;i<12;i++) {
       const a=seed+i*2.4, dx=cos(a), dz=sin(a)
       const rise = .24 + hash2D(seed,i)*.62
-      craft.grid(1,1,{botanical:4,surface:4,doubleSided:true,fine:true,
+      craft.grid(1,1,{botanical:1,cluster:[0,.34,0],canopy:i%2===0,surface:4,doubleSided:true,fine:true,
         color:i%2 ? 0x426c41 : 0x386350,grain:hash2D(i,seed)},(u,v,p)=>{
         const reach=.18+v*.81, side=(u-.5)*1.04
         p.x=dx*reach-dz*side
@@ -635,20 +636,22 @@ export function createHorizon({ground, objects, home, layout}) {
   addCornerFade(ground, eastMaxX, eastMaxX + apronW, southMaxZ, southMaxZ + apronW, RIVER_Y - .015, '#2f394c', '#10172b', 0, 0)
 
   // Clean vertical transition risers along tier step lines outside the core so aerial views see zero gaps or background slits
-  const stepMat = new T.MeshBasicMaterial({color: 0x111a2e})
   {
     const x0 = eastMaxX, x1 = OUTER
-    const w = x1 - x0, cx = (x0 + x1) / 2
+    // Continue the lit courses to the horizon without tessellating distant walls.
     const wall=makeWeatheredStoneWallTexture({mossTop:true})
-    wall.offset.set(hillEnd/WALL_SCALE,hillWallV(MAIN_Y-.1))
-    wall.repeat.set((x1-hillEnd)/WALL_SCALE,hillWallV(HILL_Y+.1)-wall.offset.y)
-    const northStep = new T.Mesh(new T.PlaneGeometry(x1-hillEnd, HILL_Y - MAIN_Y + .2), new T.MeshBasicMaterial({map:wall}))
-    northStep.position.set((x1+hillEnd)/2, (HILL_Y + MAIN_Y) / 2, -8.0)
-    ground.add(northStep)
-    // Flush with CANAL_Z0 = 24.6 (plus dark top ledge strip Z in [24.0, 24.6]) so zero backdrop slit ever appears!
-    const southStep = new T.Mesh(new T.PlaneGeometry(w, MAIN_Y - WATER_Y + .5), stepMat)
-    southStep.position.set(cx, (MAIN_Y + WATER_Y) / 2, 24.6)
-    ground.add(southStep)
+    function face(start,bottom,top,z,course){
+      const geo=new T.PlaneGeometry(x1-start,top-bottom)
+      const uv=geo.attributes.uv
+      for(let i=0;i<uv.count;i++)uv.setXY(i,(uv.getX(i)?x1:start)/WALL_SCALE,course(uv.getY(i)?top:bottom))
+      const material=home?.environment?surfaceMaterial(home.environment,{wallMap:wall,canal:course===canalWallV})
+        :new T.MeshBasicMaterial({map:wall})
+      const mesh=new T.Mesh(geo,material)
+      mesh.position.set((x1+start)/2,(bottom+top)/2,z)
+      ground.add(mesh)
+    }
+    face(hillEnd,MAIN_Y-.1,HILL_Y+.1,-8,hillWallV)
+    face(x0,WATER_Y-.25,MAIN_Y+.25,24.6,canalWallV)
     addPlane(ground, x0, x1, 24.0, 24.65, MAIN_Y - .04, skirtMat)
   }
 

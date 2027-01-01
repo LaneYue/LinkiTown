@@ -1,3 +1,4 @@
+import {finishMasonry} from './masonry.js'
 import * as T from 'three'
 import {R} from '../runtime/physics/index.js'
 import {finishes} from '../render/surface.js'
@@ -159,7 +160,7 @@ export function createStreetSurfaces({ground,home,layout,craft,obj,asphaltTex,si
     for(let col=0;col<=layout.activeMaxX;col++){
       const last=col===layout.activeMaxX
       const material=setts||createWetMaterial(home,makeStreetTexture(asphaltTex,SIDE,roadSpan,EAST_ROAD,col,crossings,last),false,{crowned:true})
-      const road=new T.Mesh(new T.PlaneGeometry(SIDE,hill?HILL_ROAD:roadSpan),material)
+      const road=finishMasonry(new T.Mesh(new T.PlaneGeometry(SIDE,hill?HILL_ROAD:roadSpan),material))
       road.rotation.x=-Math.PI/2
       road.position.set(col*SIDE,baseY+.005,(north+.5)*SIDE)
       road.name='street-road-'+north+'-'+col
@@ -169,7 +170,14 @@ export function createStreetSurfaces({ground,home,layout,craft,obj,asphaltTex,si
         const sections=hill?hillSections(col,plot,last):mainSections(col,row===north,last)
         const join=!hill&&col===EAST_COL&&plot.empty?EAST_WALK:CURB
         const geometry=walkGeometry(sections,row,sign,join,baseY,hill?STONE_SCALE:SIDEWALK_SCALE)
-        const mesh=new T.Mesh(geometry,walkway)
+        // Keep the whole crossing apron flush. Ease into the recessed joints away from each ramp.
+        const drops=sections.filter(([,,outer,inner])=>outer!==inner)
+        const relief=x=>{
+          let nearest=Infinity
+          for(const [start] of drops)nearest=Math.min(nearest,Math.abs(x-start))
+          return T.MathUtils.smoothstep(nearest,1,1.35)
+        }
+        const mesh=finishMasonry(new T.Mesh(geometry,walkway),relief)
         mesh.name='street-walk-'+row+'-'+col
         ground.add(mesh)
         if(!plot.landmark)kerbs(craft,obj,sections,row,sign,join,baseY,hill)

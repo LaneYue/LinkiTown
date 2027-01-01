@@ -13,6 +13,9 @@ export const wetShader = {
     varying vec2 v;
     varying vec4 clip;
     varying vec3 vWorldPos;
+    #ifdef PAVING
+      varying vec3 vPavingNormal;
+    #endif
     #ifdef STONE_SLABS
       attribute vec4 course;
       varying vec4 vCourse;
@@ -21,6 +24,9 @@ export const wetShader = {
     #include <fog_pars_vertex>
     void main(){
       v = uv;
+      #ifdef PAVING
+        vPavingNormal=mat3(modelMatrix)*normal;
+      #endif
       #ifdef STONE_SLABS
         vCourse=course;
         vRock=normal;
@@ -37,6 +43,9 @@ export const wetShader = {
     varying vec4 clip;
     varying vec3 vWorldPos;
     uniform sampler2D paint, mirror, aggregate;
+    #ifdef PAVING
+      varying vec3 vPavingNormal;
+    #endif
     uniform float t, walk, mirrorY;
     uniform float sloped, crowned;
     #ifdef STONE_SLABS
@@ -114,14 +123,32 @@ export const wetShader = {
           // Existing pavement is painted for a dark street. Keep the markings
           // readable while lifting the stone pigment in daylight.
           float luma=dot(base,vec3(.2126,.7152,.0722));
-          vec3 stone=mix(base,vec3(luma)*vec3(1.13,1.01,.96),uDay*.87);
-          float sun=sunVisibility(vWorldPos,vec3(0.,1.,0.),uSun.y);
+          vec3 up=vec3(0.,1.,0.);
+          float sun=sunVisibility(vWorldPos,up,uSun.y);
           vec2 probe=townProbe(vWorldPos);
           vec3 sky=indirectLight(uSkyLight,probe,uDay);
+          #ifdef PAVING
+          float near=1.-smoothstep(4.,23.,length(cameraPosition-vWorldPos));
+          vec3 n=normalize(mix(up,vPavingNormal,.87*near));
+          float facing=max(dot(n,uSun),0.);
+          vec3 stone=mix(base,vec3(luma)*vec3(1.16,1.06,.96),.72*uDay);
+          vec3 illumination=sky*vec3(.87,.92,.98)+uSunColor*sun*(.76*facing+.13);
+          vec3 dry=stone*illumination*1.61;
+          dry=mix(dry,base,smoothstep(.14,.73,luma));
+          dry*=clamp(1.+body*.36+chips.z*.18,.71,1.25);
+          dry+=uDay*vec3(.011,.015,.022)*(.6+.4*n.y);
+          dry+=sun*uDay*vec3(.13,.104,.075)*max(0.,facing-uSun.y);
+          dry=mix(dry,vec3(.46,.62,.77),uDay*.18*smoothstep(11.,32.,length(cameraPosition-vWorldPos)));
+          #else
+          vec3 stone=mix(base,vec3(luma)*vec3(1.13,1.01,.96),uDay*.87);
           vec3 light=(sky*(.83+.17*sun)+uSunColor*.65*sun)*mix(1.52,1.94,walk);
           vec3 dry=stone*mix(light,vec3(1.),smoothstep(.12,.77,luma));
           dry+=vec3(.034,.036,.041)*uDay;
-          dry*=pigment*(1.-.51*chip);
+          // Keep the lane markings bright and the coarse aggregate quiet in the distance.
+          dry*=mix(1.,pigment,.52+.48*detail)*(1.-.51*chip);
+          dry*=mix(vec3(1.),mix(vec3(.83,.95,1.14),vec3(1.06,1.015,.93),sun),uDay*(1.-wear)*.8);
+          dry+=vec3(.011,.017,.025)*uDay*(1.-sun);
+          #endif
         #endif
         rgb=dry;
         if(uWet>0.){
@@ -135,6 +162,8 @@ export const wetShader = {
       macro+=crowned*(.18*smoothstep(.09,.33,abs(v.y-.5))-.12);
       #ifdef STONE_SLABS
         float pool=clamp(.12+.4*smoothstep(.44,.69,macro)+.25*(1.-vCourse.w),0.,.72);
+      #elif defined(PAVING)
+        float pool=clamp(.06+.72*smoothstep(.39,.62,macro)+.45*(1.-vPavingNormal.y),0.,1.);
       #else
         float pool=mix(smoothstep(.39,.59,macro),.11,sloped);
       #endif
@@ -205,7 +234,7 @@ export const wetShader = {
 }
 
 export function createWetMaterial(home, map, isWalk, options = {}) {
-  const {sloped = false, crowned = false, slabs, ...matOptions} = options
+  const {sloped = false, crowned = false, slabs, apron, ...matOptions} = options
   const base = home?.wetShader ?? wetShader
   const fogUniforms = base.fog ? T.UniformsUtils.clone(T.UniformsLib.fog) : {}
   const material = new T.ShaderMaterial({
@@ -228,7 +257,7 @@ export function createWetMaterial(home, map, isWalk, options = {}) {
     material.defines.STONE_SLABS=1
     material.uniforms.laneNormal={value:slabs.normal}
     material.uniforms.edgeLights={value:slabs.lights}
-  }
+  }else if(apron||map?.userData?.masonry)material.defines.PAVING=1
   material.uniforms.aggregate={value:surfaceTile(material)}
   if (map) material.addEventListener('dispose', () => map.dispose())
   return material

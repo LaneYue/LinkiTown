@@ -1,3 +1,4 @@
+import {finishMasonry} from './masonry.js'
 import * as T from 'three'
 import {R} from '../runtime/physics/index.js'
 import {createBatches} from '../render/instances.js'
@@ -20,6 +21,7 @@ function approach({ground,objects,home},width){
   const pavers=makeAshlarFlagstoneTexture({tone:'plaza'})
   const walk=new T.Mesh(new T.PlaneGeometry(31.6,7.1),createWetMaterial(home,pavers,true))
   tilePlane(walk.geometry,0,20.45,STONE_SCALE)
+  finishMasonry(walk)
   walk.rotation.x=-Math.PI/2
   walk.position.set(0,.005,20.45)
   const strip=new T.PlaneGeometry(width,7.1,1,28).rotateX(-Math.PI/2)

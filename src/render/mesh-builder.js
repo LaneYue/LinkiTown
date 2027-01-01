@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {botanicalFragment,finishes,surfaceMaterial} from './surface.js'
-import {botanicalMap} from './botanical.js'
+import {botanicalMap,plantRegion} from './botanical.js'
 import {resolveFinishId} from './materials.js'
 import {sunLayer,invalidateSunMap} from './sun.js'
 
@@ -82,6 +82,7 @@ function createCellAccumulator(){
     surface:[],
     meta:[],
     uv:[],
+    proxy:[],
     far:[],
     canopy:[],
     fine:[]
@@ -215,8 +216,10 @@ export function createMeshBuilder(parent,environment,{
     const cb=new Float32Array(vCount)
     const aoArr=new Float32Array(vCount)
     const motArr=new Float32Array(vCount)
-    const uArr=includeUv||botanical?new Float32Array(vCount):null
-    const vArr=includeUv||botanical?new Float32Array(vCount):null
+    const textured=includeUv||botanical||surfaceId===finishes.bark
+    const region=botanical&&foliageMap===botanicalMap?plantRegion(botanical,grainSeed,opts.tile):null
+    const uArr=textured?new Float32Array(vCount):null
+    const vArr=textured?new Float32Array(vCount):null
 
     const pt={x:0,y:0,z:0,ao:1,motion:baseMotion,color:null,u:0,v:0}
     const colTmp=[0,0,0]
@@ -248,8 +251,8 @@ export function createMeshBuilder(parent,environment,{
         aoArr[idx]=T.MathUtils.clamp(baseAo*pt.ao,.25,1)
         motArr[idx]=T.MathUtils.clamp(pt.motion,0,1)
         if(uArr){
-          uArr[idx]=pt.u
-          vArr[idx]=pt.v
+          uArr[idx]=region?region[0]+pt.u*region[2]:pt.u
+          vArr[idx]=region?region[1]+pt.v*region[3]:pt.v
         }
       }
     }
@@ -309,15 +312,27 @@ export function createMeshBuilder(parent,environment,{
     const cx=sumX/vCount,cz=sumZ/vCount
     const key=opts?.cellKey??cellKeyStack[cellKeyStack.length-1]??cellKeyAt(cx,cz)
     const cell=getCell(key)
-    if(botanical){
-      hasPlants=true
+    if(botanical)hasPlants=true
+    if(textured){
       if(!cell.uv.length)cell.uv=new Array(cell.pos.length/3*2).fill(0)
     }
-    const bucket=botanical&&opts.canopy?cell.canopy:fine?cell.fine:cell.far
+    const bucket=opts?.proxy?cell.proxy:botanical&&opts.canopy?cell.canopy:fine?cell.fine:cell.far
 
+    // Shade curved sprays as part of the crown, including the reverse side of each card.
+    if(opts?.cluster){
+      const center=new T.Vector3(...opts.cluster).applyMatrix4(mat)
+      for(let i=0;i<vCount;i++){
+        tmpVec.set(px[i]-center.x,(py[i]-center.y)*1.35,pz[i]-center.z).normalize()
+        const dot=tmpVec.x*nx[i]+tmpVec.y*ny[i]+tmpVec.z*nz[i]
+        const w=dot<0?-.16:.16
+        tmpVec.set(tmpVec.x+w*nx[i],tmpVec.y+w*ny[i]+.36,tmpVec.z+w*nz[i]).normalize()
+        nx[i]=tmpVec.x;ny[i]=tmpVec.y;nz[i]=tmpVec.z
+        aoArr[i]*=.83+.17*tmpVec.y
+      }
+    }
     const emitPass=invert=>{
       const baseIndex=cell.pos.length/3
-      const s=invert?-1:1
+      const s=invert&&!opts?.cluster?-1:1
       for(let i=0;i<vCount;i++){
         cell.pos.push(px[i],py[i],pz[i])
         cell.norm.push(nx[i]*s,ny[i]*s,nz[i]*s)
@@ -631,7 +646,8 @@ export function createMeshBuilder(parent,environment,{
     for(const [cellKey,cell] of cells){
       const vertCount=cell.pos.length/3
       if(!vertCount)continue
-      const farCount=cell.far.length
+      const proxyCount=cell.proxy.length
+      const farCount=proxyCount+cell.far.length
       const canopyCount=farCount+cell.canopy.length
       const fineCount=cell.canopy.length+cell.fine.length
       const fullCount=farCount+fineCount
@@ -639,7 +655,8 @@ export function createMeshBuilder(parent,environment,{
 
       const IndexArray=vertCount<65536?Uint16Array:Uint32Array
       const indices=new IndexArray(fullCount)
-      indices.set(cell.far)
+      indices.set(cell.proxy)
+      indices.set(cell.far,proxyCount)
       indices.set(cell.canopy,farCount)
       indices.set(cell.fine,canopyCount)
 
@@ -667,7 +684,7 @@ export function createMeshBuilder(parent,environment,{
       mesh.name='parametric:'+cellKey
       const localBox=geometry.boundingBox.clone()
       const worldBox=localBox.clone()
-      const lod={farCount,canopyCount,fullCount,farDist,box:localBox,worldBox,cellKey}
+      const lod={proxyCount,farCount,canopyCount,fullCount,farDist,box:localBox,worldBox,cellKey}
       mesh.userData.townLod=lod
 
       if(fineCount>0){

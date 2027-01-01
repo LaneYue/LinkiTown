@@ -1,3 +1,4 @@
+import {finishMasonry} from './masonry.js'
 import {createBatches,palette} from '../render/instances.js'
 import {createMeshBuilder,createBeveledStepGeometry} from '../render/mesh-builder.js'
 import {buildGroundcover,buildWeepingWillow} from './craft.js'
@@ -138,7 +139,7 @@ function addTexturedWallFace(objects, home, map, x0, x1, y0, y1, z, normalSignZ 
   cloned.wrapS = T.RepeatWrapping
   cloned.wrapT = T.ClampToEdgeWrapping
   const material=home?.environment?surfaceMaterial(home.environment,{wallMap:cloned,canal:true}):new T.MeshBasicMaterial({map:cloned})
-  const mesh = new T.Mesh(geo, material)
+  const mesh = finishMasonry(new T.Mesh(geo,material))
   mesh.position.set((x0 + x1) / 2, y0 + h / 2, z)
   if (normalSignZ < 0) mesh.rotation.y = PI
   objects.add(mesh)

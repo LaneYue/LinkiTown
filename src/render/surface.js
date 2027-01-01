@@ -16,21 +16,16 @@ export const botanicalFragment=`
   vec3 plantTint(){
     if(plantUV.z<.5)return vec3(1.);
     #ifdef KEYAKI
-      vec4 tile=texture2D(foliage,plantUV.xy,-.18);
-      if(tile.a<mix(.37,.15,smoothstep(20.,56.,1./max(.0001,gl_FragCoord.w))))discard;
-      return mix(vec3(.36),min(tile.rgb/max(.61,tile.a),vec3(1.)),.94);
+      bool tree=true;
     #elif defined(GARDEN)
-      vec4 pixel=texture2D(foliage,plantUV.xy,-.25);
-      if(pixel.a<.40)discard;
-      return mix(vec3(.21),min(pixel.rgb/max(.7,pixel.a),vec3(1.)),.94);
+      bool tree=false;
     #else
-      vec2 st=vec2((plantUV.x+plantUV.z-1.)*.2,plantUV.y);
-      vec4 texel=texture2D(foliage,st,-.35);
-      if(texel.a<.32)discard;
-      vec3 tone=texel.rgb/max(texel.a,.66);
-      if(abs(plantUV.z-2.)<.5)return 1.55*tone*tone;
-      return tone*vec3(.97,1.11,1.2);
+      bool tree=plantUV.z>3.5&&plantUV.z<5.5;
     #endif
+    vec4 texel=texture2D(foliage,plantUV.xy,tree?-.18:-.25);
+    float threshold=tree?mix(.37,.15,smoothstep(20.,56.,1./max(.0001,gl_FragCoord.w))):.40;
+    if(texel.a<threshold)discard;
+    return mix(vec3(tree?.36:.21),min(texel.rgb/max(tree?.61:.70,texel.a),vec3(1.)),.94);
   }
 `
 
@@ -196,7 +191,7 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         world=(modelMatrix*point).xyz;
         if(swayWeight>.001&&uWind>.001){
           float sway=swayWeight*uWind;
-          #ifdef KEYAKI
+          #ifdef PARAMETRIC
             float a=world.x*.57+world.z*.23+uTime*1.75;
             float gust=.75*sin(a)+.38*sin(a*.73+world.y*.54);
             float flutter=smoothstep(.22,.82,swayWeight)*sin(4.55*uTime+vGrain*18.+world.y*5.);
@@ -291,13 +286,21 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         vec3 emitted=vec3(0.);
         if(kind<=1.){
           #ifdef STONE_WALL
-            bumpH=dot(albedo,vec3(.3,.5,.2))*.75+grit*.25;
-            bumpStrength=.016;
+            // The joints already have geometry. Only perturb the mineral grain.
+            bumpH=mottle*.38+grit*.31;
+            bumpStrength=.0024;
           #endif
           // Desaturate the original night stone pigments before relighting.
           float l=dot(albedo,vec3(.2126,.7152,.0722));
           albedo=mix(albedo,l*vec3(1.17,1.04,1.),.68)*2.55;
           albedo*=.66+.36*mottle+.16*grit+.16*fleck.g;
+          #ifdef STONE_WALL
+            albedo=mix(albedo,vec3(1.10,1.025,.945)*l*1.84,.76);
+            albedo*=.91+.14*mottle+.08*grit;
+            #ifdef CANAL_WALL
+              albedo*=mix(vec3(.53,.69,.67),vec3(1.),smoothstep(-3.34,-2.35,world.y));
+            #endif
+          #endif
           rough=mix(.81,.29+.15*grit,wet);
           #ifndef STONE_WALL
             bumpH=mottle*.55+grit*.25;
@@ -325,7 +328,7 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
             bumpStrength=.012;
           }
         }else if(kind==12.){
-          #ifdef KEYAKI
+          #ifdef PARAMETRIC
             vec2 trunk=plantUV.xy;
             vec2 ring=vec2(cos(trunk.x*6.283185),sin(trunk.x*6.283185));
             float cloud=grain(ring*1.97+trunk.y*6.+vGrain);
@@ -438,8 +441,8 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         #endif
         localLight*=.35+.65*vAo;
         vec3 color=albedo*(fill+key+localLight)+gloss+emitted;
-        #ifdef KEYAKI
-          if(kind==4.){
+        #if defined(PARAMETRIC) && !defined(GARDEN)
+          if(kind==4.&&plantUV.z>3.5&&plantUV.z<5.5){
             float lit=smoothstep(-.25,.67,nl);
             float open=smoothstep(.025,.80,visibility);
             float lightBand=.63*smoothstep(.08,.51,nl)+.37*lit;
@@ -455,7 +458,7 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
             wash+=uDay*vec3(.006,.017,.024)*(1.-lightBand*open);
             color=wash+.015*gloss;
           }
-          color=mix(color,vec3(.48,.66,.81),uDay*.27*smoothstep(10.,33.,dist));
+          if(kind==4.||kind==12.)color=mix(color,vec3(.48,.66,.81),uDay*.27*smoothstep(10.,33.,dist));
         #endif
         float sunlit=uDay*smoothstep(.13,.84,visibility)*smoothstep(-.32,.72,nl);
         color*=mix(vec3(1.),mix(vec3(.955,1.073,1.162),vec3(1.11,1.065,.915),sunlit),uDay);
@@ -471,8 +474,12 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
           // blend two independently lit results rather than relighting baked RGB.
           color=mix(original.rgb,color,original.a*mix(.25,.94,uDay));
         #endif
-        #ifdef GARDEN
+        #if defined(PARAMETRIC) && !defined(KEYAKI)
+          #ifdef GARDEN
           if(kind==4.||kind==5.){
+          #else
+          if(plantUV.z>.5&&(plantUV.z<3.5||plantUV.z>5.5)){
+          #endif
             float isFlower=step(4.5,kind);
             float localSky=clamp(dot(n,vec3(0.,1.,0.))*.5+.5,0.,1.);
             float sun=.10+.90*smoothstep(.06,.90,visibility);
@@ -485,8 +492,13 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
             vec3 direct=uSunColor*(.13+.64*facing)*sun*scatter;
             vec3 reflected=vec3(.18,.28,.075)*sun*max(-nl,0.)*uDay;
             color=paint*(ambient*blue+direct+reflected+localLight*.41)*(.23+.84*ao);
-            if(plantUV.z==1.){
+            #ifdef GARDEN
+            if(abs(plantUV.z-1.)<.5){
               vec2 st=fract(plantUV.xy*4.);
+            #else
+            if(abs(plantUV.z-3.)<.5){
+              vec2 st=fract(plantUV.xy*vec2(8.,4.));
+            #endif
               float d=abs(st.x-.5);
               float lightVein=(1.-smoothstep(.003,.014+fwidth(st.x),d))*(1.-smoothstep(.24,.9,st.y));
               float sheen=pow(max(0.,dot(n,normalize(v+uSun))),10.)*.09;
@@ -494,6 +506,7 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
               color+=uDay*vec3(.46,.60,.43)*sheen*sun*ao;
               color*=mix(vec3(.78,.89,1.05),vec3(1.11,1.02,.94),smoothstep(.05,.84,st.y));
             }
+            #ifdef GARDEN
             if(uLamps>.1){
               vec3 lampTint=vec3(0.);
               for(int i=0;i<5;i++){
@@ -505,6 +518,7 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
               }
               color+=uLamps*lampTint*ao*(.11*paint+vec3(.012));
             }
+            #endif
             color+=uDay*vec3(.006,.015,.019)*(.6+.46*ao);
             color=mix(color,vec3(.47,.62,.77),uDay*.3*smoothstep(11.,30.,dist));
           }

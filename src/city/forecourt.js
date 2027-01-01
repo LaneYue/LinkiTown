@@ -259,7 +259,8 @@ export function createForecourt({ground,objects,home}){
   }
   for(const s of sides){
     const x=14.4*s
-    buildOrganicTree(b,x,.005,9.7,{height:3.79,planted:true,compact:true,seed:46+s})
+    // Train the crown inwards, leaving the planter and its collider centred on the verge.
+    buildOrganicTree(b,x,.005,9.7,{height:3.79,leanX:-s*.94,planted:true,compact:true,seed:46+s})
     blocks.push([x-.8,8.9,x+.8,10.5])
     for(const z of [1.5,2.77,8.38]){
       buildHydrangeaBush(b,x,.005,z,{radius:.78,planted:true,seed:Math.round(z*12+s)})

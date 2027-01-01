@@ -1,4 +1,5 @@
 import {createBatches,palette} from '../render/instances.js'
+import {finishMasonry} from './masonry.js'
 import {createMeshBuilder} from '../render/mesh-builder.js'
 import {finishes} from '../render/surface.js'
 import {buildOrganicTree,buildHydrangeaBush,buildStoneLantern,buildWeepingWillow,buildBambooCulm,buildTsukubaiBasin} from './craft.js'
@@ -586,7 +587,7 @@ function buildHillBambooGarden(plot, b, ground, home, bambooStoneTex, seed) {
   padMesh.rotation.order = 'YXZ'
   padMesh.rotation.y = b.yaw
   padMesh.rotation.x = -PI / 2
-  ground.add(padMesh)
+  ground.add(finishMasonry(padMesh))
 
   // Low rustic woven-bamboo & cedar fence (竹垣) around left, right, rear with open front entrance
   const h = 1.05

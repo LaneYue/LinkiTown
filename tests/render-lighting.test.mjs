@@ -7,7 +7,9 @@ import {createTerrain} from '../src/city/terrain.js'
 import {createCanal} from '../src/city/canal.js'
 import {createHorizon} from '../src/city/horizon.js'
 import {createLayout} from '../src/city/layout.js'
-import {STONE_SCALE,WALL_SCALE} from '../src/city/ground-textures.js'
+import {STONE_SCALE,WALL_SCALE,makeAshlarFlagstoneTexture,makeConcreteSidewalkTexture,
+  makeHillLaneTexture,makeWeatheredStoneWallTexture,tilePlane,shopApron} from '../src/city/ground-textures.js'
+import {carveMasonry,finishMasonry} from '../src/city/masonry.js'
 import {disposeTree} from '../src/city/shop.js'
 import {createWetMaterial} from '../src/city/wet-shader.js'
 import {surfaceMaterial} from '../src/render/surface.js'
@@ -116,6 +118,58 @@ function mount(environment){
   const terrain=createTerrain({objects,ground,home,layout})
   return {objects,ground,terrain}
 }
+
+test('跨贴图周期裁切的石板和墙体不漏底，凹缝保留原有 UV 与朝向',()=>{
+  for(const map of [makeAshlarFlagstoneTexture(),makeConcreteSidewalkTexture(),makeHillLaneTexture(16,4.8),makeWeatheredStoneWallTexture()]){
+    const plane=new T.PlaneGeometry(7.8,4.9)
+    tilePlane(plane,-3.1,1.2,5)
+    const g=carveMasonry(plane,map)
+    const {position:p,uv}=g.attributes
+    let area=0,min=0
+    for(let i=0;i<p.count;i++){
+      assert.ok(Math.abs(uv.getX(i)-(p.getX(i)-3.1)/5)<1e-6)
+      assert.ok(Math.abs(uv.getY(i)-(p.getY(i)-1.2)/5)<1e-6)
+      min=Math.min(min,p.getZ(i))
+    }
+    for(let i=0;i<g.index.count;i+=3){
+      const [a,b,c]=g.index.array.subarray(i,i+3)
+      const cross=(p.getX(b)-p.getX(a))*(p.getY(c)-p.getY(a))-(p.getY(b)-p.getY(a))*(p.getX(c)-p.getX(a))
+      assert.ok(cross>=-1e-7)
+      area+=cross/2
+    }
+    assert.ok(Math.abs(area-7.8*4.9)<1e-4)
+    assert.ok(Math.abs(min+map.userData.masonry.depth)<1e-6)
+    g.dispose();plane.dispose();map.dispose()
+  }
+  for(const cos of [1,-1]){
+    const g=shopApron(14,10,0,-1.36,{cos,x:16,z:cos===1?0:16})
+    const {position:p,uv}=g.attributes
+    assert.ok(p.count>60)
+    for(let i=0;i<p.count;i++){
+      assert.ok(Math.abs(uv.getX(i)-p.getX(i)/14-.5)<1e-6)
+      assert.ok(Math.abs(uv.getY(i)-p.getY(i)/10-.5)<1e-6)
+    }
+    g.dispose()
+  }
+})
+
+test('铺装按世界距离切换，低画质和倒影复用原始面，返回近景恢复倒角',()=>{
+  const map=makeConcreteSidewalkTexture()
+  const mesh=finishMasonry(new T.Mesh(new T.PlaneGeometry(8,8),new T.MeshBasicMaterial({map})))
+  mesh.position.x=80
+  mesh.updateMatrixWorld()
+  const g=mesh.geometry,camera=new T.PerspectiveCamera()
+  const detail=g.drawRange.count
+  assert.ok(detail>6)
+  for(const [x,low,mirror,near] of [[0,false,false,false],[96,false,false,true],
+    [96,true,false,false],[81,false,true,false],[81,true,false,true]]){
+    camera.position.set(x,0,1)
+    camera.userData={lowQuality:low,isMirror:mirror}
+    mesh.onBeforeRender({},null,camera,g)
+    assert.deepEqual(g.drawRange,near?{start:0,count:detail}:{start:detail,count:6})
+  }
+  disposeTree(mesh)
+})
 
 test('水流独立于降雨量，切换天气不重建或丢失镜面纹理',t=>{
   const environment=createEnvironment('night')

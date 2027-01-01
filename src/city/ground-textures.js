@@ -1,3 +1,5 @@
+import {carveMasonry,courses} from './masonry.js'
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import * as T from 'three'
 
 const {PI, floor, round} = Math
@@ -15,14 +17,34 @@ export function tilePlane(geometry, x, z, scale) {
 
 // Shop canvases include painted light pools, but their joints must follow the street UVs.
 let hillPavers, mainPavers
+function sidewalkMap(hill){
+  return hill ? (hillPavers ??= makeAshlarFlagstoneTexture()) : (mainPavers ??= makeConcreteSidewalkTexture())
+}
 export function sidewalkPattern(c, {x=0, z=0, cos=1, frontage}={}) {
   const hill = frontage === 'stone'
-  const tile = hill ? (hillPavers ??= makeAshlarFlagstoneTexture().image)
-                    : (mainPavers ??= makeConcreteSidewalkTexture().image)
+  const tile = sidewalkMap(hill).image
   const pattern = c.createPattern(tile, 'repeat')
   const scale = cos * (hill ? STONE_SCALE : SIDEWALK_SCALE) / tile.width
   pattern.setTransform({a:scale, d:scale, e:-cos*x, f:-cos*z})
   return pattern
+}
+
+// The front strip follows the public walk, while the back of the lot keeps
+// its separate alley pattern. Restore the shop's painted UVs after cutting.
+export function shopApron(width,depth,cx,cz,{x=0,z=0,cos=1,frontage}={}){
+  const hill=frontage==='stone',tile=sidewalkMap(hill)
+  const scale=hill?STONE_SCALE:SIDEWALK_SCALE
+  const rear=depth/2+1.25-cz
+  const strip=new T.PlaneGeometry(width,depth-rear).translate(0,-rear/2,0)
+  const {position,uv}=strip.attributes
+  for(let i=0;i<uv.count;i++)
+    uv.setXY(i,(x+cos*(cx+position.getX(i)))/scale,(cos*(position.getY(i)-cz)-z)/scale)
+  const front=carveMasonry(strip,tile)
+  const back=new T.PlaneGeometry(width,rear).translate(0,(depth-rear)/2,0)
+  const geometry=mergeGeometries([front,back])
+  const p=geometry.attributes.position
+  for(let i=0;i<p.count;i++)geometry.attributes.uv.setXY(i,p.getX(i)/width+.5,p.getY(i)/depth+.5)
+  return geometry
 }
 
 // Unified rainy-night palette sampled from the Tsukimizaka concept renders
@@ -146,23 +168,23 @@ const ASHLAR_TONES = {
 // Each row's stone widths sum to 512 and wrap mod 512 so tiling is 100% seamless.
 export function makeAshlarFlagstoneTexture({tone = 'hill'} = {}) {
   const cfg = ASHLAR_TONES[tone] ?? ASHLAR_TONES.hill
-  return paint(512, 512, (c, W, H) => {
+  // 7 irregular architectural flagstone courses summing cleanly to 512px
+  const rowHeights = [74, 68, 78, 70, 76, 72, 74]
+  const rowPatterns = [
+    [118, 92, 134, 86, 82],
+    [88, 126, 98, 114, 86],
+    [132, 84, 112, 96, 88],
+    [96, 116, 82, 128, 90],
+    [122, 90, 108, 94, 98],
+    [84, 130, 96, 110, 92],
+    [110, 96, 124, 88, 94]
+  ]
+  const rowOffsets = [0, 56, 118, 34, 148, 76, 22]
+
+  const map=paint(512, 512, (c, W, H) => {
     const rand = makeRand(cfg.seed)
     c.fillStyle = cfg.mortar
     c.fillRect(0, 0, W, H)
-
-    // 7 irregular architectural flagstone courses summing cleanly to 512px
-    const rowHeights = [74, 68, 78, 70, 76, 72, 74]
-    const rowPatterns = [
-      [118, 92, 134, 86, 82],
-      [88, 126, 98, 114, 86],
-      [132, 84, 112, 96, 88],
-      [96, 116, 82, 128, 90],
-      [122, 90, 108, 94, 98],
-      [84, 130, 96, 110, 92],
-      [110, 96, 124, 88, 94]
-    ]
-    const rowOffsets = [0, 56, 118, 34, 148, 76, 22]
 
     let y = 0
     for (let r = 0; r < rowHeights.length; r++) {
@@ -229,28 +251,31 @@ export function makeAshlarFlagstoneTexture({tone = 'hill'} = {}) {
       drawWrappedRect(c, gx, gy, 1.5 + rand() * 2.5, 1.5 + rand() * 2.0, W, H)
     }
   }, true)
+  const rows=courses(rowHeights,rowPatterns,rowOffsets)
+  map.userData.masonry={rows,du:.0038,dv:.0038,depth:.007}
+  return map
 }
 
 // 512x512 seamless weathered Japanese ishigaki cut-stone retaining & canal masonry.
 export function makeWeatheredStoneWallTexture({mossTop = false} = {}) {
-  return paint(512, 512, (c, W, H) => {
+  // 8 cut-stone courses summing to 512px (slightly taller lower courses like real ishigaki)
+  const rowHeights = [58, 60, 62, 64, 66, 66, 68, 68]
+  const rowPatterns = [
+    [84, 72, 96, 76, 92, 92],
+    [74, 94, 80, 98, 78, 88],
+    [96, 78, 86, 82, 94, 76],
+    [80, 92, 76, 96, 84, 84],
+    [90, 84, 102, 74, 86, 76],
+    [78, 96, 82, 90, 82, 84],
+    [94, 80, 88, 92, 78, 80],
+    [86, 94, 78, 88, 90, 76]
+  ]
+  const rowOffsets = [0, 44, 18, 62, 30, 78, 12, 52]
+
+  const map=paint(512, 512, (c, W, H) => {
     const rand = makeRand(mossTop ? 4127 : 5209)
     c.fillStyle = '#151b26'
     c.fillRect(0, 0, W, H)
-
-    // 8 cut-stone courses summing to 512px (slightly taller lower courses like real ishigaki)
-    const rowHeights = [58, 60, 62, 64, 66, 66, 68, 68]
-    const rowPatterns = [
-      [84, 72, 96, 76, 92, 92],
-      [74, 94, 80, 98, 78, 88],
-      [96, 78, 86, 82, 94, 76],
-      [80, 92, 76, 96, 84, 84],
-      [90, 84, 102, 74, 86, 76],
-      [78, 96, 82, 90, 82, 84],
-      [94, 80, 88, 92, 78, 80],
-      [86, 94, 78, 88, 90, 76]
-    ]
-    const rowOffsets = [0, 44, 18, 62, 30, 78, 12, 52]
 
     let y = 0
     for (let r = 0; r < rowHeights.length; r++) {
@@ -357,6 +382,9 @@ export function makeWeatheredStoneWallTexture({mossTop = false} = {}) {
       drawWrappedRect(c, rand() * W, rand() * H, 2, 2, W, H)
     }
   }, true)
+  const rows=courses(rowHeights,rowPatterns,rowOffsets)
+  map.userData.masonry={rows,du:.004,dv:.006,depth:.009}
+  return map
 }
 
 // 512x512 seamless rain-soaked dark Japanese cedar planks.
@@ -441,41 +469,44 @@ export function makeWetAsphaltTexture() {
 // The hill street has short staggered setts and a pair of long dressed-stone
 // runners. The pattern repeats over a whole block, not once per paving slab.
 export function makeHillLaneTexture(length,width) {
-  return paint(1536,round(1536*width/length),(c,W,H)=>{
-    const rand=makeRand(5233)
-    const px=W/length
-    c.scale(px,H/width)
+  const rand=makeRand(5233),rows=[],stones=[]
+  function course(z,depth,count,shade){
+    const step=length/count,offset=step*rand()
+    const joints=Array.from({length:count},(_,i)=>(i+.24*rand())*step+offset)
+    rows.push({bottom:1-(z+depth)/width,top:1-z/width,joints:joints.map(x=>x/length)})
+    for(let j=0;j<count;j++){
+      const w=(joints[j+1]??joints[0]+length)-joints[j]
+      stones.push({start:joints[j],w,z,depth,tone:shade+(rand()-.5)*12,warmth:rand()*7-3})
+    }
+  }
+  for(const y of [0,width-.14])course(y,.14,22,50)
+  const depth=(width-.28)/13
+  for(let i=0;i<13;i++){
+    const runner=i===3||i===9
+    course(.14+i*depth,depth,runner?16:i%2?32:28,runner?49:36+(i%3)*2)
+  }
+  const map=paint(1536,round(1536*width/length),(c,W,H)=>{
+    c.scale(W/length,H/width)
     c.fillStyle='#161b23'
     c.fillRect(0,0,length,width)
-    function course(z,depth,count,shade){
-      const step=length/count,offset=step*rand()
-      const joints=Array.from({length:count},(_,i)=>(i+.24*rand())*step+offset)
-      for(let j=0;j<count;j++){
-        const w=(joints[j+1]??joints[0]+length)-joints[j]
-        const tone=shade+(rand()-.5)*12
-        const warmth=rand()*7-3
-        for(const x of [joints[j],joints[j]-length]){
-          if(x+w<0||x>length)continue
-          c.fillStyle=rgba(tone+warmth,tone+4,tone+10-warmth)
-          c.fillRect(x+.006,z+.008,w-.012,depth-.016)
-          c.fillStyle='#c7c4ab22'
-          c.fillRect(x+.01,z+.01,w-.022,.009)
-          c.fillStyle='#0b101b77'
-          c.fillRect(x+.01,z+depth-.022,w-.022,.012)
-        }
+    for(const {start,w,z,depth,tone,warmth} of stones){
+      for(const x of [start,start-length]){
+        if(x+w<0||x>length)continue
+        c.fillStyle=rgba(tone+warmth,tone+4,tone+10-warmth)
+        c.fillRect(x+.006,z+.008,w-.012,depth-.016)
+        c.fillStyle='#c7c4ab22'
+        c.fillRect(x+.01,z+.01,w-.022,.009)
+        c.fillStyle='#0b101b77'
+        c.fillRect(x+.01,z+depth-.022,w-.022,.012)
       }
-    }
-    for(const y of [0,width-.14])course(y,.14,22,50)
-    const depth=(width-.28)/13
-    for(let i=0;i<13;i++){
-      const runner=i===3||i===9
-      course(.14+i*depth,depth,runner?16:i%2?32:28,runner?49:36+(i%3)*2)
     }
     for(let j=0;j<4200;j++){
       c.fillStyle=j%3?'#12142244':'#bca68627'
       c.fillRect(rand()*length,rand()*width,.012+rand()*.022,.014)
     }
   })
+  map.userData.masonry={rows,du:.014/length,dv:.016/width,depth:.007}
+  return map
 }
 
 // Paint onto the asphalt itself so the markings receive the same shadows,
@@ -489,6 +520,20 @@ export function makeStreetTexture(asphalt,length,span,width,col,crossings,last) 
       c.drawImage(asphalt.image,x,z,width,width)
     const rect=(x,z,w,h,fill)=>{c.fillStyle=fill;c.fillRect(x,z,w,h)}
     const half=col===0?3:width/2
+    // Gravel and leaf fragments collect against the channel, clear of the crossings.
+    const grit=makeRand(9413+col)
+    for(const side of [-1,1])for(let i=0;i<115;i++){
+      const x=grit()*length,world=x+(col-.5)*length
+      if(crossings.some(([a,b])=>world>a-.32&&world<b+.32))continue
+      const z=side*(half-.06-.28*grit()**3)
+      c.save()
+      c.translate(x,z)
+      c.rotate(grit()*PI)
+      const size=.017+.048*grit()
+      c.fillStyle=i%8===0?'#ab8049b5':i%3?'#0b0e169e':'#7c736967'
+      c.beginPath();c.ellipse(0,0,size,size*.42,0,0,2*PI);c.fill()
+      c.restore()
+    }
     // Longitudinal roller seams, aggregate patches and shallow tyre wear.
     for(const side of [-1,1]){
       for(const track of [.61,2.03]){
@@ -558,12 +603,12 @@ export function makeStreetTexture(asphalt,length,span,width,col,crossings,last) 
 
 // 512x512 seamless clean large-format Japanese concrete sidewalk slabs.
 export function makeConcreteSidewalkTexture() {
-  return paint(512, 512, (c, W, H) => {
+  const grid=4
+  const map=paint(512, 512, (c, W, H) => {
     const rand = makeRand(8111)
     c.fillStyle = '#1b2232'
     c.fillRect(0, 0, W, H)
 
-    const grid = 4
     const step = W / grid
     for (let gy = 0; gy < grid; gy++) {
       for (let gx = 0; gx < grid; gx++) {
@@ -602,6 +647,9 @@ export function makeConcreteSidewalkTexture() {
       drawWrappedRect(c, rand() * W, rand() * H, 2, 2, W, H)
     }
   }, true)
+  const rows=Array.from({length:grid},(_,i)=>({bottom:i/grid,top:(i+1)/grid,joints:Array.from({length:grid},(_,j)=>j/grid)}))
+  map.userData.masonry={rows,du:.0035,dv:.0035,depth:.006}
+  return map
 }
 
 // Broom-finished concrete with darker wheel paths and repaired expansion joints.

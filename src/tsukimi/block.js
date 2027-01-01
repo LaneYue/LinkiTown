@@ -2,7 +2,7 @@ import {openStore} from './store.js'
 import {diffusers} from './shelves.js'
 import {nightSky} from '../city/night.js'
 import {wetShader, createWetMaterial} from '../city/wet-shader.js'
-import {GROUND_PALETTE,sidewalkPattern} from '../city/ground-textures.js'
+import {GROUND_PALETTE,shopApron,sidewalkPattern} from '../city/ground-textures.js'
 import {CURB} from '../city/layout.js'
 import {cityBike} from './bike.js'
 import {vending} from './vending.js'
@@ -288,7 +288,9 @@ export function createHomeBlock(scene,{storageBackend,environment,sharedStreet=f
       c.scale(W/w,D/d);c.translate(w/2-x,d/2-z)
       draw(c)
     })
-    mesh(new T.PlaneGeometry(w,d),createWetMaterial(wetHome,paint,walk),x,y,z,-H)
+    const apron=sharedStreet&&walk
+    const geo=apron?shopApron(w,d,x,z):new T.PlaneGeometry(w,d)
+    mesh(geo,createWetMaterial(wetHome,paint,walk,{apron}),x,y,z,-H)
   }
   function light(c,x,z,w,h,rgb){
     c.save();c.translate(x,z);c.scale(w,h)

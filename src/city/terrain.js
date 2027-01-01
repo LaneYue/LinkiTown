@@ -1,3 +1,4 @@
+import {finishMasonry} from './masonry.js'
 import {createBatches,palette} from '../render/instances.js'
 import {createMeshBuilder,createBeveledStepGeometry} from '../render/mesh-builder.js'
 import {buildOrganicTree,buildHydrangeaBush,buildStoneLantern,buildToriiGate,buildGroundcover} from './craft.js'
@@ -153,7 +154,7 @@ export function addTiledWetPlane(ground, home, x0, x1, z0, z1, y, map, repeatSca
   const cloned = map.clone ? map.clone() : map
   cloned.needsUpdate = true
   cloned.wrapS = cloned.wrapT = T.RepeatWrapping
-  const mesh = new T.Mesh(geo, createWetMaterial(home, cloned, isWalk))
+  const mesh = finishMasonry(new T.Mesh(geo,createWetMaterial(home,cloned,isWalk)))
   mesh.position.set(x, y, z)
   mesh.rotation.x = -PI / 2
   ground.add(mesh)
@@ -337,7 +338,7 @@ export function addCascadingIvy(craft, x, y, z, width, length, seed, ry=0) {
         const lean = (j % 2 ? 1 : -1) * (.54 + grain * .83)
         craft.grid(2, 2, {
           color: [0x52834c,0x41754b,0x336a47,0x7a9b55][(seed + k + j) % 4],
-          surface: finishes.leaf, grain, flip: true, doubleSided: true, botanical: 3
+          surface: finishes.leaf, grain, flip: true, doubleSided: true, botanical: 6
         }, (u, v, o) => {
           const side = (u * 2 - 1) * .81
           o.x = cx + size * (side + lean * v)
@@ -963,8 +964,8 @@ export function createTerrain({ground, objects, home, layout, streetPosts=[]}) {
     const a=left?x0-.01:x0,b=right?x1+.01:x1
     obj.spanBox(a, b, 2.12, -9.17, .14, 1.86, stoneLight)
     obj.spanBox(a, b, HILL_Y - .02, -11.0, .14, 2, stoneLight)
-    objects.add(new T.Mesh(retainingTier(a,b,left,right,-.8,ledgeY,-8.29,-8.338),wallFaceMat))
-    objects.add(new T.Mesh(retainingTier(a,b,left,right,ledgeY,copingY,-10.007,-10.052),wallFaceMat))
+    objects.add(finishMasonry(new T.Mesh(retainingTier(a,b,left,right,-.8,ledgeY,-8.29,-8.338),wallFaceMat)))
+    objects.add(finishMasonry(new T.Mesh(retainingTier(a,b,left,right,ledgeY,copingY,-10.007,-10.052),wallFaceMat)))
 
     // Subtle chamfered stone masonry buttress pilaster blocks breaking up long battered retaining faces
     for (let bx = x0 + 2.4; bx < x1 - 1.8; bx += 7.2) {

@@ -131,28 +131,29 @@ test('空间分块合批与树冠分级在主视图、远距、低画质、镜�
 
   assert.equal(meshes.length,2,'splits distant trees into separate spatial cells')
   const mesh=meshes.find(m=>m.userData.townLod.box.min.x<10)
-  const {farCount,canopyCount,fullCount}=mesh.userData.townLod
+  const {proxyCount,farCount,canopyCount,fullCount}=mesh.userData.townLod
+  assert.ok(proxyCount>0&&proxyCount<farCount)
   assert.ok(farCount>0&&canopyCount>farCount&&fullCount>canopyCount)
 
   const cam=new T.PerspectiveCamera(66,16/9,.1,200)
   // Close main camera -> full geometry
   cam.position.set(0,1.6,5)
   mesh.onBeforeRender({},null,cam,mesh.geometry)
-  assert.equal(mesh.geometry.drawRange.count,fullCount)
+  assert.deepEqual(mesh.geometry.drawRange,{start:proxyCount,count:fullCount-proxyCount})
 
   // Mid distance (21m): desktop full, low quality drops the smallest twigs.
   cam.position.set(0,1.6,22)
   mesh.onBeforeRender({},null,cam,mesh.geometry)
-  assert.equal(mesh.geometry.drawRange.count,fullCount)
+  assert.deepEqual(mesh.geometry.drawRange,{start:proxyCount,count:fullCount-proxyCount})
   cam.userData.lowQuality=true
   mesh.onBeforeRender({},null,cam,mesh.geometry)
-  assert.equal(mesh.geometry.drawRange.count,canopyCount)
+  assert.deepEqual(mesh.geometry.drawRange,{start:proxyCount,count:canopyCount-proxyCount})
 
   // Desktop keeps only the broad leaf clusters until the tree is a distant silhouette.
   cam.userData.lowQuality=false
   cam.position.set(0,1.6,34)
   mesh.onBeforeRender({},null,cam,mesh.geometry)
-  assert.equal(mesh.geometry.drawRange.count,canopyCount)
+  assert.deepEqual(mesh.geometry.drawRange,{start:proxyCount,count:canopyCount-proxyCount})
   cam.position.set(0,1.6,80)
   mesh.onBeforeRender({},null,cam,mesh.geometry)
   assert.equal(mesh.geometry.drawRange.count,farCount)

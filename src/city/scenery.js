@@ -7,7 +7,7 @@ import * as T from 'three'
 import {ALLEY_EDGE, CURB as curb, SIDE, sidewalkBounds} from './layout.js'
 import {resolveMaxHeight} from './town-plan.js'
 import {createWetMaterial} from './wet-shader.js'
-import {GROUND_PALETTE, sidewalkPattern} from './ground-textures.js'
+import {GROUND_PALETTE, shopApron, sidewalkPattern} from './ground-textures.js'
 
 const {PI, sin, cos, max} = Math
 const walkY = .159, roadY = .005
@@ -275,7 +275,10 @@ function paving(ground, home, meta, plot, random, alleys) {
       }
       if(!shared)light(lampX + .3, 3.05, 3.7, 4, isStone ? '#ffb96a64' : '#46a6ff89')
     })
-    wetSurface(ground, createWetMaterial(home, map, isWalk), new T.PlaneGeometry(width,d), (x0 + x1) / 2, (z0 + z1) / 2, isWalk)
+    const cx=(x0+x1)/2,cz=(z0+z1)/2
+    const apron=shared&&isWalk
+    const geo=apron?shopApron(width,d,cx,cz,plot):new T.PlaneGeometry(width,d)
+    wetSurface(ground,createWetMaterial(home,map,isWalk,{apron}),geo,cx,cz,isWalk)
   }
 
   surface(walkMinX, walkMaxX, walkMinZ, curb, true)
@@ -339,10 +342,7 @@ function shopGarden(b,plot,block){
         leanX:sx*.55,leanZ:-.16,wallZ:1.04
       }))
     }else{
-      for(let j=0;j<3;j++)b.withFrame({x:.06*sin(seed+j),y:.45,z:(j-1)*.31},()=>{
-        b.displacedDome(.31,.37+.09*cos(j),.29,8,4,{color:0x3b6538,surface:finishes.leaf,
-          phase:j+seed,wobble:.17,aoBottom:.48,motion:.15})
-      })
+      b.withFrame({y:.306,sy:1.93,sz:1.51},()=>buildGroundcover(b,0,0,0,.31,seed+7))
     }
   })
   block(x,z,.74,1.09)
@@ -448,23 +448,7 @@ function furniture(objects, home, meta, plot, block, random, alleys) {
       barkColor: 0x56384c,
       foliageColors: leaves
     }))
-    // Low organic planter-base shrub tufts
-    for (let i = 0; i < 4; i++) {
-      const a = i * PI / 2 + treeIdx * .7
-      const r = size * .30
-      craft.withFrame({x: x + sin(a) * r, y: .66, z: z + cos(a) * r, ry: a}, () => {
-        craft.displacedDome(.22, .16, .22, 6, 3, {
-          color: leaves[(i + treeIdx) % leaves.length],
-          surface: 4,
-          wobble: .18,
-          phase: a,
-          aoBottom: .58,
-          aoTop: .98,
-          motion: .18,
-          fine: true
-        })
-      })
-    }
+    buildGroundcover(craft,x,.6,z,size*.49,treeIdx*77+13)
   }
 
   const verge = alleys ? ALLEY_EDGE - .4 : 7
