@@ -653,7 +653,7 @@ export function makeConcreteSidewalkTexture() {
 }
 
 // Broom-finished concrete with darker wheel paths and repaired expansion joints.
-export function makeSlopeORingTexture(widthM = 4.46, lengthM = 16.54) {
+export function makeSlopeConcreteTexture(widthM = 4.46, lengthM = 16.54) {
   return paint(512, 2048, (c, W, H) => {
     const rand = makeRand(9029)
 
@@ -672,31 +672,12 @@ export function makeSlopeORingTexture(widthM = 4.46, lengthM = 16.54) {
       c.fillStyle = band
       c.fillRect(x-50,0,100,H)
     }
-    for (let y = 0; y < H; y += 5 + rand() * 4) {
-      c.fillStyle = '#1017204d'
-      c.fillRect(27, y, W - 54, 1.4)
-      c.fillStyle = '#c1cada2b'
-      c.fillRect(27, y + 1.5, W - 54, .8)
-    }
-
-    // Recessed anti-slip circles in the two wheel tracks. Keep a bare joint
-    // between casts and wear down the concrete nearest each tyre.
-    const pitch = W / widthM * .25
-    for(let row=0;row<slabs;row++){
-      const y0=H*row/slabs
-      for(let j=0;j<11;j++){
-        const y=y0+(j+.5)*H/(slabs*11)
-        for(const side of [-1,1])for(let k=0;k<5;k++){
-          const x=W*(.5+side*.83/widthM)+pitch*(k-2+(j%2 ? .25 : -.25))
-          const r=pitch*(.321+.023*rand())
-          c.lineWidth=2.1
-          c.strokeStyle='#b7c6d142'
-          c.beginPath();c.arc(x,y+1.4,r,0,2*PI);c.stroke()
-          c.lineWidth=1.7
-          c.strokeStyle=k===2?'#0f14238c':'#0f1423ae'
-          c.beginPath();c.arc(x,y,r,0,2*PI);c.stroke()
-        }
-      }
+    // Short, faint broom strokes keep the concrete from reading as a striped ramp.
+    for (let y = 0; y < H; y += 1 + rand() * 3) {
+      const span = W * (.08 + .36 * rand())
+      const x = 37 + rand() * (W - 74 - span)
+      c.fillStyle = rand() < .65 ? '#10172026' : '#c1cada0e'
+      c.fillRect(x, y, span, .5 + rand() * .6)
     }
 
     for (let s = 1; s < slabs; s++) {

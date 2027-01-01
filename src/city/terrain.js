@@ -16,7 +16,7 @@ import {
   makeWetCedarDeckTexture,
   makeWetAsphaltTexture,
   makeConcreteSidewalkTexture,
-  makeSlopeORingTexture
+  makeSlopeConcreteTexture
 } from './ground-textures.js'
 import {R} from '../runtime/physics/index.js'
 import {surfaceMaterial,finishes} from '../render/surface.js'
@@ -782,7 +782,7 @@ export function createTerrain({ground, objects, home, layout, streetPosts=[]}) {
   const slopeRoadGeo = new T.PlaneGeometry(roadW, slopeLen)
   const slopeRoadMesh = new T.Mesh(
     slopeRoadGeo,
-    createWetMaterial(home, makeSlopeORingTexture(roadW, slopeLen), false, {sloped: true})
+    createWetMaterial(home, makeSlopeConcreteTexture(roadW, slopeLen), false, {sloped: true})
   )
   slopeRoadMesh.position.set(roadCX, HILL_Y / 2 + .008, -16.0)
   slopeRoadMesh.rotation.x = -PI / 2 + slopeAngle
