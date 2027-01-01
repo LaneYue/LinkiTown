@@ -6,8 +6,9 @@ import {SIDE} from './layout.js'
 import {addSea} from './sea.js'
 import {woodlandTree} from './headland.js'
 import {ESTUARY_X, WATER_Y} from './canal.js'
+import {hillWallV} from './terrain.js'
 import {PLAN_MAX_X} from './town-plan.js'
-import {GROUND_PALETTE,makeWeatheredStoneWallTexture} from './ground-textures.js'
+import {GROUND_PALETTE,WALL_SCALE,makeWeatheredStoneWallTexture} from './ground-textures.js'
 
 const {PI, abs, cos, hypot, max, sin} = Math
 
@@ -639,7 +640,8 @@ export function createHorizon({ground, objects, home, layout}) {
     const x0 = eastMaxX, x1 = OUTER
     const w = x1 - x0, cx = (x0 + x1) / 2
     const wall=makeWeatheredStoneWallTexture({mossTop:true})
-    wall.repeat.set((x1-hillEnd)/5.4,1)
+    wall.offset.set(hillEnd/WALL_SCALE,hillWallV(MAIN_Y-.1))
+    wall.repeat.set((x1-hillEnd)/WALL_SCALE,hillWallV(HILL_Y+.1)-wall.offset.y)
     const northStep = new T.Mesh(new T.PlaneGeometry(x1-hillEnd, HILL_Y - MAIN_Y + .2), new T.MeshBasicMaterial({map:wall}))
     northStep.position.set((x1+hillEnd)/2, (HILL_Y + MAIN_Y) / 2, -8.0)
     ground.add(northStep)

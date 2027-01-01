@@ -7,6 +7,7 @@ import {createTerrain} from '../src/city/terrain.js'
 import {createCanal} from '../src/city/canal.js'
 import {createHorizon} from '../src/city/horizon.js'
 import {createLayout} from '../src/city/layout.js'
+import {STONE_SCALE,WALL_SCALE} from '../src/city/ground-textures.js'
 import {disposeTree} from '../src/city/shop.js'
 import {createWetMaterial} from '../src/city/wet-shader.js'
 import {surfaceMaterial} from '../src/render/surface.js'
@@ -135,6 +136,34 @@ test('水流独立于降雨量，切换天气不重建或丢失镜面纹理',t=>
   assert.equal(u.uMirror.value,home.reflection.texture)
   canal.setReflectionMode({walking:false,mirrorY:0})
   assert.equal(u.uMirror.value,home.riverReflection.texture)
+})
+
+test('挡土墙在坡道和石阶两侧连续转角，广场跨地块延续同一排砖',t=>{
+  const env=createEnvironment('day')
+  const {ground,objects}=mount(env)
+  t.after(()=>{disposeTree(ground);disposeTree(objects);env.dispose()})
+  const walls=objects.children.filter(o=>o.material?.defines?.STONE_WALL)
+  const paving=ground.children.filter(o=>o.material?.uniforms?.paint)
+  const ray=new T.Raycaster()
+  ground.updateMatrixWorld()
+  objects.updateMatrixWorld()
+  for(const [x,side] of [[2.96,1],[9.39,-1],[40.26,1],[44.74,-1]]){
+    for(const y of [1,3.25]){
+      ray.set(new T.Vector3(x-side*.25,y,-6),new T.Vector3(0,0,-1))
+      const [front]=ray.intersectObjects(walls)
+      ray.set(new T.Vector3(x+side*.5,y,-11),new T.Vector3(-side,0,0))
+      const [end]=ray.intersectObjects(walls)
+      assert.ok(front && end,`missing face at ${x},${y}`)
+      assert.ok(Math.abs(front.uv.y-end.uv.y)<1e-5)
+      const run=.25+front.point.z-end.point.z
+      assert.ok(Math.abs((end.uv.x-front.uv.x)*WALL_SCALE-side*run)<1e-5)
+    }
+  }
+  for(const [x,z] of [[7.99,-34],[8.01,-34],[4,-35.63],[4,-35.65]]){
+    ray.set(new T.Vector3(x,10,z),new T.Vector3(0,-1,0))
+    const [hit]=ray.intersectObjects(paving)
+    assert.ok(hit && hit.uv.distanceTo(new T.Vector2(x,-z).divideScalar(STONE_SCALE))<1e-5)
+  }
 })
 
 test('台地保留合批和碰撞，只对实验材质提供法线、逐实例类别及真实灯笼位置',t=>{

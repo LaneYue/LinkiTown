@@ -5,9 +5,10 @@ import {addContact} from '../render/moving.js'
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {finishes,surfaceMaterial} from '../render/surface.js'
-import {addCascadingIvy} from './terrain.js'
+import {addCascadingIvy,hillWallV,HILL_Y,MAIN_Y,RIVER_Y} from './terrain.js'
+import {canalWallV} from './canal.js'
 import {createWetMaterial} from './wet-shader.js'
-import {GROUND_PALETTE, makeAshlarFlagstoneTexture, makeWeatheredStoneWallTexture} from './ground-textures.js'
+import {GROUND_PALETTE, WALL_SCALE, tilePlane, makeAshlarFlagstoneTexture, makeWeatheredStoneWallTexture} from './ground-textures.js'
 import {R} from '../runtime/physics/index.js'
 import {CAR_CENTRES,DOOR_OFFSET,createSeasideStation,SEASIDE_PLATFORM} from './seaside-station.js'
 import {stationAccess,accessHeight,addStationColliders} from './station-access.js'
@@ -30,9 +31,6 @@ export const STATION_CANOPY_ROOF = Object.freeze({
   topY: 3.25
 })
 
-const HILL_Y = 4.2
-const MAIN_Y = 0.0
-const RIVER_Y = -2.4
 const BED_Y = -3.95
 
 const ink = 0x182541
@@ -429,19 +427,25 @@ export function tracksideShrubs(b,x,y,z,r,seed){
 // abutment returns aligned with the two canal walls, outside the track bed.
 function railMasonry(objects,home){
   const faces=[]
-  function wall(x,z,bottom,top,w,yaw){
+  function wall(x,z,bottom,top,w,yaw,centerU=x,dir=1){
     const face=new T.PlaneGeometry(w,top-bottom)
-    const uv=face.attributes.uv
-    for(let i=0;i<uv.count;i++)uv.setX(i,uv.getX(i)*w/5.2)
+    const {position,uv}=face.attributes
+    const course=bottom<=RIVER_Y ? canalWallV : hillWallV
+    for(let i=0;i<uv.count;i++){
+      uv.setXY(i,(centerU+dir*position.getX(i))/WALL_SCALE,course((top+bottom)/2+position.getY(i)))
+    }
     faces.push(face.rotateY(yaw).translate(x,(top+bottom)/2,z))
   }
-  wall(-14.814,-28,-.08,HILL_Y-.13,40,-PI/2)
-  wall(-11.412,-7.985,-.03,HILL_Y-.125,6.824,0)
+  wall(-14.814,-27.985,-.08,HILL_Y-.13,40,-PI/2,-14.814-20)
+  wall(-11.407,-7.985,-.08,HILL_Y-.13,6.814,0)
   wall(-21.9,-45.983,-.08,3.785,4.2,0)
   for(const s of [-1,1]){
     const z=s<0 ? 24.35 : 33.85
-    wall(RAIL_X,z-s*.59,BED_Y,-.142,4.305,s<0 ? 0 : PI)
-    for(const edge of [-1,1])wall(RAIL_X+edge*2.165,z,BED_Y,-.142,1.183,edge*PI/2)
+    wall(RAIL_X,z-s*.59,BED_Y,-.142,4.33,s<0 ? 0 : PI,RAIL_X,-s)
+    for(const edge of [-1,1]){
+      const x=RAIL_X+edge*2.165
+      wall(x,z,BED_Y,-.142,1.18,edge*PI/2,x+edge*.59,-s)
+    }
     wall(RAIL_X+s*1.816,45.2,RIVER_Y,0,21.6,s*PI/2)
   }
   const map=makeWeatheredStoneWallTexture({mossTop:true})
@@ -471,12 +475,9 @@ export function createTrain({ground, objects, home}) {
 
   // Wet tiled Station Front Plaza (X in [-14.2, -8.0], Z in [12.36, 22.0], y = 0.005)
   const plazaGeo = new T.PlaneGeometry(PLAZA_MAX_X - PLAZA_MIN_X, PLAZA_MAX_Z - 12.36)
-  const puv = plazaGeo.attributes.uv
-  for (let i = 0; i < puv.count; i++) {
-    puv.setXY(i, puv.getX(i) * ((PLAZA_MAX_X - PLAZA_MIN_X) / 4.8), puv.getY(i) * ((PLAZA_MAX_Z - 12.36) / 4.8))
-  }
   const plazaMesh = new T.Mesh(plazaGeo, createWetMaterial(home, plazaTex, true))
   plazaMesh.position.set((PLAZA_MIN_X + PLAZA_MAX_X) / 2, MAIN_Y + .006, (12.36 + PLAZA_MAX_Z) / 2)
+  tilePlane(plazaGeo,plazaMesh.position.x,plazaMesh.position.z,4.8)
   plazaMesh.rotation.x = -PI / 2
   ground.add(plazaMesh)
 

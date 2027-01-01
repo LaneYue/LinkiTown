@@ -7,7 +7,7 @@ import * as T from 'three'
 import {ALLEY_EDGE, CURB as curb, SIDE, sidewalkBounds} from './layout.js'
 import {resolveMaxHeight} from './town-plan.js'
 import {createWetMaterial} from './wet-shader.js'
-import {GROUND_PALETTE} from './ground-textures.js'
+import {GROUND_PALETTE, sidewalkPattern} from './ground-textures.js'
 
 const {PI, sin, cos, max} = Math
 const walkY = .159, roadY = .005
@@ -150,7 +150,9 @@ function paving(ground, home, meta, plot, random, alleys) {
         : (isStone ? GROUND_PALETTE.hillLane : isWaterfront ? '#2a3344' : GROUND_PALETTE.asphalt)
       rect(baseColor, x0, z0, width, d)
       if (isWalk) {
-        if (isStone) {
+        if (shared) {
+          rect(sidewalkPattern(c, plot), x0, z0, width, d)
+        } else if (isStone) {
           // Kamakura rain-soaked charcoal-slate ashlar flagstones with deep dark mortar seams
           const widths = [1.32, .98, 1.44, 1.06, 1.18]
           for (let row = 0, z = -8; z < curb; row++, z += .94) {

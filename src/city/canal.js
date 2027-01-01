@@ -1,7 +1,7 @@
 import {createBatches,palette} from '../render/instances.js'
 import {createMeshBuilder,createBeveledStepGeometry} from '../render/mesh-builder.js'
 import {buildGroundcover,buildWeepingWillow} from './craft.js'
-import {addCascadingIvy} from './terrain.js'
+import {addCascadingIvy,addTiledWetPlane} from './terrain.js'
 import {surfaceMaterial,finishes} from '../render/surface.js'
 import {canalLight} from '../render/water.js'
 import * as T from 'three'
@@ -10,7 +10,7 @@ import {RADIUS} from './shop.js'
 import {CORE_MIN_X} from './town-plan.js'
 import {createWetMaterial} from './wet-shader.js'
 import {
-  GROUND_PALETTE,
+  GROUND_PALETTE, WALL_SCALE,
   makeAshlarFlagstoneTexture,
   makeWeatheredStoneWallTexture,
   makeWetCedarDeckTexture
@@ -99,12 +99,16 @@ function makeGlowSprite(home, color, x, y, z, scale, opacity) {
 // Sample one vertical course in world metres, so both banks share a tide mark.
 const masonryBottom = BED_Y + .2
 const masonryHeight = MAIN_Y - .02 - masonryBottom
+export function canalWallV(y) {
+  return (y - masonryBottom) / masonryHeight
+}
+
 function canalMasonry() {
   const map = makeWeatheredStoneWallTexture({mossTop: true})
   if (!map.image) return map
   const {width, height} = map.image
   const c = map.image.getContext('2d')
-  const tide = height * (1 - (WATER_Y - masonryBottom) / masonryHeight)
+  const tide = height * (1 - canalWallV(WATER_Y))
   for (let x = 0; x < width; x += 2) {
     const a = x / width * PI * 2
     const high = tide - 53 - 19 * sin(a * 3) - 11 * cos(a * 7) - 7 * sin(a * 37)
@@ -127,7 +131,7 @@ function addTexturedWallFace(objects, home, map, x0, x1, y0, y1, z, normalSignZ 
     const u = normalSignZ > 0 ? uv.getX(i) : 1 - uv.getX(i)
     const y = uv.getY(i) ? T.MathUtils.lerp(y1, endY, u) : y0
     geo.attributes.position.setY(i, y - y0 - h / 2)
-    uv.setXY(i, (x0 + u * w) / 5.2, (y - masonryBottom) / masonryHeight)
+    uv.setXY(i, (x0 + u * w) / WALL_SCALE, canalWallV(y))
   }
   const cloned = map.clone ? map.clone() : map
   cloned.needsUpdate = true
@@ -241,25 +245,6 @@ function makeCanalWaterMaterial(home, coreMinX = -8, coreMaxX = 56) {
         #include <colorspace_fragment>
       }`
   })
-}
-
-function addTiledWetPlane(ground, home, x0, x1, z0, z1, y, map, repeatScale = 3.2, isWalk = true) {
-  const w = x1 - x0, d = z1 - z0
-  if (w <= .01 || d <= .01) return null
-  const geo = new T.PlaneGeometry(w, d)
-  const uv = geo.attributes.uv
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, uv.getX(i) * (w / repeatScale), uv.getY(i) * (d / repeatScale))
-  }
-  const cloned = map.clone ? map.clone() : map
-  cloned.needsUpdate = true
-  cloned.wrapS = cloned.wrapT = T.RepeatWrapping
-  const mat = createWetMaterial(home, cloned, isWalk)
-  const mesh = new T.Mesh(geo, mat)
-  mesh.position.set((x0 + x1) / 2, y, (z0 + z1) / 2)
-  mesh.rotation.x = -PI / 2
-  ground.add(mesh)
-  return mesh
 }
 
 function addRailSegment(obj, x0, x1, z, baseY, height = .92, postColor = iron, topColor = cedarDark) {
@@ -488,7 +473,7 @@ export function createCanal({ground, water, objects, home, layout}) {
 
   // 2. South Bank Waterfront Promenade (Z in [33.6, 40.0], y = -2.4m, 1.0m above water!)
   obj.spanBox(westMinX, eastMaxX, -3.18, 36.8, 1.56, 6.4, 0x1a2232)
-  addTiledWetPlane(ground, home, westMinX, eastMaxX, CANAL_Z1, 40.0, RIVER_Y + .005, stoneTex, 5.6, true)
+  addTiledWetPlane(ground, home, westMinX, eastMaxX, CANAL_Z1, 40.0, RIVER_Y + .005, stoneTex)
   // Dark iron waterside railing along Z = 33.75 (open cleanly at Bridge 1 & Bridge 2)
   const bankRails = [
     [westMinX + .15, BRIDGE1_X0],
@@ -574,7 +559,7 @@ export function createCanal({ground, water, objects, home, layout}) {
   obj.box((WEST_LANDING_X0 + WEST_LANDING_X1) / 2, (BED_Y + MAIN_Y) / 2, 25.4,
     WEST_LANDING_X1 - WEST_LANDING_X0, MAIN_Y - BED_Y, 2.8, stoneDark)
   addTexturedWallFace(objects, home, wallTex, WEST_LANDING_X0, WEST_LANDING_X1, BED_Y + .2, MAIN_Y - .02, 26.81, 1)
-  addTiledWetPlane(ground, home, WEST_LANDING_X0, WEST_LANDING_X1, 24.0, 26.8, MAIN_Y + .005, stoneTex, 5.6, true)
+  addTiledWetPlane(ground, home, WEST_LANDING_X0, WEST_LANDING_X1, 24.0, 26.8, MAIN_Y + .005, stoneTex)
   addRailSegment(obj, WEST_LANDING_X0, WEST_LANDING_X1, 26.75, MAIN_Y, .92, iron, cedarDark)
   addZRailSegment(obj, WEST_LANDING_X1 - .06, 24.0, 26.75, MAIN_Y, .92, iron, cedarDark)
 
@@ -614,7 +599,7 @@ export function createCanal({ground, water, objects, home, layout}) {
   // Bridge 1 North Pier (X in [-5.0, -1.4], Z in [24.2, 26.8], y = -2.4m)
   obj.box((WEST_PIER_X0 + WEST_STAIR_X0) / 2, (BED_Y + RIVER_Y) / 2, 25.5,
     WEST_STAIR_X0 - WEST_PIER_X0, RIVER_Y - BED_Y, 2.6, stoneDark)
-  addTiledWetPlane(ground, home, WEST_PIER_X0, WEST_STAIR_X0, 24.2, 26.8, RIVER_Y + .005, stoneTex, 5.6, true)
+  addTiledWetPlane(ground, home, WEST_PIER_X0, WEST_STAIR_X0, 24.2, 26.8, RIVER_Y + .005, stoneTex)
   addZRailSegment(obj, WEST_PIER_X0 + .06, 24.2, 26.75, RIVER_Y, .92, iron, iron)
 
   // 4. Compact Wall-Hugging East Ramp (东侧河畔缓坡):
@@ -622,7 +607,7 @@ export function createCanal({ground, water, objects, home, layout}) {
   obj.box((EAST_LANDING_X0 + EAST_LANDING_X1) / 2, (BED_Y + MAIN_Y) / 2, 25.4,
     EAST_LANDING_X1 - EAST_LANDING_X0, MAIN_Y - BED_Y, 2.8, stoneDark)
   addTexturedWallFace(objects, home, wallTex, EAST_LANDING_X0, EAST_LANDING_X1, BED_Y + .2, MAIN_Y - .02, 26.81, 1)
-  addTiledWetPlane(ground, home, EAST_LANDING_X0, EAST_LANDING_X1, 24.0, 26.8, MAIN_Y + .005, stoneTex, 5.6, true)
+  addTiledWetPlane(ground, home, EAST_LANDING_X0, EAST_LANDING_X1, 24.0, 26.8, MAIN_Y + .005, stoneTex)
   addRailSegment(obj, EAST_LANDING_X0, EAST_LANDING_X1, 26.75, MAIN_Y, .92, iron, cedarDark)
   addZRailSegment(obj, EAST_LANDING_X0 + .06, 24.0, 26.75, MAIN_Y, .92, iron, cedarDark)
 
@@ -641,18 +626,11 @@ export function createCanal({ground, water, objects, home, layout}) {
     obj.box(bx, BED_Y + h / 2, 25.5, eastRun / 8 + .04, h, 2.58, stoneDark)
   }
   // Continuous sloped wet cut-stone surface for East Ramp
-  const eastPlaneGeo = new T.PlaneGeometry(eastLen, 2.6)
-  const euv = eastPlaneGeo.attributes.uv
-  for (let i = 0; i < euv.count; i++) euv.setXY(i, euv.getX(i) * (eastLen / 5.6), euv.getY(i) * (2.6 / 5.6))
-  const eastStoneMap = stoneTex.clone ? stoneTex.clone() : stoneTex
-  eastStoneMap.needsUpdate = true
-  eastStoneMap.wrapS = eastStoneMap.wrapT = T.RepeatWrapping
-  const eastRampMesh = new T.Mesh(eastPlaneGeo, createWetMaterial(home, eastStoneMap, true, {sloped: true}))
-  eastRampMesh.position.set(eastMidX, eastMidY + .008, 25.5)
-  eastRampMesh.rotation.order = 'ZYX'
-  eastRampMesh.rotation.z = eastAngle
-  eastRampMesh.rotation.x = -PI / 2
-  ground.add(eastRampMesh)
+  const eastRampMesh=addTiledWetPlane(ground,home,EAST_LANDING_X1,EAST_RAMP_X1,24.2,26.8,eastMidY+.008,stoneTex)
+  eastRampMesh.scale.x=eastLen/eastRun
+  eastRampMesh.rotation.order='ZYX'
+  eastRampMesh.rotation.z=eastAngle
+  eastRampMesh.material.uniforms.sloped.value=1
   // Sloped waterside handrail + warm wall-side footlights
   obj.box(eastMidX, eastMidY + .92, 26.75, eastLen, .065, .07, cedarDark, 0, 0, eastAngle)
   obj.box(eastMidX, eastMidY + .48, 26.75, eastLen, .04, .045, iron, 0, 0, eastAngle)
@@ -675,7 +653,7 @@ export function createCanal({ground, water, objects, home, layout}) {
   // Bridge 2 North Pier (X in [50.6, 54.6], Z in [24.2, 26.8], y = -2.4m)
   obj.box((EAST_RAMP_X1 + EAST_PIER_X1) / 2, (BED_Y + RIVER_Y) / 2, 25.5,
     EAST_PIER_X1 - EAST_RAMP_X1, RIVER_Y - BED_Y, 2.6, stoneDark)
-  addTiledWetPlane(ground, home, EAST_RAMP_X1, EAST_PIER_X1, 24.2, 26.8, RIVER_Y + .005, stoneTex, 5.6, true)
+  addTiledWetPlane(ground, home, EAST_RAMP_X1, EAST_PIER_X1, 24.2, 26.8, RIVER_Y + .005, stoneTex)
   addZRailSegment(obj, EAST_PIER_X1 - .06, 24.2, 26.75, RIVER_Y, .92, iron, iron)
 
   // 5. Bridge 1: 1 号复古石拱桥 (X in [-4.8, -1.4], Z in [26.8, 33.8], arch crest y = -1.80m -> 1.60m clear above -3.4m water!)
@@ -710,16 +688,9 @@ export function createCanal({ground, water, objects, home, layout}) {
       })
     }
     // Wet cut-stone walking deck surface
-    const deckGeo = new T.PlaneGeometry(b1W - .48, len)
-    const duv = deckGeo.attributes.uv
-    for (let i = 0; i < duv.count; i++) duv.setXY(i, duv.getX(i) * ((b1W - .48) / 5.6), duv.getY(i) * (len / 5.6))
-    const dMap = stoneTex.clone ? stoneTex.clone() : stoneTex
-    dMap.needsUpdate = true
-    dMap.wrapS = dMap.wrapT = T.RepeatWrapping
-    const deckMesh = new T.Mesh(deckGeo, createWetMaterial(home, dMap, true))
-    deckMesh.position.set(b1CX, my + .01, mz)
-    deckMesh.rotation.x = -PI / 2 + ang
-    ground.add(deckMesh)
+    const deckMesh=addTiledWetPlane(ground,home,BRIDGE1_X0+.24,BRIDGE1_X1-.24,z0,z1,my+.01,stoneTex)
+    deckMesh.scale.y=len/dz
+    deckMesh.rotation.x+=ang
   }
 
   // Smooth continuous semicircular stone barrel vault + beveled voussoir rings & spandrels

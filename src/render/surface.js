@@ -138,7 +138,7 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         varying vec4 original;
       #endif
       flat varying float kind;
-      varying vec3 pigment,world,norm,localMetres;
+      varying vec3 pigment,world,norm,stepCoord;
       #ifdef STONE_WALL
         varying vec2 wallUV;
       #endif
@@ -158,7 +158,8 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
           }
           point=instanceMatrix*point;
           vec3 size=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
-          localMetres=(.5-position)*size;
+          // X counts whole slabs across the step, YZ measure depth below the lip in metres.
+          stepCoord=(.5-position)*vec3(max(1.,floor(size.x/.8+.5)),size.yz);
         #elif defined(PARAMETRIC)
           kind=aSurface;
           pigment=aColor;
@@ -166,16 +167,16 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
           vGrain=aMeta.y;
           swayWeight=aMeta.z;
           plantUV=vec3(uv,aMeta.w);
-          localMetres=vec3(0.);
+          stepCoord=vec3(0.);
         #elif defined(CORNER)
           kind=9.;
           pigment=unlit.rgb;
           original=vec4(color,unlit.a);
-          localMetres=vec3(0.);
+          stepCoord=vec3(0.);
         #else
           kind=0.;
           pigment=vec3(1.);
-          localMetres=vec3(0.);
+          stepCoord=vec3(0.);
         #endif
         #include <defaultnormal_vertex>
         norm=inverseTransformDirection(transformedNormal,viewMatrix);
@@ -210,7 +211,7 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
       ${sunShadow}
       ${probeGLSL}
       flat varying float kind;
-      varying vec3 pigment,world,norm,localMetres;
+      varying vec3 pigment,world,norm,stepCoord;
       #ifdef STONE_WALL
         varying vec2 wallUV;
       #endif
@@ -283,16 +284,21 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
           #endif
           if(kind==1.){
             // Keep slab joints continuous from the tread over the front bevel.
-            float tile=world.x*1.24+floor((world.y+localMetres.y)*5.238+.5)*.42;
+            float row=floor((world.y+stepCoord.y)*(22./4.2)+.5);
+            #ifdef USE_INSTANCING
+              float tile=stepCoord.x+.5*mod(row+1.,2.);
+            #else
+              float tile=world.x*1.25;
+            #endif
             float width=clamp(fwidth(tile)*.55,.001,.08);
             float joint=abs(fract(tile+.5)-.5);
             float seam=smoothstep(.005,.011+width,joint);
             albedo*=.49+.51*seam;
-            albedo*=.90+.18*hash(vec2(floor(tile+.5),floor((world.y+localMetres.y)*5.24+.5)));
-            float lip=n.y>.6?localMetres.z:localMetres.y;
+            albedo*=.90+.18*hash(vec2(floor(tile),row));
+            float lip=n.y>.6?stepCoord.z:stepCoord.y;
             edge=1.-smoothstep(.002,.019+width,lip);
-            if(n.y>.6)albedo*=1.-.27*smoothstep(.54,.733,localMetres.z);
-            else albedo*=mix(.48,1.,smoothstep(.01,.18,localMetres.y));
+            if(n.y>.6)albedo*=1.-.27*smoothstep(.54,.733,stepCoord.z);
+            else albedo*=mix(.48,1.,smoothstep(.01,.18,stepCoord.y));
             albedo*=1.+edge*.36;
             bumpH=mix(bumpH-.45,bumpH,seam);
             bumpStrength=.012;

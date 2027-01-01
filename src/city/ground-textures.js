@@ -2,6 +2,29 @@ import * as T from 'three'
 
 const {PI, floor, round} = Math
 
+// Metres per repeat across adjoining meshes.
+export const STONE_SCALE=5.8, SIDEWALK_SCALE=4.4, WALL_SCALE=5.2
+
+// Wet surfaces sample raw UVs. Project before rotating the plane onto the ground.
+export function tilePlane(geometry, x, z, scale) {
+  const {position, uv} = geometry.attributes
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, (x + position.getX(i)) / scale, (position.getY(i) - z) / scale)
+  }
+}
+
+// Shop canvases include painted light pools, but their joints must follow the street UVs.
+let hillPavers, mainPavers
+export function sidewalkPattern(c, {x=0, z=0, cos=1, frontage}={}) {
+  const hill = frontage === 'stone'
+  const tile = hill ? (hillPavers ??= makeAshlarFlagstoneTexture().image)
+                    : (mainPavers ??= makeConcreteSidewalkTexture().image)
+  const pattern = c.createPattern(tile, 'repeat')
+  const scale = cos * (hill ? STONE_SCALE : SIDEWALK_SCALE) / tile.width
+  pattern.setTransform({a:scale, d:scale, e:-cos*x, f:-cos*z})
+  return pattern
+}
+
 // Unified rainy-night palette sampled from the Tsukimizaka concept renders
 // (overview, slope, canal) to eliminate pale-blue/purple-blue surface drift.
 export const GROUND_PALETTE = Object.freeze({

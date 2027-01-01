@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {createBatches, palette} from '../render/instances.js'
 import {createMeshBuilder} from '../render/mesh-builder.js'
-import {GROUND_PALETTE, makeAshlarFlagstoneTexture, makeTactilePavingTexture} from './ground-textures.js'
+import {GROUND_PALETTE, tilePlane, makeAshlarFlagstoneTexture, makeTactilePavingTexture} from './ground-textures.js'
 import {createWetMaterial} from './wet-shader.js'
 
 export const SEASIDE_PLATFORM = Object.freeze({minX:-23.95, maxX:-19.04, minZ:-31, maxZ:1, topY:.155})
@@ -57,17 +57,14 @@ export function createSeasideStation({ground,objects,home,signMat}){
     group.add(mesh)
     return mesh
   }
-  function paving(material,x,y,w,spacing){
-    const tile=plane(ground,material,x,y,mid,w,run,-Math.PI/2)
-    const uv=tile.geometry.attributes.uv
-    for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*w/spacing,uv.getY(i)*run/spacing)
-  }
   const x=(p.minX+p.maxX)/2
   box(x,-.15,mid,width,.596,run,stone)
-  paving(createWetMaterial(home,makeAshlarFlagstoneTexture({tone:'plaza'}),true),x,p.topY,width,4.8)
+  const floor=plane(ground,createWetMaterial(home,makeAshlarFlagstoneTexture({tone:'plaza'}),true),x,p.topY,mid,width,run,-Math.PI/2)
+  tilePlane(floor.geometry,x,mid,4.8)
   // The wet pavement shader desaturates bright markings to white in sunlight.
   const studs=new T.MeshBasicMaterial({map:makeTactilePavingTexture(),polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})
-  paving(studs,-19.85,p.topY+.004,.32,.64)
+  studs.map.repeat.set(.32/.64,run/.64)
+  plane(ground,studs,-19.85,p.topY+.004,mid,.32,run,-Math.PI/2)
   box(-19.28,p.topY,mid,.09,.012,run,cream)
   for(let z=p.minZ+.5;z<p.maxZ;z++)box(-19.13,.102,z,.18,.123,.988,0xa8aea7)
   // Keep the yellow studs continuous and the centre clear for alighting.

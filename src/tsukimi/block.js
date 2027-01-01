@@ -2,7 +2,7 @@ import {openStore} from './store.js'
 import {diffusers} from './shelves.js'
 import {nightSky} from '../city/night.js'
 import {wetShader, createWetMaterial} from '../city/wet-shader.js'
-import {GROUND_PALETTE} from '../city/ground-textures.js'
+import {GROUND_PALETTE,sidewalkPattern} from '../city/ground-textures.js'
 import {CURB} from '../city/layout.js'
 import {cityBike} from './bike.js'
 import {vending} from './vending.js'
@@ -319,8 +319,8 @@ export function createHomeBlock(scene,{storageBackend,environment,sharedStreet=f
   })
   box(-1.65,.075,-2.18,12.7,.15,11.64,0x374052,true)
   surface(-1.65,.159,-2.18,12.7,11.64,1,c=>{
-    rect(c,GROUND_PALETTE.sidewalk,-8,-8,13,12)
-    for(let j=-10;j<6;j++)for(let i=-10;i<7;i++){
+    rect(c,sharedStreet?sidewalkPattern(c):GROUND_PALETTE.sidewalk,-8,-8,13,12)
+    if(!sharedStreet)for(let j=-10;j<6;j++)for(let i=-10;i<7;i++){
       rect(c,'#1b223255',i*.8,j*.8,.8,.018)
       rect(c,'#1b223255',i*.8,j*.8,.018,.8)
       rect(c,pick(['#2b33443c','#4752662a','#2f384a34']),i*.8+.018,j*.8+.018,.782,.782)

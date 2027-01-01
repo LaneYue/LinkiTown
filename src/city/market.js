@@ -8,7 +8,7 @@ import {createForecourt} from './forecourt.js'
 import {createMeshBuilder} from '../render/mesh-builder.js'
 import {buildOrganicTree,buildHydrangeaBush,buildGroundcover} from './craft.js'
 import {cedarSeat} from './hill-garden.js'
-import {makeAshlarFlagstoneTexture,makeWetAsphaltTexture} from './ground-textures.js'
+import {makeAshlarFlagstoneTexture,makeWetAsphaltTexture,STONE_SCALE,tilePlane} from './ground-textures.js'
 import {createWetMaterial} from './wet-shader.js'
 import {addFingerpost} from './signposts.js'
 
@@ -18,8 +18,8 @@ function approach({ground,objects,home},width){
   // A wider legacy street tapers before the island, independently of the bend.
   const span=z=>T.MathUtils.lerp(width,EAST_ROAD,T.MathUtils.smoothstep(24-z,0,3.1))
   const pavers=makeAshlarFlagstoneTexture({tone:'plaza'})
-  pavers.repeat.set(6,1.4)
   const walk=new T.Mesh(new T.PlaneGeometry(31.6,7.1),createWetMaterial(home,pavers,true))
+  tilePlane(walk.geometry,0,20.45,STONE_SCALE)
   walk.rotation.x=-Math.PI/2
   walk.position.set(0,.005,20.45)
   const strip=new T.PlaneGeometry(width,7.1,1,28).rotateX(-Math.PI/2)

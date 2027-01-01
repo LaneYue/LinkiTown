@@ -80,8 +80,8 @@ export function createHillside(root,site,home){
         }
       }
     }else{
-      const run=Math.hypot(a-c,end-y),mid=(a+c)/2
-      const ramp=addTiledWetPlane(ground,home,l,r,mid-run/2,mid+run/2,(y+end)/2+.005,stoneMap,4)
+      const ramp=addTiledWetPlane(ground,home,l,r,c,a,(y+end)/2+.005,stoneMap,4.4)
+      ramp.scale.y=Math.hypot(a-c,end-y)/(a-c)
       ramp.rotation.x+=Math.atan2(end-y,a-c)
       ramp.material.uniforms.sloped.value=1
     }

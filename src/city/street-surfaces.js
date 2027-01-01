@@ -3,7 +3,7 @@ import {R} from '../runtime/physics/index.js'
 import {finishes} from '../render/surface.js'
 import {ALLEY_EDGE,CURB,EAST_COL,EAST_CURB,EAST_ROAD,EAST_WALK,HILL_CURB,HILL_ROAD,SIDE,sidewalkBounds} from './layout.js'
 import {SIDEWALK} from './shop.js'
-import {makeHillLaneTexture,makeStreetTexture} from './ground-textures.js'
+import {makeHillLaneTexture,makeStreetTexture,STONE_SCALE,SIDEWALK_SCALE} from './ground-textures.js'
 import {createWetMaterial} from './wet-shader.js'
 
 const lip=.012,half=SIDE/2,roadSpan=SIDE-2*CURB
@@ -79,7 +79,7 @@ function walkGeometry(sections,row,sign,join,baseY,scale){
     const i=positions.length/3
     const w=curb-join,edge=origin+sign*w
     positions.push(x,baseY+inner,origin,x,baseY+outer,edge,x,baseY-.012,edge)
-    const u=x/scale,v=(sign<0?join+ALLEY_EDGE:0)/scale
+    const u=x/scale,v=-origin/scale
     uv.push(u,v,u,v-sign*w/scale,u,v-sign*w/scale-.04)
     if(!i)continue
     if(w>0)indices.push(i-3,i+1,i)
@@ -168,7 +168,7 @@ export function createStreetSurfaces({ground,home,layout,craft,obj,asphaltTex,si
         const plot=layout.at(col,row),sign=row===north?1:-1
         const sections=hill?hillSections(col,plot,last):mainSections(col,row===north,last)
         const join=!hill&&col===EAST_COL&&plot.empty?EAST_WALK:CURB
-        const geometry=walkGeometry(sections,row,sign,join,baseY,hill?5.6:4.4)
+        const geometry=walkGeometry(sections,row,sign,join,baseY,hill?STONE_SCALE:SIDEWALK_SCALE)
         const mesh=new T.Mesh(geometry,walkway)
         mesh.name='street-walk-'+row+'-'+col
         ground.add(mesh)

@@ -2,7 +2,7 @@ import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {SEASIDE_PLATFORM as platform, STATION_BLOCKS} from './seaside-station.js'
 import {RADIUS} from './shop.js'
-import {makeAshlarFlagstoneTexture, makeWetCedarDeckTexture, GROUND_PALETTE} from './ground-textures.js'
+import {makeAshlarFlagstoneTexture, makeWetCedarDeckTexture, GROUND_PALETTE, tilePlane} from './ground-textures.js'
 import {createWetMaterial} from './wet-shader.js'
 import {R} from '../runtime/physics/index.js'
 
@@ -175,9 +175,9 @@ export function stationAccess(obj,ground,home,objects=ground){
   // Put the cedar bay outside the through route. Wet materials sample raw UVs.
   function patch(left,right,start,end,tile){
     const part=new T.PlaneGeometry(right-left,end-start)
-    const uv=part.attributes.uv
-    for(let i=0;i<uv.count;i++)uv.setXY(i,(left+uv.getX(i)*(right-left))/tile,(uv.getY(i)*(end-start)-end)/tile)
-    return part.rotateX(-Math.PI/2).translate((left+right)/2,road+.012,(start+end)/2)
+    const x=(left+right)/2,z=(start+end)/2
+    tilePlane(part,x,z,tile)
+    return part.rotateX(-Math.PI/2).translate(x,road+.012,z)
   }
   const edge=-22.1,begin=benchZ-2.7,end=benchZ+2.7
   const walk=new T.Mesh(mergeGeometries([

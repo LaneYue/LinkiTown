@@ -9,7 +9,7 @@ import {createStreetSurfaces} from './street-surfaces.js'
 import {RADIUS,SIDEWALK} from './shop.js'
 import {createWetMaterial} from './wet-shader.js'
 import {
-  GROUND_PALETTE,
+  GROUND_PALETTE, STONE_SCALE, SIDEWALK_SCALE, WALL_SCALE, tilePlane,
   makeAshlarFlagstoneTexture,
   makeWeatheredStoneWallTexture,
   makeWetCedarDeckTexture,
@@ -144,19 +144,17 @@ function catenary(parent, a, b, sag, radius, material) {
   parent.add(new T.Mesh(new T.TubeGeometry(curve, 16, radius, 5, false), material))
 }
 
-export function addTiledWetPlane(ground, home, x0, x1, z0, z1, y, map, repeatScale = 5.8, isWalk = true) {
+export function addTiledWetPlane(ground, home, x0, x1, z0, z1, y, map, repeatScale = STONE_SCALE, isWalk = true) {
   const w = x1 - x0, d = z1 - z0
   if (w <= .01 || d <= .01) return null
   const geo = new T.PlaneGeometry(w, d)
-  const uv = geo.attributes.uv
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, uv.getX(i) * (w / repeatScale), uv.getY(i) * (d / repeatScale))
-  }
+  const x=(x0+x1)/2, z=(z0+z1)/2
+  tilePlane(geo,x,z,repeatScale)
   const cloned = map.clone ? map.clone() : map
   cloned.needsUpdate = true
   cloned.wrapS = cloned.wrapT = T.RepeatWrapping
   const mesh = new T.Mesh(geo, createWetMaterial(home, cloned, isWalk))
-  mesh.position.set((x0 + x1) / 2, y, (z0 + z1) / 2)
+  mesh.position.set(x, y, z)
   mesh.rotation.x = -PI / 2
   ground.add(mesh)
   return mesh
@@ -186,16 +184,30 @@ function addZRailSegment(obj, x, z0, z1, baseY, height = .92, postColor = ink, t
   }
 }
 
-function addRetainingSideFace(objects, wallFaceMat, x, z0, z1, y0, y1, normalSignX) {
-  const d = z1 - z0, h = y1 - y0
-  if (d <= .1 || h <= .1) return
-  const geo = new T.PlaneGeometry(d, h)
-  const uv = geo.attributes.uv
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (d / 5.5), uv.getY(i) * (h / 2.4))
-  const mesh = new T.Mesh(geo, wallFaceMat)
-  mesh.position.set(x, (y0 + y1) / 2, (z0 + z1) / 2)
-  mesh.rotation.y = normalSignX > 0 ? PI / 2 : -PI / 2
-  objects.add(mesh)
+// Land whole courses against the underside of each coping.
+const ledgeY=2.12-.07, copingY=HILL_Y-.02-.07
+export function hillWallV(y){
+  return (y-ledgeY)/(copingY-ledgeY)
+}
+
+// Unfold the front and both returns as one strip.
+function retainingTier(x0,x1,left,right,y0,y1,z0,z1){
+  const strip=new T.PlaneGeometry(1,1,1+Number(left)+Number(right),1)
+  const {position,uv}=strip.attributes
+  let i=0
+  for(const [y,z] of [[y1,z1],[y0,z0]]){
+    const point=(x,depth,u)=>{
+      position.setXYZ(i,x,y,depth)
+      uv.setXY(i++,u/WALL_SCALE,hillWallV(y))
+    }
+    if(left)point(x0,-24,x0-(24+z))
+    point(x0,z,x0)
+    point(x1,z,x1)
+    if(right)point(x1,-24,x1+(24+z))
+  }
+  const face=strip.toNonIndexed()
+  face.computeVertexNormals()
+  return face
 }
 
 function addHydrangeaBush(craft, x, y, z, radius = .65, seed = 1) {
@@ -471,17 +483,12 @@ function stairRail(craft, obj, x, profile, material) {
   }
 }
 
-function stairTrim(obj, x, y, z, width, depth, index) {
+function stairTrim(obj, x, y, z, width, depth) {
   const front = z+depth/2
   for (const side of [-1,1]) {
     const px = x+side*(width/2-.24)
     obj.box(px,y-.075,front+.008,.268,.068,.026,ink)
     obj.box(px,y-.074,front+.023,.205,.025,.009,warmLed)
-  }
-  const stones = Math.ceil(width)
-  for (let i = 1; i < stones; i++) {
-    const joint = x-width/2+(i-(index%2)*.5)*width/stones
-    obj.box(joint,y+.001,z,.009,.003,depth-.09,stoneDark)
   }
   obj.box(x,y+.002,front-.082,width-.16,.004,.023,0x273043)
 }
@@ -584,7 +591,7 @@ export function createTerrain({ground, objects, home, layout, streetPosts=[]}) {
       if (!layout.hillStreet) addTiledWetPlane(ground, home, cx0, cx1, -44.36, -40.0, HILL_Y + .005, stoneDarkTex, 5.6, false)
       // Raised Kamakura stone pad (Z in [-56, -44.36])
       obj.box(col * SIDE, (HILL_Y + SIDEWALK - .8) / 2, -50.18, SIDE, HILL_Y + SIDEWALK + .8, 11.64, stoneDark)
-      addTiledWetPlane(ground, home, cx0, cx1, -56.0, -44.36, HILL_Y + SIDEWALK, stoneLightTex, 6.0, true)
+      addTiledWetPlane(ground, home, cx0, cx1, -56.0, -44.36, HILL_Y + SIDEWALK, stoneLightTex)
       if (!layout.hillStreet) obj.box(col * SIDE, HILL_Y + .125, -44.45, SIDE - .04, .21, .18, stoneLight)
       if (!layout.hillStreet) obj.box(col * SIDE, HILL_Y + .17, -44.57, SIDE - .04, .06, .06, cedarDark)
     }
@@ -595,7 +602,7 @@ export function createTerrain({ground, objects, home, layout, streetPosts=[]}) {
       if (!layout.hillStreet) addTiledWetPlane(ground, home, cx0, cx1, -40.0, -35.64, HILL_Y + .005, stoneDarkTex, 5.6, false)
       if (!southCell.landmark) {
         obj.box(col * SIDE, (HILL_Y + SIDEWALK - .8) / 2, -29.82, SIDE, HILL_Y + SIDEWALK + .8, 11.64, stoneDark)
-        addTiledWetPlane(ground, home, cx0, cx1, -35.64, -24.0, HILL_Y + SIDEWALK, stoneLightTex, 6.0, true)
+        addTiledWetPlane(ground, home, cx0, cx1, -35.64, -24.0, HILL_Y + SIDEWALK, stoneLightTex)
         if (!layout.hillStreet) obj.box(col * SIDE, HILL_Y + .125, -35.55, SIDE - .04, .21, .18, stoneLight)
         if (!layout.hillStreet) obj.box(col * SIDE, HILL_Y + .17, -35.43, SIDE - .04, .06, .06, cedarDark)
       }
@@ -604,7 +611,7 @@ export function createTerrain({ground, objects, home, layout, streetPosts=[]}) {
 
   // (0, -2) 坂顶广场 (X in [-8, 8], Z in [-35.64, -24.0])
   obj.box(0, (HILL_Y - .8) / 2, -29.82, SIDE, HILL_Y + .8, 11.64, stoneDark)
-  addTiledWetPlane(ground, home, -8.0, 8.0, -35.64, -24.0, HILL_Y + .005, stoneLightTex, 5.8, true)
+  addTiledWetPlane(ground, home, -8.0, 8.0, -35.64, -24.0, HILL_Y + .005, stoneLightTex)
   for (const bz of [-33.2, -30.0, -26.8]) {
     craft.withFrame({x: -7.15, y: HILL_Y, z: bz}, () => {
       craft.lathe([
@@ -625,8 +632,8 @@ export function createTerrain({ground, objects, home, layout, streetPosts=[]}) {
 
   // West Hillside Garden (X in [-8.0, 2.95], Z in [-24.0, -12.0], y = +4.2m) directly behind 月見マート
   obj.box((-8.0 + 2.95) / 2, (HILL_Y - .8) / 2, -18.0, 10.95, HILL_Y + .8, 12.0, stoneDark)
-  addTiledWetPlane(ground, home, -8.0, 2.95, -24.0, CLIFF_Z, HILL_Y + .005, stoneLightTex, 5.8, true)
-  obj.spanZBox(2.92, HILL_Y - .02, -24.0, CLIFF_Z, .22, .12, stoneLight)
+  addTiledWetPlane(ground, home, -8.0, 2.95, -24.0, CLIFF_Z, HILL_Y + .005, stoneLightTex)
+  obj.spanZBox(2.92, HILL_Y - .02, -24.0, CLIFF_Z, .22, .14, stoneLight)
   addRailSegment(obj, westMinX + .15, 2.95, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
   addZRailSegment(obj, 2.95, -24.0, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
   addHillsideTree(craft, -6.2, HILL_Y, -16.2, 4.3, 11)
@@ -639,10 +646,10 @@ export function createTerrain({ground, objects, home, layout, streetPosts=[]}) {
   // (1, -2) + Extended Center Overlook Terrace「月见展望台」(X in [9.4, 24.4], Z in [-35.64, -12.0], y = +4.2m)
   obj.box(16, (HILL_Y - .8) / 2, -29.82, SIDE, HILL_Y + .8, 11.64, stoneDark)
   obj.box((9.4 + 24.4) / 2, (HILL_Y - .8) / 2, -18.0, 15.0, HILL_Y + .8, 12.0, stoneDark)
-  obj.spanZBox(9.45, HILL_Y - .02, -24.0, CLIFF_Z, .22, .12, stoneLight)
-  addTiledWetPlane(ground, home, 8.0, 24.0, -35.64, -31.0, HILL_Y + .005, stoneLightTex, 5.8, true)
+  obj.spanZBox(9.45, HILL_Y - .02, -24.0, CLIFF_Z, .22, .14, stoneLight)
+  addTiledWetPlane(ground, home, 8.0, 24.0, -35.64, -31.0, HILL_Y + .005, stoneLightTex)
   // Left stone transition receiving Tsukimizaka's top road edge (X in [8.0, 9.4], Z in [-31.0, -24.0])
-  addTiledWetPlane(ground, home, 8.0, 9.4, -31.0, -24.0, HILL_Y + .005, stoneLightTex, 5.8, true)
+  addTiledWetPlane(ground, home, 8.0, 9.4, -31.0, -24.0, HILL_Y + .005, stoneLightTex)
   // Continuous Warm Cedar Wooden Observation Deck extending all the way out to cliff edge Z = -12.0!
   obj.spanZBox(16.9, HILL_Y - .06, -31.0, CLIFF_Z, 15.0, .14, cedarDark)
   addTiledWetPlane(ground, home, 9.4, 24.4, -31.0, CLIFF_Z, HILL_Y + .025, cedarTex, 3.2, true)
@@ -687,8 +694,8 @@ export function createTerrain({ground, objects, home, layout, streetPosts=[]}) {
 
   // East Hillside Garden (X in [24.4, 40.25], Z in [-24.0, -12.0], y = +4.2m) directly behind 月見鳥
   obj.spanBox(24.4, 40.25, (HILL_Y - .8) / 2, -18.0, HILL_Y + .8, 12.0, stoneDark)
-  addTiledWetPlane(ground, home, 24.4, 40.25, -24.0, CLIFF_Z, HILL_Y + .005, stoneLightTex, 5.8, true)
-  obj.spanZBox(40.2, HILL_Y - .02, -24.0, CLIFF_Z, .22, .12, stoneLight)
+  addTiledWetPlane(ground, home, 24.4, 40.25, -24.0, CLIFF_Z, HILL_Y + .005, stoneLightTex)
+  obj.spanZBox(40.2, HILL_Y - .02, -24.0, CLIFF_Z, .22, .14, stoneLight)
   addRailSegment(obj, 24.45, 40.25, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
   addZRailSegment(obj, 40.25, -24.0, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
   // Beveled stepping stone path linking 月见展望台 smoothly east toward hill-s2 & 小稻荷鸟居
@@ -713,11 +720,11 @@ export function createTerrain({ground, objects, home, layout, streetPosts=[]}) {
 
   // (3, -2) 小稻荷鸟居出口 (X in [40, 56], Z in [-35.64, -24.0]) + Far East Terrace (X in [44.75, eastMaxX], Z in [-24.0, -12.0])
   obj.box(48, (HILL_Y - .8) / 2, -29.82, SIDE, HILL_Y + .8, 11.64, stoneDark)
-  addTiledWetPlane(ground, home, 40.0, 56.0, -35.64, -24.0, HILL_Y + .005, stoneLightTex, 5.8, true)
+  addTiledWetPlane(ground, home, 40.0, 56.0, -35.64, -24.0, HILL_Y + .005, stoneLightTex)
   // Far East Terrace garden beside the top of 石阶横丁
   obj.spanBox(44.75, eastMaxX, (HILL_Y - .8) / 2, -18.0, HILL_Y + .8, 12.0, stoneDark)
-  addTiledWetPlane(ground, home, 44.75, eastMaxX, -24.0, CLIFF_Z, HILL_Y + .005, stoneLightTex, 5.8, true)
-  obj.spanZBox(44.8, HILL_Y - .02, -24.0, CLIFF_Z, .22, .12, stoneLight)
+  addTiledWetPlane(ground, home, 44.75, eastMaxX, -24.0, CLIFF_Z, HILL_Y + .005, stoneLightTex)
+  obj.spanZBox(44.8, HILL_Y - .02, -24.0, CLIFF_Z, .22, .14, stoneLight)
   addRailSegment(obj, 44.75, eastMaxX - .15, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
   addZRailSegment(obj, 44.75, -24.0, CLIFF_Z - .05, HILL_Y, .92, ink, cedar)
   hillsideBed(craft,46.3,HILL_Y,-17,2.04,4.27,5.2,-.65,469)
@@ -837,7 +844,7 @@ export function createTerrain({ground, objects, home, layout, streetPosts=[]}) {
     const baseH = max(.1, topY - treadH + .64)
     obj.box(sideCX, -.6 + baseH / 2, cz, sideW - .02, baseH, sideTread + .01, stoneDark)
     obj.step(sideCX, topY - treadH / 2, cz, sideW, treadH, sideTread + .02, i % 2 ? stoneMid : stoneLight, 0, 0, 0, finishes.step)
-    stairTrim(obj,sideCX,topY,cz,sideW,sideTread,i)
+    stairTrim(obj,sideCX,topY,cz,sideW,sideTread)
   }
   // West stone cheek wall & dark angled handrail along side staircase
   obj.box(SLOPE_STAIR_X0 - .1, HILL_Y / 2 + .35, -16.1, .22, .85, slopeLen, stoneDark, slopeAngle, 0, 0)
@@ -854,7 +861,7 @@ export function createTerrain({ground, objects, home, layout, streetPosts=[]}) {
         const z=z0-(i+.5)*run, y=y0+(i+1)*(y1-y0)/count
         obj.box(alleyCX, y/2-.4, z, alleyW-.02,y+.4,run+.01,stoneDark)
         obj.step(alleyCX,y-.105,z,alleyW,.21,run+.02,i%2?stoneMid:mossStone,0,0,0,finishes.step)
-        stairTrim(obj,alleyCX,y,z,alleyW,run,i)
+        stairTrim(obj,alleyCX,y,z,alleyW,run)
       }
     }else{
       obj.box(alleyCX,y0/2-.25,gateZ,alleyW,y0+.48,z0-z1,stoneDark)
@@ -925,14 +932,10 @@ export function createTerrain({ground, objects, home, layout, streetPosts=[]}) {
   for (const [spanIdx, [x0, x1]] of wallSpans.entries()) {
     const w = x1 - x0
     if (w <= .2) continue
-    const cx = (x0 + x1) / 2
 
-    // Wrap each open end in masonry, right up to both courses of coping.
     for (const [edge, dir] of [[x0,-1],[x1,1]]) {
       if (edge === westMinX || edge === eastMaxX) continue
       const x = edge + dir*.01
-      addRetainingSideFace(objects, wallFaceMat, x, -24, -10.03, -.4, HILL_Y, dir)
-      addRetainingSideFace(objects, wallFaceMat, x, -10.03, -8.32, -.4, 2.1, dir)
       // Cap the end of each planted ledge. Vines trail over the side return
       // without growing across the handrail or either stair landing.
       const seed=Math.round(x*13)+23
@@ -954,27 +957,14 @@ export function createTerrain({ground, objects, home, layout, streetPosts=[]}) {
       }
     }
 
-    // Lower Battered Cut-Stone Tier (Z = -8.3..-9.9, rising y = -0.8 -> +2.1m)
     obj.spanBox(x0, x1, .65, -9.15, 2.9, 1.6, stoneDark)
-    obj.spanBox(x0, x1, 2.12, -9.1, .14, 1.72, stoneLight)
-    const lowerFaceGeo = new T.PlaneGeometry(w, 2.92)
-    const lfuv = lowerFaceGeo.attributes.uv
-    for (let i = 0; i < lfuv.count; i++) lfuv.setXY(i, lfuv.getX(i) * (w / 6.0), lfuv.getY(i) * 1.05)
-    const lowerFace = new T.Mesh(lowerFaceGeo, wallFaceMat)
-    lowerFace.position.set(cx, .66, -8.314)
-    lowerFace.rotation.x = -.017
-    objects.add(lowerFace)
-
-    // Upper Battered Cut-Stone Tier (Z = -10.1..-11.8, rising y = +2.0 -> +4.2m) + solid lower backing
     obj.spanBox(x0, x1, 1.7, -11.04, 5, 1.92, stoneDark)
-    obj.spanBox(x0, x1, HILL_Y - .02, -11.0, .14, 2, stoneLight)
-    const upperFaceGeo = new T.PlaneGeometry(w, 2.24)
-    const ufuv = upperFaceGeo.attributes.uv
-    for (let i = 0; i < ufuv.count; i++) ufuv.setXY(i, ufuv.getX(i) * (w / 6.0), ufuv.getY(i) * .85)
-    const upperFace = new T.Mesh(upperFaceGeo, wallFaceMat)
-    upperFace.position.set(cx, 3.1, -10.03)
-    upperFace.rotation.x = -.022
-    objects.add(upperFace)
+    const left=x0!==westMinX,right=x1!==eastMaxX
+    const a=left?x0-.01:x0,b=right?x1+.01:x1
+    obj.spanBox(a, b, 2.12, -9.17, .14, 1.86, stoneLight)
+    obj.spanBox(a, b, HILL_Y - .02, -11.0, .14, 2, stoneLight)
+    objects.add(new T.Mesh(retainingTier(a,b,left,right,-.8,ledgeY,-8.29,-8.338),wallFaceMat))
+    objects.add(new T.Mesh(retainingTier(a,b,left,right,ledgeY,copingY,-10.007,-10.052),wallFaceMat))
 
     // Subtle chamfered stone masonry buttress pilaster blocks breaking up long battered retaining faces
     for (let bx = x0 + 2.4; bx < x1 - 1.8; bx += 7.2) {
@@ -1039,14 +1029,14 @@ export function createTerrain({ground, objects, home, layout, streetPosts=[]}) {
       obj.box(col * SIDE, -.36, 0, SIDE, .68, SIDE, 0x171e2d)
       obj.box(col * SIDE, .075, (join - ALLEY_EDGE) / 2, SIDE, .15, join + ALLEY_EDGE, stoneMid)
       addTiledWetPlane(ground, home, cx0, cx1, -8.0, shared ? -ALLEY_EDGE : 8.0, MAIN_Y + .005, asphaltTex, 5.6, false)
-      addTiledWetPlane(ground, home, cx0, cx1, -ALLEY_EDGE, join, SIDEWALK, sidewalkTex, 4.4, true)
+      addTiledWetPlane(ground, home, cx0, cx1, -ALLEY_EDGE, join, SIDEWALK, sidewalkTex, SIDEWALK_SCALE)
       if (!shared) obj.box(col * SIDE, .125, 3.55, SIDE - .04, .207, .18, steel)
     }
     if (sPlot?.empty) {
       obj.box(col * SIDE, -.36, SIDE, SIDE, .68, SIDE, 0x171e2d)
       obj.box(col * SIDE, .075, SIDE - (join - ALLEY_EDGE) / 2, SIDE, .15, join + ALLEY_EDGE, stoneMid)
       addTiledWetPlane(ground, home, cx0, cx1, shared ? SIDE + ALLEY_EDGE : 8.0, 24.0, MAIN_Y + .005, asphaltTex, 5.6, false)
-      addTiledWetPlane(ground, home, cx0, cx1, SIDE - join, SIDE + ALLEY_EDGE, SIDEWALK, sidewalkTex, 4.4, true)
+      addTiledWetPlane(ground, home, cx0, cx1, SIDE - join, SIDE + ALLEY_EDGE, SIDEWALK, sidewalkTex, SIDEWALK_SCALE)
       if (!shared) obj.box(col * SIDE, .125, SIDE - 3.55, SIDE - .04, .207, .18, steel)
     }
     // Extend shared center yellow dashed line along Z = 8.0 for unoccupied east T0 columns
@@ -1079,10 +1069,10 @@ export function createTerrain({ground, objects, home, layout, streetPosts=[]}) {
     if (riverCell?.empty) {
       // Wide wet cut-stone waterfront promenade seamlessly continuing canal south bank (Z in [40.0, 44.36])
       obj.box(col * SIDE, -3.12, 42.18, SIDE, 1.44, 4.36, 0x1a2232)
-      addTiledWetPlane(ground, home, cx0, cx1, 40.0, 44.36, RIVER_Y + .005, waterfrontTex, 5.8, true)
+      addTiledWetPlane(ground, home, cx0, cx1, 40.0, 44.36, RIVER_Y + .005, waterfrontTex)
       // Unclaimed river-* stone courtyard pad (Z in [44.36, 56.0], y = -2.4 + SIDEWALK, base down to -3.85)
       obj.box(col * SIDE, -3.04, 50.18, SIDE, 1.6, 11.64, stoneDark)
-      addTiledWetPlane(ground, home, cx0, cx1, 44.36, 56.0, RIVER_Y + SIDEWALK, waterfrontTex, 5.8, true)
+      addTiledWetPlane(ground, home, cx0, cx1, 44.36, 56.0, RIVER_Y + SIDEWALK, waterfrontTex)
       // Leave a flush entrance at the promenade. The pond also opens onto the pavilion.
       for(const [l,r] of col===2?[[-7.98,-1.1],[1.1,3.31],[5.69,7.98]]:[[-7.98,-1.5],[1.5,7.98]])
         obj.box(col*SIDE+(l+r)/2,RIVER_Y+.125,44.45,r-l,.207,.22,stoneMid)
