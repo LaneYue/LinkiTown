@@ -1,4 +1,7 @@
 import * as T from 'three'
+import {createHeadland} from './headland.js'
+import {createMarket} from './market.js'
+import {createHillside} from './hillside.js'
 import {mountShop, disposeTree, RADIUS, SIDE} from './shop.js'
 import {makeScenery,makeVacantLand} from './scenery.js'
 import {registerBuilding} from '../render/buildings.js'
@@ -10,7 +13,7 @@ import {createInfill} from './infill.js'
 import {createHorizon} from './horizon.js'
 import {createWorldRain} from './rain.js'
 import {createSignposts} from './signposts.js'
-import {cellAt,createLayout,toLocal} from './layout.js'
+import {cellAt,createLayout,toLocal,EAST_WALK,HILL_CURB} from './layout.js'
 import {createWorld} from '../runtime/world/index.js'
 
 // Legacy single-row API. Use layout.atWorld(x,z) to resolve an actual address.
@@ -40,7 +43,7 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     if(!holding&&index>=0)carriers.splice(index,1)
   }
   let vacant,fabricGround,terrain,terrainGround,canal,canalGround,canalWater
-  let train,trainGround,infill,infillGround,horizon,horizonGround,worldRain,worldRainRoot,signposts
+  let train,trainGround,infill,infillGround,horizon,horizonGround,market,hillside,worldRain,worldRainRoot,signposts
   let lastRainTime=-1,throttledCount=0
   function removeTenant(tile){
     trackCarrier(tile,false)
@@ -69,7 +72,6 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
       disposeTree(scope.root)
     })
     const block=(x,z,w,d)=>walls.push({x,z,w:w/2+RADIUS,d:d/2+RADIUS})
-    tile.rain=makeScenery({ground,objects,home,meta,plot,block,alleys:layout.alleys,worldRain:layout.terraced})
     try{
       const announce=text=>{if(lot===current.lot)home.store.announce(text)}
       tile.shop=mountShop(meta,entry.factory(),announce,{},checkout,{
@@ -78,11 +80,25 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
         onCarrier:()=>trackCarrier(tile,!!tile.shop?.heldItem),
         openMenu:home.openMenu && ((config,signal)=>lot===current.lot && home.openMenu(config,signal))
       })
+      const bounds=new T.Box3().setFromObject(tile.shop.root)
+      if(plot.advance){
+        // Validate in the tenant's own frame first. A revised awning or step
+        // may use some of the margin originally surveyed for this shop.
+        let front=bounds.max.z
+        for(const wall of tile.shop.blocks)front=Math.max(front,wall[3])
+        for(const box of tile.shop.cuboids)front=Math.max(front,box.bounds.max.z)
+        const limit=plot.tier==='hill'?HILL_CURB-2.2:EAST_WALK
+        if(front+plot.advance>limit){
+          plot.advance=Math.max(0,limit-front)
+          home.environment?.probes?.refresh?.()
+        }
+        tile.shop.root.position.z=plot.advance
+      }
       objects.add(tile.shop.root)
       tile.shadows=registerBuilding(tile.shop.root,home.environment)
-      const bounds=new T.Box3().setFromObject(tile.shop.root)
       if(Number.isFinite(bounds.max.y))tile.measuredTopY=bounds.max.y
     }catch(error){failed(tile,error)}
+    tile.rain=makeScenery({ground,objects,home,meta,plot,block,alleys:layout.alleys,worldRain:layout.terraced})
     loaded.set(lot,tile)
   }
   // Keep the actual shops and the road across vacant lots in one scene.
@@ -96,12 +112,13 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
       scope.onDispose(()=>disposeTree(vacant))
       makeVacantLand(vacant,home,layout.gaps)
     })
+    const streetPosts=[]
     world.load('fabric',scope=>{
       fabricGround=new T.Group()
       const fabricObjects=new T.Group()
       scope.root.add(fabricGround,fabricObjects)
       scope.onDispose(()=>{fabricGround=null;disposeTree(scope.root)})
-      makeStreetFabric({ground:fabricGround,objects:fabricObjects,home,layout})
+      makeStreetFabric({ground:fabricGround,objects:fabricObjects,home,layout,streetPosts})
     })
     if(layout.terraced){
       world.load('terrain',scope=>{
@@ -109,7 +126,8 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
         const terrainObjects=new T.Group()
         scope.root.add(terrainGround,terrainObjects)
         scope.onDispose(()=>{terrain=terrainGround=null;disposeTree(scope.root)})
-        terrain=createTerrain({ground:terrainGround,objects:terrainObjects,home,layout})
+        terrain=createTerrain({ground:terrainGround,objects:terrainObjects,home,layout,streetPosts})
+        createHeadland({objects:terrainObjects,home,layout})
       })
       world.load('canal',scope=>{
         canalGround=new T.Group()
@@ -140,10 +158,19 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
         scope.onDispose(()=>{horizon=horizonGround=null;disposeTree(scope.root)})
         horizon=createHorizon({ground:horizonGround,objects:horizonObjects,home,layout})
       })
+      if(layout.market)world.load('market',scope=>{
+        scope.onDispose(()=>{market=null;disposeTree(scope.root)})
+        market=createMarket(scope.root,layout.market,home)
+      })
+      if(layout.hillside)world.load('hillside',scope=>{
+        scope.onDispose(()=>{hillside=null;disposeTree(scope.root)})
+        hillside=createHillside(scope.root,layout.hillside,home)
+      })
       world.load('rain',scope=>{
         worldRainRoot=scope.root
         scope.onDispose(()=>{worldRain=worldRainRoot=null;disposeTree(scope.root)})
-        worldRain=createWorldRain({root:worldRainRoot,layout,loaded,groundHeightAt})
+        const extraRoofs=infill.roofs.concat(market?.roofs??[],hillside?.roofs??[])
+        worldRain=createWorldRain({root:worldRainRoot,layout,loaded,groundHeightAt,extraRoofs})
       })
       world.load('signposts',scope=>{
         const signpostObjects=new T.Group()
@@ -162,12 +189,16 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
   function refreshBuilding(lot){
     loaded.get(lot)?.shadows?.refresh()
   }
-  function canWalk(x,z){
-    if(!Number.isFinite(x) || !Number.isFinite(z))return false
+  function canWalk(x,z,feet){
+    if(!Number.isFinite(x) || !Number.isFinite(z) || world.closed || residents?.blocks(x,z))return false
     const margin=SIDE/2-RADIUS
+    if(market && x>maxX+margin){
+      if(z<layout.market.minZ+RADIUS)return hillside.canWalk(x,z,feet)
+      return market.canWalk(x,z)
+    }
     if(x<minX-margin || x>maxX+margin || z<minZ-margin || z>maxZ+margin)return false
     const plot=layout.atWorld(x,z)
-    if(!plot || world.closed || residents?.blocks(x,z))return false
+    if(!plot)return false
     if(train && !train.canWalk(x,z))return false
     if(infill && !infill.canWalk(x,z))return false
     if(terrain && !terrain.canWalk(x,z))return false
@@ -176,7 +207,7 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     const tile=loaded.get(plot.lot)
     const local=toLocal(plot,x,z)
     return !tile.walls.some(b=>Math.abs(local.x-b.x)<b.w && Math.abs(local.z-b.z)<b.d) &&
-      (!tile.shop || tile.shop.accessible(local.x,local.z))
+      (!tile.shop || tile.shop.accessible(local.x,local.z-(plot.advance??0)))
   }
   function updateWorldRain(center,time,rainLevel){
     if(!worldRain || !center)return
@@ -317,11 +348,14 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     if(trainGround)trainGround.visible=!mirroring
     if(infillGround)infillGround.visible=!mirroring
     if(horizonGround)horizonGround.visible=!mirroring
+    if(market)market.ground.visible=!mirroring
+    if(hillside)hillside.ground.visible=!mirroring
     if(worldRainRoot)worldRainRoot.visible=!mirroring
     for(const tile of loaded.values())tile.ground.visible=!mirroring && tile.objects.visible
   }
   function groundHeightAt(x,z){
     const plot=layout.atWorld(x,z)
+    if(hillside && plot===layout.hillside)return hillside.groundHeightAt(x,z)
     if(layout.terraced && layout.inSpine?.(cellAt(x),cellAt(z))){
       const ry=train?.groundHeightAt(x,z)
       if(ry!=null)return ry
@@ -333,6 +367,14 @@ export function createStreet(scene,home,catalog,startAt,checkout,layout=createLa
     return (plot?.y??0)+.005
   }
   function loadTerrainColliders(physics,scope,col,row){
+    if(hillside && col===layout.hillside.col && row===layout.hillside.row){
+      hillside.loadColliders(physics,scope)
+      return
+    }
+    if(market && col===layout.market.col && row===layout.market.row){
+      market.loadColliders(physics,scope)
+      return
+    }
     if(col===-1){
       train?.loadCellColliders(physics,scope,col,row)
       return

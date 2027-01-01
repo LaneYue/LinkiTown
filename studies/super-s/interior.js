@@ -156,12 +156,12 @@ function tiledSurface(ceiling) {
   return map
 }
 
-const centers = [-8.42,-5.63,-2.82,-.02,2.80,8.55]
+export const centers = Object.freeze([-8.42,-5.63,-2.82,-.02,2.80,8.55])
 const laneZ = -2.87
 // Lane numbers decrease from left to right. Lane 2 is a separate, detailed mesh.
 export const checkoutPoint = (x,y,z) => [centers[2]+x,y,laneZ+z]
 
-export function addInterior(group) {
+export function addInterior(group,{compact=false}={}) {
   const block = new T.BoxGeometry()
   const face = new T.PlaneGeometry()
   const drum = new T.CylinderGeometry(.5,.5,1,10)
@@ -204,7 +204,7 @@ export function addInterior(group) {
   }
   const bottle = new T.LatheGeometry([
     [.5,-.5],[.5,.29],[.26,.38],[.26,.5],[0,.5]
-  ].map(([x,y])=>new T.Vector2(x,y)),8,-Math.PI)
+  ].map(([x,y])=>new T.Vector2(x,y)),compact?5:8,-Math.PI)
   const bottleUV = bottle.attributes.uv
   for(let i=0;i<bottleUV.count;i++) bottleUV.setY(i,[0,.81,.91,.96,1][i%5])
   const cartons = groceries.map((_,i) => crop(block,8,4,i))
@@ -215,7 +215,7 @@ export function addInterior(group) {
   const floor = material(0xffffff,{name:'Tile',map:tiledSurface(false),roughness:.34})
   const ceiling = material(0xffffff,{map:tiledSurface(true)})
   // The room-wide planes need interior vertices for the baked fluorescent light.
-  const room = new T.PlaneGeometry(22.7,11.5,72,36)
+  const room = compact ? new T.PlaneGeometry(22.7,11.5) : new T.PlaneGeometry(22.7,11.5,72,36)
   mesh(group,room,floor,0,0,-5.90,1,1,1).rotation.x = -Math.PI/2
   mesh(group,room,ceiling,0,3.60,-5.90,1,1,1).rotation.x = Math.PI/2
   mesh(group,new T.PlaneGeometry(22.7,3.6,72,12),0xf1e8d4,0,1.8,-11.645,1,1,1)
@@ -247,6 +247,7 @@ export function addInterior(group) {
       if(chilled)box(p,u,height/2,z,.039,height,.65,rail)
       else{
         for(const dz of [-.292,.309])box(p,u,height/2,z+dz,.042,height,.039,0x387364)
+        if(compact)continue
         for(let j=1;j<8;j++)box(p,u,height/2,z-.292+j*.075,.007,height,.007,0x3c7061)
         for(let j=1;j<9;j++)box(p,u,height*j/9,z,.009,.009,.61,0x3c7061)
       }
@@ -261,7 +262,7 @@ export function addInterior(group) {
         const item = kind*8 + Math.floor(random()*8)
         const tall = (item<8 ? .209 : .186) + random()*.067
         const step = (width-.108)/9
-        mesh(p,cartons[item],goods,cx,y+.018+tall*.46,z-.102,step*2.90,tall*.92,.308)
+        if(!compact||end)mesh(p,cartons[item],goods,cx,y+.018+tall*.46,z-.102,step*2.90,tall*.92,.308)
         const count = random()<.094 ? 2 : 3
         for (let k=0;k<count;k++) {
           const px = cx + (k-1)*step

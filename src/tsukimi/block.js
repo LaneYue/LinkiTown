@@ -2,7 +2,8 @@ import {openStore} from './store.js'
 import {diffusers} from './shelves.js'
 import {nightSky} from '../city/night.js'
 import {wetShader, createWetMaterial} from '../city/wet-shader.js'
-import {GROUND_PALETTE} from '../city/ground-textures.js'
+import {GROUND_PALETTE,shopApron,sidewalkPattern} from '../city/ground-textures.js'
+import {CURB} from '../city/layout.js'
 import {cityBike} from './bike.js'
 import {vending} from './vending.js'
 import {plantPots} from './plants.js'
@@ -17,7 +18,7 @@ import {createShopLighting} from '../render/shop-lighting.js'
 import * as T from 'three'
 
 // The original corner occupies lot zero. Its shop interactions stay private to this module.
-export function createHomeBlock(scene,{storageBackend,environment}={}){
+export function createHomeBlock(scene,{storageBackend,environment,sharedStreet=false}={}){
   const pi=Math.PI, H=pi/2, {sin,cos}=Math, V=T.Vector3, col=c=>new T.Color(c)
   let seed=883
   const rand=()=> (seed=seed*16807%2147483647)/2147483647
@@ -287,7 +288,9 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
       c.scale(W/w,D/d);c.translate(w/2-x,d/2-z)
       draw(c)
     })
-    mesh(new T.PlaneGeometry(w,d),createWetMaterial(wetHome,paint,walk),x,y,z,-H)
+    const apron=sharedStreet&&walk
+    const geo=apron?shopApron(w,d,x,z):new T.PlaneGeometry(w,d)
+    mesh(geo,createWetMaterial(wetHome,paint,walk,{apron}),x,y,z,-H)
   }
   function light(c,x,z,w,h,rgb){
     c.save();c.translate(x,z);c.scale(w,h)
@@ -300,7 +303,8 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
   box(0,-.54,0,16,.036,16,0x364258)
   box(0,-.045,0,16,.09,16,0x2f384a)
   shade(0,-.85,0,30,28,.97)
-  surface(0,.005,0,16,16,0,c=>{
+  const apronEnd=sharedStreet?CURB:8
+  surface(0,.005,(apronEnd-8)/2,16,8+apronEnd,0,c=>{
     rect(c,GROUND_PALETTE.asphalt,-8,-8,16,16)
     light(c,0,3,7,5,'#ff7b4396')
     light(c,-5.8,3.8,1.9,4,'#ff185eae')
@@ -317,18 +321,18 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
   })
   box(-1.65,.075,-2.18,12.7,.15,11.64,0x374052,true)
   surface(-1.65,.159,-2.18,12.7,11.64,1,c=>{
-    rect(c,GROUND_PALETTE.sidewalk,-8,-8,13,12)
-    for(let j=-10;j<6;j++)for(let i=-10;i<7;i++){
+    rect(c,sharedStreet?sidewalkPattern(c):GROUND_PALETTE.sidewalk,-8,-8,13,12)
+    if(!sharedStreet)for(let j=-10;j<6;j++)for(let i=-10;i<7;i++){
       rect(c,'#1b223255',i*.8,j*.8,.8,.018)
       rect(c,'#1b223255',i*.8,j*.8,.018,.8)
       rect(c,pick(['#2b33443c','#4752662a','#2f384a34']),i*.8+.018,j*.8+.018,.782,.782)
       rect(c,'rgba(176,194,220,0.11)',i*.8+.018,j*.8+.018,.782,.014)
     }
-    light(c,-1,.6,7.5,4.35,'#ff9a50ef')
+    light(c,-1,.6,7.5,sharedStreet?3.02:4.35,sharedStreet?'#ff9a50a8':'#ff9a50ef')
     light(c,3,-1,2,4,'#ff995cbb')
-    light(c,-5.8,1.4,1.8,3,'#ff336688')
-    light(c,-7.2,2.6,2,2,'#35ffd577')
-    light(c,4,3,1.9,2,'#39a7ffab')
+    light(c,-5.8,1.4,1.8,sharedStreet?2.2:3,'#ff336688')
+    light(c,-7.2,2.6,2,sharedStreet?1:2,'#35ffd577')
+    light(c,4,sharedStreet?2.02:3,1.9,sharedStreet?1.6:2,'#39a7ffab')
     for(const x of [-6.99,-5,-2.09,.02,2.34,3.91])light(c,x,1.35,.83,2.3,'#16194666')
     for(let x of [-4.65,-2.38]){
       rect(c,'#f3e3c9',x,1.28,.066,2.04)
@@ -339,12 +343,14 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
     for(let x=-7.5;x<4.7;x+=.5)light(c,x,.67,.95,.53,'#160d2f9a')
     for(const [x,z,w,d] of [[-5.83,1.1,1.42,1],[-7.25,2.3,.7,.6],[2.6,1.4,1.6,.68],[3.95,-2,.62,.7],[3.4,-5,1.8,2.4],[-7,-4,1.8,5]])light(c,x,z,w,d,'#090c22ff')
   })
-  for(let i=0;i<16;i++)box(-7.61+i*.79,.125,3.57,.778,.22,.2,0x8594ad,true)
   for(let i=0;i<14;i++)box(4.59,.125,-7.59+i*.82,.2,.22,.808,0x8392b1,true)
-  box(4.663,.125,3.57,.062,.22,.2,0x8392b1)
-  for(let i=0;i<8;i++){
-    box(2.11+i*.28,.175,3.23,.273,.034,.37,0xe59d3d)
-    for(let k=0;k<3;k++)for(let j=0;j<4;j++)cyl(2.02+i*.28+k*.084,.2,3.11+.08*j,.021,.019,gold)
+  if(!sharedStreet){
+    for(let i=0;i<16;i++)box(-7.61+i*.79,.125,3.57,.778,.22,.2,0x8594ad,true)
+    box(4.663,.125,3.57,.062,.22,.2,0x8392b1)
+    for(let i=0;i<8;i++){
+      box(2.11+i*.28,.175,3.23,.273,.034,.37,0xe59d3d)
+      for(let k=0;k<3;k++)for(let j=0;j<4;j++)cyl(2.02+i*.28+k*.084,.2,3.11+.08*j,.021,.019,gold)
+    }
   }
   function drain(x,z,a){
     local(x,.019,z,a,()=>{
@@ -352,9 +358,9 @@ export function createHomeBlock(scene,{storageBackend,environment}={}){
       for(let i=0;i<13;i++)box(-.39+i*.065,.02,0,.026,.02,.23,metal)
     })
   }
-  for(let x of [-6.4,-1,4.2])drain(x,3.84,0)
+  if(!sharedStreet)for(let x of [-6.4,-1,4.2])drain(x,3.84,0)
   for(let z of [-4,.7])drain(4.88,z,H)
-  for(let [x,z] of [[-2,5.55],[5.86,2.68]]){
+  for(let [x,z] of sharedStreet?[[5.86,2.68]]:[[-2,5.55],[5.86,2.68]]){
     cyl(x,.014,z,.49,.02,metal);cyl(x,.026,z,.458,.012,dark)
     for(let k=0;k<3;k++)for(let i=0;i<12;i++){
       const r=.13+k*.12,a=i*pi/6+k*.22

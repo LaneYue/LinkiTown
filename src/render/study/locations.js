@@ -1,3 +1,5 @@
+import {buildingFrame} from '../../city/layout.js'
+
 // World metres, [eye, target]. Keep poses fixed across all render profiles.
 export const shots={
   alley:['石阶横丁',[42.5,1.62,-6.2],[42.5,3.1,-17.5]],
@@ -83,7 +85,7 @@ export const routes={
 export function poseAt(id,seconds=0,layout=null){
   if(Object.hasOwn(shopShots,id)){
     const [shopId,localEye,localTarget]=shopShots[id]
-    const plot=findPlot(layout,shopId)
+    const plot=buildingFrame(findPlot(layout,shopId))
     if(plot)return [localToWorld(plot,localEye),localToWorld(plot,localTarget)]
   }
   if(Object.hasOwn(shots,id))return shots[id].slice(1)

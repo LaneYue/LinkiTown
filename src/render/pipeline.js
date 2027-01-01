@@ -87,7 +87,12 @@ export function createPipeline({renderer,scene,home,street,hdr=false,classicCont
       }
       const {fog,density}=environment.profile
       scene.fog.color.setHex(fog)
-      scene.fog.density=walking?density:T.MathUtils.lerp(density,.0022,T.MathUtils.smoothstep(y,7,58))
+      // The portrait overview is farther from the same streets than the wide view.
+      const aerialDensity=.22/Math.max(100,y)
+      // Fixed study cameras can be high above the town while using the
+      // walking pipeline. Preserve the full weather at eye and terrace level.
+      const heightFade=walking?T.MathUtils.smoothstep(y,15,58):T.MathUtils.smoothstep(y,7,58)
+      scene.fog.density=T.MathUtils.lerp(density,aerialDensity,heightFade)
     }else{
       scene.fog.density=walking?.0048:T.MathUtils.lerp(.0042,.0017,T.MathUtils.smoothstep(y,8,62))
       city.material.opacity=T.MathUtils.lerp(.95,.38,T.MathUtils.smoothstep(y,6,48))

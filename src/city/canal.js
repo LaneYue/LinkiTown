@@ -1,13 +1,17 @@
+import {finishMasonry} from './masonry.js'
 import {createBatches,palette} from '../render/instances.js'
 import {createMeshBuilder,createBeveledStepGeometry} from '../render/mesh-builder.js'
-import {buildWeepingWillow} from './craft.js'
+import {buildGroundcover,buildWeepingWillow} from './craft.js'
+import {addCascadingIvy,addTiledWetPlane} from './terrain.js'
 import {surfaceMaterial,finishes} from '../render/surface.js'
 import {canalLight} from '../render/water.js'
 import * as T from 'three'
-import {SIDE} from './layout.js'
+import {cellAt,SIDE} from './layout.js'
+import {RADIUS} from './shop.js'
+import {CORE_MIN_X} from './town-plan.js'
 import {createWetMaterial} from './wet-shader.js'
 import {
-  GROUND_PALETTE,
+  GROUND_PALETTE, WALL_SCALE,
   makeAshlarFlagstoneTexture,
   makeWeatheredStoneWallTexture,
   makeWetCedarDeckTexture
@@ -19,6 +23,7 @@ const {PI, abs, atan2, cos, hypot, max, min, sin} = Math
 export const MAIN_Y = 0.0
 export const RIVER_Y = -2.4
 export const WATER_Y = -3.4
+export const ESTUARY_X = (CORE_MIN_X - .5) * SIDE
 const BED_Y = -3.95
 
 // Exact canal & transition geometry bounds (row = 2, Z in [24, 40])
@@ -95,12 +100,16 @@ function makeGlowSprite(home, color, x, y, z, scale, opacity) {
 // Sample one vertical course in world metres, so both banks share a tide mark.
 const masonryBottom = BED_Y + .2
 const masonryHeight = MAIN_Y - .02 - masonryBottom
+export function canalWallV(y) {
+  return (y - masonryBottom) / masonryHeight
+}
+
 function canalMasonry() {
   const map = makeWeatheredStoneWallTexture({mossTop: true})
   if (!map.image) return map
   const {width, height} = map.image
   const c = map.image.getContext('2d')
-  const tide = height * (1 - (WATER_Y - masonryBottom) / masonryHeight)
+  const tide = height * (1 - canalWallV(WATER_Y))
   for (let x = 0; x < width; x += 2) {
     const a = x / width * PI * 2
     const high = tide - 53 - 19 * sin(a * 3) - 11 * cos(a * 7) - 7 * sin(a * 37)
@@ -123,14 +132,14 @@ function addTexturedWallFace(objects, home, map, x0, x1, y0, y1, z, normalSignZ 
     const u = normalSignZ > 0 ? uv.getX(i) : 1 - uv.getX(i)
     const y = uv.getY(i) ? T.MathUtils.lerp(y1, endY, u) : y0
     geo.attributes.position.setY(i, y - y0 - h / 2)
-    uv.setXY(i, (x0 + u * w) / 5.2, (y - masonryBottom) / masonryHeight)
+    uv.setXY(i, (x0 + u * w) / WALL_SCALE, canalWallV(y))
   }
   const cloned = map.clone ? map.clone() : map
   cloned.needsUpdate = true
   cloned.wrapS = T.RepeatWrapping
   cloned.wrapT = T.ClampToEdgeWrapping
   const material=home?.environment?surfaceMaterial(home.environment,{wallMap:cloned,canal:true}):new T.MeshBasicMaterial({map:cloned})
-  const mesh = new T.Mesh(geo, material)
+  const mesh = finishMasonry(new T.Mesh(geo,material))
   mesh.position.set((x0 + x1) / 2, y0 + h / 2, z)
   if (normalSignZ < 0) mesh.rotation.y = PI
   objects.add(mesh)
@@ -239,25 +248,6 @@ function makeCanalWaterMaterial(home, coreMinX = -8, coreMaxX = 56) {
   })
 }
 
-function addTiledWetPlane(ground, home, x0, x1, z0, z1, y, map, repeatScale = 3.2, isWalk = true) {
-  const w = x1 - x0, d = z1 - z0
-  if (w <= .01 || d <= .01) return null
-  const geo = new T.PlaneGeometry(w, d)
-  const uv = geo.attributes.uv
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, uv.getX(i) * (w / repeatScale), uv.getY(i) * (d / repeatScale))
-  }
-  const cloned = map.clone ? map.clone() : map
-  cloned.needsUpdate = true
-  cloned.wrapS = cloned.wrapT = T.RepeatWrapping
-  const mat = createWetMaterial(home, cloned, isWalk)
-  const mesh = new T.Mesh(geo, mat)
-  mesh.position.set((x0 + x1) / 2, y, (z0 + z1) / 2)
-  mesh.rotation.x = -PI / 2
-  ground.add(mesh)
-  return mesh
-}
-
 function addRailSegment(obj, x0, x1, z, baseY, height = .92, postColor = iron, topColor = cedarDark) {
   const len = x1 - x0
   if (len <= .15) return
@@ -344,10 +334,39 @@ function bridgeHeight(z, archLift) {
   return RIVER_Y + .005 + archLift * ((33.8 - z) / 2.6)
 }
 
+// Split the abutment joints at the sides. The clear deck stays level with the landing.
+function bridgeThreshold(obj,cx,width,wood){
+  for(const z of [26.68,33.97]){
+    obj.box(cx,RIVER_Y+.009,z,width,.012,.136,ink)
+    for(const s of [-1,1]){
+      obj.box(cx,RIVER_Y+.016,z+s*.059,width,.012,.018,wood?bronze:stoneMid)
+      for(let i=0;i<7;i++)obj.box(cx+s*(.11+i*.209),RIVER_Y+.018,z,.025,.01,.112,iron)
+    }
+  }
+}
+
+// Four-sided bronze lantern with an enclosed diffuser and a wide, turned metal cap.
+function stoneBridgeLamp(craft,obj,x,y,z){
+  const patina=0x3b5050
+  craft.withFrame({x,y,z,ry:PI/4},()=>{
+    craft.lathe([[.185,0],[.185,.046],[.121,.115],[.076,.153],[.057,.437],[.083,.48],[.175,.532],
+      [.175,.58],[0,.58]],4,{color:patina,surface:finishes.iron})
+    craft.lathe([[0,.929],[.269,.929],[.269,.97],[.171,1],[.06,1.087],[.045,1.147],[0,1.198]],
+      4,{color:patina,surface:finishes.iron})
+  })
+  obj.box(x,y+.753,z,.211,.35,.211,warmBulb)
+  for(const s of [-1,1])for(const t of [-1,1])obj.box(x+s*.11,y+.752,z+t*.11,.022,.375,.022,patina)
+  for(const dy of [.584,.832,.915])obj.box(x,y+dy,z,.244,.024,.244,patina)
+  obj.cyl(x,y+.146,z,.078,.035,bronze)
+  obj.cyl(x,y+.46,z,.082,.034,bronze)
+}
+
 export function createCanal({ground, water, objects, home, layout}) {
   const eastMaxX = (layout.activeMaxX + .5) * SIDE
+  // Face the first stretch of the non-walkable market embankment, stopping at legacy lots.
+  const facingEnd = layout.market ? eastMaxX + 18 : eastMaxX
   const westMinX = -SIDE / 2
-  const railWestX = -24.0
+  const railWestX = ESTUARY_X
   const contLen = 68.0
   const obj = shapes(objects,home?.environment)
   const craft = createMeshBuilder(objects, home?.environment, {
@@ -399,7 +418,14 @@ export function createCanal({ground, water, objects, home, layout}) {
   for (const [x0, x1] of openNorthSpans) {
     obj.spanBox(x0, x1, (BED_Y + MAIN_Y) / 2, 24.3, MAIN_Y - BED_Y, .62, stoneDark)
     obj.spanBox(x0, x1, .05, 24.3, .12, .72, stoneLight)
-    addTexturedWallFace(objects, home, wallTex, x0, x1, BED_Y + .2, MAIN_Y - .02, 24.62, 1)
+    const end=x0===EAST_PIER_X1 ? facingEnd : x1
+    addTexturedWallFace(objects, home, wallTex, x0, end, masonryBottom, MAIN_Y - .02, 24.642, 1)
+  }
+  // Ivy clings to the exposed water side, clear of both wall-hugging descents.
+  for(const [i,x] of [-6.48,11.21,20.7,28.2,37.46,55.27,61.34,67.11,71.7].entries()){
+    if(x+.62>facingEnd)continue
+    buildGroundcover(craft,x,.112,24.38,.38,13+i)
+    addCascadingIvy(craft,x,-.10,24.63,.74+.17*cos(i),1.14+.37*sin(i*3.7),84+i)
   }
   // Backdrop masonry wall behind West Staircase/Pier ([-5.0, 7.0]) and East Ramp/Pier ([41.4, 54.6])
   for (const [x0, x1] of [[WEST_PIER_X0, WEST_LANDING_X0], [EAST_LANDING_X1, EAST_PIER_X1]]) {
@@ -418,12 +444,11 @@ export function createCanal({ground, water, objects, home, layout}) {
 
   // 1.0m-Tall South Canal Cut-Stone Wall (Z = 33.6..33.86, y = -3.95 -> -2.4m)
   obj.spanBox(westMinX, eastMaxX, (BED_Y + RIVER_Y) / 2, 33.72, RIVER_Y - BED_Y, .28, stoneDark)
-  obj.spanBox(westMinX, eastMaxX, RIVER_Y + .04, 33.72, .11, .38, stoneLight)
-  addTexturedWallFace(objects, home, wallTex, westMinX, eastMaxX, BED_Y + .2, RIVER_Y - .02, 33.57, -1)
+  addTexturedWallFace(objects, home, wallTex, westMinX, facingEnd, masonryBottom, RIVER_Y - .02, 33.536, -1)
 
   // Shibuya-Stream recessed warm amber linear LED wall-wash light bars (y = -3.05m, 0.35m above water!)
   const ledY = WATER_Y + .35 // -3.05m
-  for (let x = westMinX + 2.0; x < eastMaxX - 1.0; x += 4.0) {
+  for (let x = westMinX + 2.0; x < facingEnd - 1.0; x += 4.0) {
     // North wall LEDs (at Z = 24.65 in open water spans, or Z = 26.85 along stair/ramp masonry faces)
     const inOpenNorth = x < WEST_PIER_X0 - .3 || (x > WEST_LANDING_X1 + .5 && x < EAST_LANDING_X0 - .5) || x > EAST_PIER_X1 + .3
     const inWestMasonry = x > BRIDGE1_X1 + .6 && x < WEST_LANDING_X1 - .4
@@ -431,7 +456,7 @@ export function createCanal({ground, water, objects, home, layout}) {
     if (inOpenNorth) {
       obj.box(x, ledY + .06, CANAL_Z0 + .05, 1.8, .075, .14, dark)
       obj.box(x, ledY, CANAL_Z0 + .06, 1.65, .058, .09, warmLed)
-      objects.add(makeGlowSprite(home, 0xffaa4c, x, ledY, CANAL_Z0 + .28, 2.9, .48))
+      if(x<eastMaxX)objects.add(makeGlowSprite(home, 0xffaa4c, x, ledY, CANAL_Z0 + .28, 2.9, .48))
     } else if (inWestMasonry || inEastMasonry) {
       obj.box(x, ledY + .06, 26.85, 1.75, .075, .14, dark)
       obj.box(x, ledY, 26.86, 1.6, .058, .09, warmLed)
@@ -443,21 +468,25 @@ export function createCanal({ground, water, objects, home, layout}) {
     if (!inB1 && !inB2) {
       obj.box(x, ledY + .06, CANAL_Z1 - .05, 1.8, .075, .14, dark)
       obj.box(x, ledY, CANAL_Z1 - .06, 1.65, .058, .09, warmLed)
-      objects.add(makeGlowSprite(home, 0xffaa4c, x, ledY, CANAL_Z1 - .28, 2.9, .48))
+      if(x<eastMaxX)objects.add(makeGlowSprite(home, 0xffaa4c, x, ledY, CANAL_Z1 - .28, 2.9, .48))
     }
   }
 
   // 2. South Bank Waterfront Promenade (Z in [33.6, 40.0], y = -2.4m, 1.0m above water!)
   obj.spanBox(westMinX, eastMaxX, -3.18, 36.8, 1.56, 6.4, 0x1a2232)
-  addTiledWetPlane(ground, home, westMinX, eastMaxX, CANAL_Z1, 40.0, RIVER_Y + .005, stoneTex, 5.6, true)
+  addTiledWetPlane(ground, home, westMinX, eastMaxX, CANAL_Z1, 40.0, RIVER_Y + .005, stoneTex)
   // Dark iron waterside railing along Z = 33.75 (open cleanly at Bridge 1 & Bridge 2)
-  for (const [x0, x1] of [
+  const bankRails = [
     [westMinX + .15, BRIDGE1_X0],
     [BRIDGE1_X1, BRIDGE2_X0],
     [BRIDGE2_X1, eastMaxX - .15]
-  ]) {
-    addRailSegment(obj, x0, x1, 33.75, RIVER_Y, .92, iron, iron)
+  ]
+  for (const [x0, x1] of bankRails) {
+    // Stop the coping at the abutments so it doesn't form a step across either deck.
+    obj.spanBox(x0, x1, RIVER_Y + .04, 33.72, .11, .38, stoneMid)
+    addRailSegment(obj, x0, x1, 33.75, RIVER_Y, .92, iron, cedarDark)
   }
+  if(layout.market)addRailSegment(obj,eastMaxX-.15,facingEnd,33.75,RIVER_Y,.92,iron,cedarDark)
   // Cut-stone coping & periodic waterline ashlar buttress blocks along canal walls
   for (let ax = westMinX + 4.0; ax < eastMaxX - 2.0; ax += 8.0) {
     const inOpenN = ax < WEST_PIER_X0 - .6 || (ax > WEST_LANDING_X1 + .8 && ax < EAST_LANDING_X0 - .8) || ax > EAST_PIER_X1 + .6
@@ -495,12 +524,15 @@ export function createCanal({ground, water, objects, home, layout}) {
     })
   }
   // Lush drooping weeping willows overhanging the canal from the south waterfront promenade
+  const bankFixtures=[]
   for (const [i, wx] of [4.8, 15.6, 26.8, 38.4, 46.8].entries()) {
     addWeepingWillow(craft, wx, RIVER_Y, 34.18, -1, i + 1)
+    bankFixtures.push({x:wx,z:34.18,r:.49,h:.36})
   }
   // Warm low riverside post lamps along south bank (clear of promenade walking strip Z in [35.2, 43.5])
   for (let lx = .5; lx < eastMaxX - 3.5; lx += 11.0) {
     if ((lx > BRIDGE1_X0 - 1.2 && lx < BRIDGE1_X1 + 1.2) || (lx > BRIDGE2_X0 - 1.2 && lx < BRIDGE2_X1 + 1.2)) continue
+    bankFixtures.push({x:lx,z:34.05,r:.14,h:2.72})
     craft.withFrame({x: lx, y: RIVER_Y, z: 34.05}, () => {
       craft.lathe([
         [.14, 0, .58],
@@ -528,7 +560,7 @@ export function createCanal({ground, water, objects, home, layout}) {
   obj.box((WEST_LANDING_X0 + WEST_LANDING_X1) / 2, (BED_Y + MAIN_Y) / 2, 25.4,
     WEST_LANDING_X1 - WEST_LANDING_X0, MAIN_Y - BED_Y, 2.8, stoneDark)
   addTexturedWallFace(objects, home, wallTex, WEST_LANDING_X0, WEST_LANDING_X1, BED_Y + .2, MAIN_Y - .02, 26.81, 1)
-  addTiledWetPlane(ground, home, WEST_LANDING_X0, WEST_LANDING_X1, 24.0, 26.8, MAIN_Y + .005, stoneTex, 5.6, true)
+  addTiledWetPlane(ground, home, WEST_LANDING_X0, WEST_LANDING_X1, 24.0, 26.8, MAIN_Y + .005, stoneTex)
   addRailSegment(obj, WEST_LANDING_X0, WEST_LANDING_X1, 26.75, MAIN_Y, .92, iron, cedarDark)
   addZRailSegment(obj, WEST_LANDING_X1 - .06, 24.0, 26.75, MAIN_Y, .92, iron, cedarDark)
 
@@ -543,7 +575,8 @@ export function createCanal({ground, water, objects, home, layout}) {
     const treadH = .20
     const baseH = max(.1, topY - treadH - BED_Y + .04)
     obj.box(sx0 + westTread / 2, BED_Y + baseH / 2, 25.5, westTread + .01, baseH, 2.58, stoneDark)
-    obj.step(sx0 + westTread / 2, topY - treadH / 2, 25.5, 2.6, treadH, westTread + .02, i % 2 ? stoneMid : stoneLight, 0, -PI / 2, 0, finishes.stone)
+    obj.step(sx0 + westTread / 2, topY - treadH / 2, 25.5, 2.6, treadH, westTread + .02, i % 2 ? 0x363b43 : stoneMid, 0, -PI / 2, 0, finishes.stone)
+    obj.box(sx0+.082,topY+.003,25.5,.038,.007,2.32,0x272b2d)
     // Recessed warm amber LED step riser strip
     obj.box(sx0 + .01, topY - .04, 25.5, .035, .045, 2.25, warmLed)
   }
@@ -559,6 +592,7 @@ export function createCanal({ground, water, objects, home, layout}) {
     const px = WEST_STAIR_X0 + westRun * t
     const py = RIVER_Y + (MAIN_Y - RIVER_Y) * t
     obj.box(px, py + .46, 26.75, .06, .92, .06, iron)
+    obj.box(px,py+.116,26.75,.118,.225,.119,iron)
   }
   objects.add(makeGlowSprite(home, 0xffb357, WEST_LANDING_X0 + .35, .95, 26.6, 2.2, .45))
   objects.add(makeGlowSprite(home, 0xffb357, WEST_STAIR_X0 + .25, RIVER_Y + .95, 26.6, 2.0, .42))
@@ -566,7 +600,7 @@ export function createCanal({ground, water, objects, home, layout}) {
   // Bridge 1 North Pier (X in [-5.0, -1.4], Z in [24.2, 26.8], y = -2.4m)
   obj.box((WEST_PIER_X0 + WEST_STAIR_X0) / 2, (BED_Y + RIVER_Y) / 2, 25.5,
     WEST_STAIR_X0 - WEST_PIER_X0, RIVER_Y - BED_Y, 2.6, stoneDark)
-  addTiledWetPlane(ground, home, WEST_PIER_X0, WEST_STAIR_X0, 24.2, 26.8, RIVER_Y + .005, stoneTex, 5.6, true)
+  addTiledWetPlane(ground, home, WEST_PIER_X0, WEST_STAIR_X0, 24.2, 26.8, RIVER_Y + .005, stoneTex)
   addZRailSegment(obj, WEST_PIER_X0 + .06, 24.2, 26.75, RIVER_Y, .92, iron, iron)
 
   // 4. Compact Wall-Hugging East Ramp (东侧河畔缓坡):
@@ -574,7 +608,7 @@ export function createCanal({ground, water, objects, home, layout}) {
   obj.box((EAST_LANDING_X0 + EAST_LANDING_X1) / 2, (BED_Y + MAIN_Y) / 2, 25.4,
     EAST_LANDING_X1 - EAST_LANDING_X0, MAIN_Y - BED_Y, 2.8, stoneDark)
   addTexturedWallFace(objects, home, wallTex, EAST_LANDING_X0, EAST_LANDING_X1, BED_Y + .2, MAIN_Y - .02, 26.81, 1)
-  addTiledWetPlane(ground, home, EAST_LANDING_X0, EAST_LANDING_X1, 24.0, 26.8, MAIN_Y + .005, stoneTex, 5.6, true)
+  addTiledWetPlane(ground, home, EAST_LANDING_X0, EAST_LANDING_X1, 24.0, 26.8, MAIN_Y + .005, stoneTex)
   addRailSegment(obj, EAST_LANDING_X0, EAST_LANDING_X1, 26.75, MAIN_Y, .92, iron, cedarDark)
   addZRailSegment(obj, EAST_LANDING_X0 + .06, 24.0, 26.75, MAIN_Y, .92, iron, cedarDark)
 
@@ -593,18 +627,11 @@ export function createCanal({ground, water, objects, home, layout}) {
     obj.box(bx, BED_Y + h / 2, 25.5, eastRun / 8 + .04, h, 2.58, stoneDark)
   }
   // Continuous sloped wet cut-stone surface for East Ramp
-  const eastPlaneGeo = new T.PlaneGeometry(eastLen, 2.6)
-  const euv = eastPlaneGeo.attributes.uv
-  for (let i = 0; i < euv.count; i++) euv.setXY(i, euv.getX(i) * (eastLen / 5.6), euv.getY(i) * (2.6 / 5.6))
-  const eastStoneMap = stoneTex.clone ? stoneTex.clone() : stoneTex
-  eastStoneMap.needsUpdate = true
-  eastStoneMap.wrapS = eastStoneMap.wrapT = T.RepeatWrapping
-  const eastRampMesh = new T.Mesh(eastPlaneGeo, createWetMaterial(home, eastStoneMap, true, {sloped: true}))
-  eastRampMesh.position.set(eastMidX, eastMidY + .008, 25.5)
-  eastRampMesh.rotation.order = 'ZYX'
-  eastRampMesh.rotation.z = eastAngle
-  eastRampMesh.rotation.x = -PI / 2
-  ground.add(eastRampMesh)
+  const eastRampMesh=addTiledWetPlane(ground,home,EAST_LANDING_X1,EAST_RAMP_X1,24.2,26.8,eastMidY+.008,stoneTex)
+  eastRampMesh.scale.x=eastLen/eastRun
+  eastRampMesh.rotation.order='ZYX'
+  eastRampMesh.rotation.z=eastAngle
+  eastRampMesh.material.uniforms.sloped.value=1
   // Sloped waterside handrail + warm wall-side footlights
   obj.box(eastMidX, eastMidY + .92, 26.75, eastLen, .065, .07, cedarDark, 0, 0, eastAngle)
   obj.box(eastMidX, eastMidY + .48, 26.75, eastLen, .04, .045, iron, 0, 0, eastAngle)
@@ -614,6 +641,12 @@ export function createCanal({ground, water, objects, home, layout}) {
     const py = MAIN_Y + (RIVER_Y - MAIN_Y) * t
     obj.box(px, py + .46, 26.75, .06, .92, .06, iron)
     obj.box(px, py + .28, 24.3, .22, .08, .08, warmLed)
+    obj.box(px,py+.089,26.75,.12,.176,.12,iron)
+  }
+  obj.box(eastMidX,eastMidY+.018,24.34,eastLen,.051,.196,iron,0,0,eastAngle)
+  for(let i=0;i<=80;i++){
+    const t=i/80
+    obj.box(EAST_LANDING_X1+eastRun*t,MAIN_Y+(RIVER_Y-MAIN_Y)*t+.041,24.34,.077,.012,.19,0x4c5151,0,0,eastAngle)
   }
   objects.add(makeGlowSprite(home, 0xffb357, EAST_LANDING_X1 - .25, .95, 26.6, 2.2, .45))
   objects.add(makeGlowSprite(home, 0xffb357, EAST_RAMP_X1 - .25, RIVER_Y + .95, 26.6, 2.0, .42))
@@ -621,13 +654,14 @@ export function createCanal({ground, water, objects, home, layout}) {
   // Bridge 2 North Pier (X in [50.6, 54.6], Z in [24.2, 26.8], y = -2.4m)
   obj.box((EAST_RAMP_X1 + EAST_PIER_X1) / 2, (BED_Y + RIVER_Y) / 2, 25.5,
     EAST_PIER_X1 - EAST_RAMP_X1, RIVER_Y - BED_Y, 2.6, stoneDark)
-  addTiledWetPlane(ground, home, EAST_RAMP_X1, EAST_PIER_X1, 24.2, 26.8, RIVER_Y + .005, stoneTex, 5.6, true)
+  addTiledWetPlane(ground, home, EAST_RAMP_X1, EAST_PIER_X1, 24.2, 26.8, RIVER_Y + .005, stoneTex)
   addZRailSegment(obj, EAST_PIER_X1 - .06, 24.2, 26.75, RIVER_Y, .92, iron, iron)
 
   // 5. Bridge 1: 1 号复古石拱桥 (X in [-4.8, -1.4], Z in [26.8, 33.8], arch crest y = -1.80m -> 1.60m clear above -3.4m water!)
   const b1CX = (BRIDGE1_X0 + BRIDGE1_X1) / 2
   const b1W = BRIDGE1_X1 - BRIDGE1_X0
   const b1Lift = .60
+  bridgeThreshold(obj,b1CX,b1W-.52,false)
   const b1Segs = [
     [26.8, 29.4, RIVER_Y, RIVER_Y + b1Lift],
     [29.4, 31.2, RIVER_Y + b1Lift, RIVER_Y + b1Lift],
@@ -638,27 +672,26 @@ export function createCanal({ground, water, objects, home, layout}) {
     const len = hypot(dz, dy)
     const ang = atan2(-dy, dz)
     const mz = (z0 + z1) / 2, my = (y0 + y1) / 2
-    // Cut-stone bridge deck slab + beveled stone parapets on west & east sides
+    // Carry the stone base and open balusters up both slopes to a level crown.
     obj.box(b1CX, my - .13, mz, b1W, .26, len + .06, stoneMid, ang, 0, 0)
     for (const px of [BRIDGE1_X0 + .12, BRIDGE1_X1 - .12]) {
-      craft.bevelBox(px, my + .42, mz, .24, .84, len + .06, {
-        color: stoneDark, surface: finishes.stone, rx: ang, bevel: .022, aoBottom: .64, aoTop: .94
+      craft.bevelBox(px, my + .159, mz, .245, .34, len + .035, {
+        color: stoneDark, surface: finishes.stone, rx: ang, bevel: .022, aoBottom: .50, aoTop: .89
       })
-      craft.bevelBox(px, my + .865, mz, .32, .09, len + .08, {
-        color: stoneLight, surface: finishes.stone, rx: ang, bevel: .02, aoBottom: .78, aoTop: 1
+      const count=Math.round(len/.43)
+      for(let i=1;i<count;i++){
+        const pz=z0+dz*i/count,py=bridgeHeight(pz,b1Lift)
+        obj.box(px,py+.57,pz,.118,.51,.111,stoneMid)
+      }
+      obj.box(px,my+.339,mz,.206,.074,len,stoneMid,ang)
+      craft.bevelBox(px, my + .862, mz, .272, .15, len + .02, {
+        color: 0x48505a, surface: finishes.stone, rx: ang, bevel: .022, aoBottom: .68, aoTop: .91
       })
     }
     // Wet cut-stone walking deck surface
-    const deckGeo = new T.PlaneGeometry(b1W - .48, len)
-    const duv = deckGeo.attributes.uv
-    for (let i = 0; i < duv.count; i++) duv.setXY(i, duv.getX(i) * ((b1W - .48) / 5.6), duv.getY(i) * (len / 5.6))
-    const dMap = stoneTex.clone ? stoneTex.clone() : stoneTex
-    dMap.needsUpdate = true
-    dMap.wrapS = dMap.wrapT = T.RepeatWrapping
-    const deckMesh = new T.Mesh(deckGeo, createWetMaterial(home, dMap, true))
-    deckMesh.position.set(b1CX, my + .01, mz)
-    deckMesh.rotation.x = -PI / 2 + ang
-    ground.add(deckMesh)
+    const deckMesh=addTiledWetPlane(ground,home,BRIDGE1_X0+.24,BRIDGE1_X1-.24,z0,z1,my+.01,stoneTex)
+    deckMesh.scale.y=len/dz
+    deckMesh.rotation.x+=ang
   }
 
   // Smooth continuous semicircular stone barrel vault + beveled voussoir rings & spandrels
@@ -714,32 +747,23 @@ export function createCanal({ground, water, objects, home, layout}) {
     })
   }
   for (const lx of [BRIDGE1_X0 + .12, BRIDGE1_X1 - .12]) {
-    for (const lz of [27.3, 33.3]) {
-      const ly = bridgeHeight(lz, b1Lift)
-      craft.bevelBox(lx, ly + .97, lz, .36, .24, .36, {
-        color: stoneLight, surface: finishes.stone, bevel: .028, aoBottom: .74, aoTop: 1
+    for (const lz of [26.93,29.4,31.2,33.67]) {
+      const ly = bridgeHeight(lz, b1Lift),end=lz<28||lz>33
+      const w=end ? .348 : .267
+      craft.bevelBox(lx, ly + .47, lz, w, 1.04, w, {
+        color: stoneMid, surface: finishes.stone, bevel: .025, aoBottom: .46, aoTop: .95
       })
-      craft.withFrame({x: lx, y: ly + 1.08, z: lz}, () => {
-        craft.lathe([
-          [.12, 0, .72],
-          [.085, .14, .88],
-          [.058, .44, .94],
-          [.075, .52, .98],
-          [.055, .74, .94],
-          [.11, .82, .90]
-        ], 10, {color: bronze, surface: finishes.iron})
-        craft.bevelBox(0, .94, 0, .20, .24, .20, {
-          color: warmBulb, surface: finishes.bulb, bevel: .018, aoBottom: 1, aoTop: 1
-        })
-        craft.lathe([
-          [.20, 1.07, .74],
-          [.24, 1.11, .94],
-          [.14, 1.18, .98],
-          [.05, 1.25, 1],
-          [0, 1.29, 1]
-        ], 8, {color: bronze, surface: finishes.iron, fine: true})
+      craft.bevelBox(lx, ly+1.008, lz, w+.052, .103, w+.052, {
+        color: 0x495258, surface: finishes.stone, bevel: .02
       })
-      objects.add(makeGlowSprite(home, 0xffb352, lx, ly + 1.98, lz, 2.5, .52))
+      if(!end)continue
+      obj.box(lx,ly+.13,lz,.4,.24,.4,stoneDark)
+      const outward=lz<28?-1:1
+      obj.box(lx,ly+.66,lz+outward*.18,.207,.413,.018,iron)
+      obj.cyl(lx,ly+.732,lz+outward*.196,.077,.015,bronze,PI/2)
+      obj.cyl(lx+.021,ly+.755,lz+outward*.207,.065,.012,iron,PI/2)
+      stoneBridgeLamp(craft,obj,lx,ly+1.056,lz)
+      objects.add(makeGlowSprite(home, 0xffb352, lx, ly + 1.81, lz, 2.32, .48))
     }
   }
 
@@ -747,6 +771,7 @@ export function createCanal({ground, water, objects, home, layout}) {
   const b2CX = (BRIDGE2_X0 + BRIDGE2_X1) / 2
   const b2W = BRIDGE2_X1 - BRIDGE2_X0
   const b2Lift = .55
+  bridgeThreshold(obj,b2CX,b2W-.38,true)
   const b2Segs = [
     [26.8, 29.4, RIVER_Y, RIVER_Y + b2Lift],
     [29.4, 31.2, RIVER_Y + b2Lift, RIVER_Y + b2Lift],
@@ -761,11 +786,22 @@ export function createCanal({ground, water, objects, home, layout}) {
     obj.box(b2CX, my - .12, mz, b2W, .22, len + .04, iron, ang, 0, 0)
     // Sleek chamfered cedar & iron railings with warm backlit amber handrail strip lights
     for (const px of [BRIDGE2_X0 + .1, BRIDGE2_X1 - .1]) {
+      obj.box(px,my+.069,mz,.178,.15,len+.02,cedarDark,ang)
       craft.bevelBox(px, my + .92, mz, .13, .085, len + .06, {
         color: cedar, surface: finishes.wood, rx: ang, bevel: .018, aoBottom: .78, aoTop: 1
       })
       obj.box(px, my + .86, mz, .06, .04, len, warmLed, ang, 0, 0)
-      obj.box(px, my + .46, mz, .05, .045, len, iron, ang, 0, 0)
+      obj.box(px, my + .76, mz, .06, .04, len, iron, ang)
+      // The paired stays run between the sill and the upper rail, including on the incline.
+      const count=dz>2?2:1
+      for(let j=0;j<count;j++){
+        const cZ=z0+dz*(j+.5)/count,cY=bridgeHeight(cZ,b2Lift)
+        for(const s of [-1,1]){
+          const run=dz/count-.1,rise=dy*run/dz+s*.61
+          obj.box(px+.02*s,cY+.447,cZ,.037,.049,hypot(run,rise),0x513933,atan2(-rise,run))
+        }
+        obj.cyl(px,cY+.447,cZ,.056,.104,bronze,0,0,PI/2)
+      }
     }
     const deckGeo = new T.PlaneGeometry(b2W - .32, len)
     const tuv = deckGeo.attributes.uv
@@ -798,6 +834,10 @@ export function createCanal({ground, water, objects, home, layout}) {
         aoTop: .96
       })
     })
+    for(const t of [.06,.18,.82,.94]){
+      const z=27.1+t*6.4,under=-3.02+sin(t*PI)*1.06,top=bridgeHeight(z,b2Lift)-.14
+      obj.box(rx,(under+top)/2,z,.13,top-under,.157,iron)
+    }
   }
   for (const az of [26.88, 33.72]) {
     craft.bevelBox(b2CX, (BED_Y + RIVER_Y) / 2, az, b2W + .24, RIVER_Y - BED_Y, .56, {
@@ -805,27 +845,32 @@ export function createCanal({ground, water, objects, home, layout}) {
     })
   }
   for (const px of [BRIDGE2_X0 + .1, BRIDGE2_X1 - .1]) {
-    for (let i = 0; i <= 5; i++) {
-      const pz = 27.0 + (6.6 * i) / 5
-      const py = bridgeHeight(pz, b2Lift)
-      obj.box(px, py + .46, pz, .07, .92, .07, iron)
-      if (i === 0 || i === 5) {
-        craft.withFrame({x: px, y: py + .95, z: pz}, () => {
-          craft.lathe([[.065, 0, .82], [.075, .04, .96], [.045, .09, 1], [0, .12, 1]], 8, {
-            color: bronze, surface: finishes.iron, fine: true
-          })
-        })
-      }
+    for (const pz of [26.86,28.1,29.4,31.2,32.5,33.74]) {
+      const py=bridgeHeight(pz,b2Lift),end=pz<28||pz>33
+      const w=end ? .218 : .113,h=end ? 1.19 : 1
+      craft.bevelBox(px,py+h/2-.036,pz,w,h+.07,w,{color:cedarDark,surface:finishes.wood,bevel:.013})
+      obj.box(px,py+.124,pz,w+.026,.229,w+.026,iron)
+      obj.box(px,py+h,pz,w+.025,.058,w+.025,iron)
+      obj.cyl(px,py+.142,pz,.029,w+.043,bronze,0,0,PI/2)
+      if(!end)continue
+      const dir=pz<28?-1:1
+      obj.box(px,py+.73,pz+dir*.11,.133,.486,.014,iron)
+      obj.box(px,py+.73,pz+dir*.122,.071,.411,.019,warmLed)
+      for(const dy of [-.121,.121])obj.box(px,py+.73+dy,pz+dir*.132,.091,.027,.008,bronze)
+      craft.withFrame({x:px,y:py+h+.019,z:pz},()=>{
+        craft.lathe([[.087,0],[.086,.051],[.051,.078],[.064,.127],[.057,.145],[0,.204]],10,
+          {color:0x4a534b,surface:finishes.iron})
+      })
     }
-    for (const gz of [28.4, 32.2]) {
+    for (const gz of [27.2, 33.4]) {
       const gy = bridgeHeight(gz, b2Lift)
-      objects.add(makeGlowSprite(home, 0xffb357, px, gy + .86, gz, 2.2, .46))
+      objects.add(makeGlowSprite(home, 0xffb357, px, gy + .81, gz, 1.72, .38))
     }
   }
 
-  // 7. Continuous Animated Canal Water Mesh spanning the entire 520m horizon ([-260, +260]) with zero visible cutoff!
+  // End exactly at the seawall. Extending the canal offshore would overlap the ocean plane.
   const waterMat = makeCanalWaterMaterial(home, westMinX, eastMaxX)
-  const waterX0 = -260.0
+  const waterX0 = railWestX
   const waterX1 = 260.0
   const waterMesh = new T.Mesh(new T.PlaneGeometry(waterX1 - waterX0, CANAL_Z1 - CANAL_Z0), waterMat)
   waterMesh.position.set((waterX0 + waterX1) / 2, WATER_Y, (CANAL_Z0 + CANAL_Z1) / 2)
@@ -871,12 +916,13 @@ export function createCanal({ground, water, objects, home, layout}) {
       const inEastCorridor = x >= EAST_LANDING_X0 + .12 && x <= EAST_PIER_X1 - .1
       if (!inWestCorridor && !inEastCorridor) return false
     }
-    // Open canal water channel (Z in (26.72, 33.78)): walkable ONLY inside Bridge 1 or Bridge 2 inner decks
-    if (z > 26.72 && z < 33.78) {
+    // The south handrail sits over the stone coping; only the openings reach the water.
+    if (z > 26.72 && z < 33.75 + .05 + RADIUS) {
       const onB1 = x >= BRIDGE1_X0 + .22 && x <= BRIDGE1_X1 - .22
       const onB2 = x >= BRIDGE2_X0 + .22 && x <= BRIDGE2_X1 - .22
       if (!onB1 && !onB2) return false
     }
+    if(z<35 && bankFixtures.some(p=>(x-p.x)**2+(z-p.z)**2<(p.r+RADIUS)**2))return false
     return true
   }
 
@@ -951,6 +997,15 @@ export function createCanal({ground, water, objects, home, layout}) {
     const x1 = col * SIDE + SIDE / 2
     // South bank waterfront promenade flat slab (Z in [33.6, 40.0], top at y = -2.395)
     addBoxCollider(physics, scope, (x0 + x1) / 2, RIVER_Y + .005 - .25, 36.8, SIDE / 2, .25, 3.2)
+    for(const [a,b] of bankRails){
+      const l=max(x0,a),r=min(x1,b)
+      if(l<r)addBoxCollider(physics,scope,(l+r)/2,RIVER_Y+.46,33.75,(r-l)/2,.46,.05)
+    }
+    for(const {x,z,r,h} of bankFixtures){
+      if(cellAt(x)!==col)continue
+      const part=physics.body({type:'fixed',position:{x,y:RIVER_Y+h/2,z},shape:new R.Cylinder(h/2,r)})
+      scope.onDispose(part.dispose)
+    }
 
     // Col 0 owns West Staircase (extending into col 1 top landing), North Pier, & Bridge 1
     if (col === 0) {

@@ -1,3 +1,4 @@
+import {buildKeyaki} from './keyaki.js'
 import {Color} from 'three'
 import {finishes} from '../render/surface.js'
 
@@ -22,6 +23,36 @@ function leafBlade(b,[x,y,z],angle,reach,rise,width,color,grain,motion){
     o.z=z+dz*reach*v+dx*side
     o.ao=.64+.36*v
     o.motion=motion*v
+  })
+}
+
+// Outer shoots fold over the edge of a shaded azalea. Only the solid
+// silhouette is sent to the sun and the reflected view.
+export function buildGroundcover(b,x,y,z,r,seed){
+  const rand=makePrng(seed)
+  const greens=[0x37643e,0x3c7447,0x456f3a,0x47793d,0x547c38,0x366446]
+  b.withFrame({x,y,z,anchorCell:true},()=>{
+    for(let i=0;i<4;i++){
+      const angle=TAU*(i+rand()*.41)/4,h=r*(.39+rand()*.32)
+      const cx=r*.42*cos(angle),cz=r*.35*sin(angle)
+      const center=[cx,h*.38,cz]
+      b.withFrame({x:cx,y:h*.41,z:cz},()=>b.displacedDome(.48*r,.52*h,.44*r,6,3,{
+        color:0x294d36,surface:finishes.leaf,proxy:true,phase:angle,wobble:.3,aoBottom:.28
+      }))
+      for(let j=0;j<15;j++){
+        const a=angle+j*2.4+.32*rand(),dx=cos(a),dz=sin(a),f=j/15
+        const reach=r*(.12+.48*Math.sqrt(f)),w=r*(.41+.29*rand())
+        const rise=h*(.93-.49*f*f)*(.83+.29*rand()),roll=.58*(rand()-.5)
+        const color=greens[Math.floor(rand()*greens.length)]
+        b.grid(1,2,{surface:finishes.leaf,botanical:1,canopy:j%3!==1,color,
+          grain:rand(),doubleSided:true,cluster:center},(u,v,p)=>{
+          const side=(u-.5)*w,out=reach*(v+.09)
+          p.x=cx+out*dx-side*dz;p.z=cz+out*dz+side*dx
+          p.y=h*.06+rise*v+h*.21*sin(PI*v)+roll*side
+          p.ao=.34+.57*v;p.motion=.04+.18*v*v
+        })
+      }
+    }
   })
 }
 
@@ -74,7 +105,7 @@ function crown(b,[x,y,z],radius,height,angle,colors,rand,compact,wood){
     const upright=i<2
     const reach=radius*(upright?.22+rand()*.26:.82+rand()*.44)
     const rise=height*(upright?1.42+rand()*.39:outer?-.83-rand()*.88:.69+rand()*.66)
-    const width=radius*(outer?.91+rand()*.46:1.12+rand()*.39)
+    const width=radius*(outer?1.04+rand()*.46:1.48+rand()*.39)
     const tilt=(rand()-.5)*.82
     const grain=rand()
     if(!compact&&i>=2&&i<5){
@@ -82,7 +113,7 @@ function crown(b,[x,y,z],radius,height,angle,colors,rand,compact,wood){
         [radius*.037,radius*.006],3,{...wood,grain,motionProfile:[.18,.4],fine:true})
     }
     b.grid(2,outer&&!compact?2:1,{
-      botanical:4,canopy:!outer,color:leafTone(colors,rand),surface:finishes.leaf,grain,doubleSided:true
+      botanical:4,tile:(outer?2:0)+i%2,cluster:[x,y+height*.18,z],canopy:!outer,color:leafTone(colors,rand),surface:finishes.leaf,grain,doubleSided:true
     },(u,v,o)=>{
       const side=(u-.5)*width
       const arch=4*v*(1-v)
@@ -94,7 +125,7 @@ function crown(b,[x,y,z],radius,height,angle,colors,rand,compact,wood){
       o.motion=.18+.44*v
     })
     if(outer&&!compact&&i%2===1){
-      b.grid(1,2,{botanical:4,color:colors[i%colors.length],surface:finishes.leaf,grain,doubleSided:true},(u,v,o)=>{
+      b.grid(1,2,{botanical:4,tile:2+i%2,cluster:[x,y,z],color:colors[i%colors.length],surface:finishes.leaf,grain,doubleSided:true},(u,v,o)=>{
         const side=(u-.5)*radius*.62
         const out=reach*(.58+v*.29)
         o.x=x+dx*out-dz*side
@@ -120,6 +151,12 @@ export function buildOrganicTree(b,x,y,z,{
   wallZ=Infinity
 }={}){
   const rand=makePrng(seed)
+  // Constrained back alleys train each bough away from the shop wall.
+  if(!Number.isFinite(wallZ)){
+    if(planted)b.withFrame({x,y,z,anchorCell:true},()=>treeBed(b,seed))
+    buildKeyaki(b,x,y,z,height,seed,{compact,leanX,leanZ,trunkRadius,barkColor,foliageColors})
+    return
+  }
   const h=height,r=trunkRadius
   const bendX=leanX+(rand()-.5)*.22,bendZ=Math.min(leanZ+(rand()-.5)*.22,wallZ-.52)
   const offset=rand()*TAU
@@ -245,23 +282,23 @@ export function buildWeepingWillow(b,x,y,z,{
   })
 }
 
-// Round flower heads have a solid core for shadows and small, curved sprays for close views.
+// Stagger small sprays around a flattened flower head, with a shadow core.
 function hydrangeaHead(b,rand,color){
   const grain=rand()
-  const flower={surface:finishes.flower,color,grain,motion:.24}
-  b.displacedDome(.65,.62,.65,5,2,{...flower,phase:grain*TAU,wobble:.12,aoTop:.64})
-  for(let i=0;i<5;i++){
-    const top=i===4,azimuth=i*PI/2+grain*TAU
-    const tilt=top?PI/2:.17+rand()*.28
-    const dx=sin(azimuth),dz=cos(azimuth)
-    b.grid(3,3,{...flower,botanical:2},(u,v,o)=>{
-      const x=(u-.5)*1.85,y=(v-.5)*1.82
-      const depth=(top?1:.93)-.54*(x*x+y*y)
-      const out=depth*cos(tilt)-y*sin(tilt)
-      o.x=dx*out+dz*x
-      o.z=dz*out-dx*x
-      o.y=depth*sin(tilt)+y*cos(tilt)
-      o.ao=top?1:.62+.36*v
+  const flower={surface:finishes.flower,color,grain,motion:.16}
+  b.displacedDome(.88,.65,.88,5,2,{...flower,phase:grain*TAU,wobble:.12,aoTop:.74})
+  for(let i=0;i<13;i++){
+    const a=i*2.4+grain*TAU,dy=.96-i*.111,dr=Math.sqrt(1-dy*dy)
+    const dx=cos(a),dz=sin(a),size=1.21+rand()*.27
+    const turn=rand()*TAU,ca=cos(turn),sa=sin(turn)
+    const tone=new Color(color).multiplyScalar(.72+.27*rand()+.16*dy)
+    b.grid(1,2,{...flower,botanical:2,canopy:i%3!==0,tile:8+i%4,color:tone.toArray(),
+      cluster:[0,0,0],doubleSided:true},(u,v,o)=>{
+      const su=(u-.5)*size,sv=(v-.5)*size
+      const t=ca*su-sa*sv,k=sa*su+ca*sv
+      const out=dr-dy*k-.16*dr*(t*t+k*k)
+      o.x=dx*out-dz*t;o.z=dz*out+dx*t
+      o.y=.73*(dy+dr*k);o.ao=.75+.21*dy
     })
   }
 }
@@ -282,37 +319,40 @@ export function buildHydrangeaBush(b,x,y,z,{
     b.withFrame({y:.23},()=>b.displacedDome(.5,.29,.5,7,3,{
       color:0x183a38,surface:finishes.leaf,wobble:.2,phase,aoBottom:.42,motion:.12
     }))
-    const count=5+seed%3
+    const count=5+Math.abs(seed%2)
     for(let i=0;i<count;i++){
-      const a=i*TAU/(count-1)+rand()*.24
-      const d=i===0 ? .10 : .34+rand()*.26
-      const h=i===0 ? .80 : .4+rand()*.27
-      const s=.18+rand()*.108
-      b.withFrame({x:d*sin(a),y:h,z:d*cos(a),ry:a},()=>{
-        b.tube([[0,-.46,-d*.54],[0,.1,0]],[.022,.014],3,{color:foliageColors[0],surface:finishes.leaf})
-        b.withFrame({y:.13,sx:s,sy:s,sz:s,rx:i===0?0:.45},()=>{
-          hydrangeaHead(b,rand,flowerColors[(seed+i)%flowerColors.length])
-        })
+      const a=i*2.4+rand()*.32
+      const d=i===0?.045:.31+rand()*.26
+      const h=i===0?.81:.45+rand()*.28
+      const s=.17+rand()*.09
+      const dx=sin(a)*d,dz=cos(a)*d
+      b.tube([[0,.02,0],[dx*.42,h*.51,dz*.42],[dx,h,dz]],[.019,.013,.007],3,
+        {color:0x27482e,surface:finishes.wood,aoProfile:[.41,.64,.89]})
+      b.withFrame({x:dx,y:h,z:dz,ry:a,sx:s,sy:s,sz:s,rx:i===0?0:.3},()=>{
+        hydrangeaHead(b,rand,flowerColors[Math.abs(seed+i)%flowerColors.length])
       })
+      // Paired blades sit on the same stem, below the flower rather than in a flat skirt.
+      for(let j=0;j<2;j++)for(const sign of [-1,1]){
+        const az=a+sign*(.97+j*.52),length=.3+.15*rand(),roll=(rand()-.5)*.47
+        const t=.46+.24*j
+        b.grid(2,2,{botanical:3,tile:j,surface:finishes.leaf,cluster:[0,.13,0],
+          canopy:j===1,color:leafTone(foliageColors,rand),doubleSided:true},(u,v,o)=>{
+          const side=(u-.5)*length*.89
+          o.x=dx*(t-.05)+cos(az)*length*v-sin(az)*side
+          o.z=dz*(t-.05)+sin(az)*length*v+cos(az)*side
+          o.y=t*h+.055*v+.105*sin(PI*v)+roll*side-.2*abs(side)
+          o.ao=.47+.44*v;o.motion=.05+.18*v
+        })
+      }
     }
-    // Stagger two rings, leaving gaps in the outline rather than a single mound.
-    for(let i=0;i<22;i++){
-      const a=i*2.4+rand()*.38
-      const outer=i%2
-      const length=outer ? .77+rand()*.28 : .42+rand()*.3
-      const width=.76+rand()*.42
-      const rise=outer ? -.19+rand()*.26 : .41+rand()*.28
-      const roll=(rand()-.5)*.62
-      b.grid(2,2,{
-        botanical:1,surface:finishes.leaf,color:leafTone(foliageColors,rand),doubleSided:true
-      },(u,v,o)=>{
-        const side=(u-.5)*width
-        const reach=.08+length*v-.22*side*side
-        o.x=cos(a)*reach-sin(a)*side
-        o.z=sin(a)*reach+cos(a)*side
-        o.y=.22+rise*v+.16*sin(v*PI)+roll*side-.15*abs(side)
-        o.motion=.06+.37*v
-        o.ao=.57+.43*v
+    for(let i=0;i<9;i++){
+      const a=i*2.4,dx=cos(a),dz=sin(a)
+      b.grid(1,2,{botanical:1,cluster:[0,.1,0],surface:finishes.leaf,doubleSided:true,
+        color:leafTone(foliageColors,rand)},(u,v,o)=>{
+        const side=(u-.5)*.51
+        o.x=dx*v*.78-dz*side;o.z=dz*v*.78+dx*side
+        o.y=.08+.12*v+.17*sin(PI*v)
+        o.ao=.39+.45*v;o.motion=.13*v
       })
     }
   })

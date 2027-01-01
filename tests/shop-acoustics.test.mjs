@@ -176,7 +176,7 @@ test(`三层台地城镇联调：高位 T+1 局部视角、远距快传首帧离
   assert.ok(hillFrame.view,'T+1 shop must receive local frame.view')
   assert.ok(hillRoot.localToWorld(hillFrame.view.eye.clone()).distanceTo(camera.position)<1e-6)
   assert.equal(levels.at(-1),.85)
-  assert.equal(street.train.getState().trainZ,18,'reducedMotion remains active alongside viewCamera')
+  assert.equal(street.train.getState().trainZ,-15,'reducedMotion remains active alongside viewCamera')
 
   // Fast-travel >45m away to 月见坂站 (-12, 16): leaving shop flushes inside=false immediately & restores street audio
   walk.teleport(-12,16,0)
@@ -185,10 +185,10 @@ test(`三层台地城镇联调：高位 T+1 局部视角、远距快传首帧离
   assert.equal(hillFrame.inside,false,'leaving shop flushes on first frame even beyond 45m throttle radius')
   assert.equal(levels.at(-1),0,'street rain isolation resets immediately after fast-travel')
 
-  // A former T0 shop lot reuses the native parking; the new hill site must not retain infill.
+  // The temporary soba shop returns when the T0 tenant moves uphill.
   const infillAt=slot=>street.infill.entries.find(e=>e.slotId===slot)?.category
   assert.equal(infillAt(katamenSlot),undefined)
-  if(katamenSlot==='hill-s2')assert.equal(infillAt('main-s3'),'main-parking')
+  if(katamenSlot==='hill-s2')assert.equal(infillAt('main-s3'),'main-shopfronts')
 
   // Teleport inside the north-facing 片面堂レコード and let both doors settle shut
   const kPlot=layout.byLot.get(katamenMeta.lot)

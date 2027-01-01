@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {toLocal} from '../city/layout.js'
+import {buildingFrame,toLocal} from '../city/layout.js'
 import {paneGLSL} from './glazing.js'
 
 // Each probe stores the fraction of obscured sky, warm light spilling out of
@@ -19,7 +19,7 @@ export function createProbes(layout){
     data.fill(0)
     for(const shop of layout.shops){
       if(inactive.has(shop.lot))continue
-      const plot=layout.byLot.get(shop.lot)
+      const plot=buildingFrame(layout.byLot.get(shop.lot))
       const indoor=shop.lot===0?[-6.5,-6.2,3.1,.62]:shop.indoor
       if(!indoor)continue
       const [x0,z0,x1,z1]=indoor
@@ -46,7 +46,7 @@ export function createProbes(layout){
     grid.needsUpdate=true
   }
   bake()
-  return {grid,area,remove(lot){inactive.add(lot);bake()},dispose:()=>grid.dispose()}
+  return {grid,area,refresh:bake,remove(lot){inactive.add(lot);bake()},dispose:()=>grid.dispose()}
 }
 
 export const probeGLSL=`

@@ -46,8 +46,8 @@ export function skyDome(environment,windows){
         float azimuth=atan(ray.x,ray.z)/6.2831853;
         vec3 city=texture2D(windows,vec2(fract(azimuth),.49+ray.y*.48)).rgb;
         float skyline=(1.-smoothstep(.055,.245,elevation))*(1.-uDay);
-        // Fade the cylindrical texture at its seam.
-        skyline*=smoothstep(0.,.045,abs(azimuth));
+        // Fade at the cylindrical seam and keep the western sea horizon clear.
+        skyline*=smoothstep(0.,.045,abs(azimuth))*smoothstep(-.6,-.2,ray.x);
         sky=mix(sky,city,skyline*mix(.54,.33,uWet));
         gl_FragColor=vec4(sky,1.);
         #include <colorspace_fragment>

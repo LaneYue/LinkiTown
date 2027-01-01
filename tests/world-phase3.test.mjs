@@ -7,9 +7,11 @@ import {createLayout, SIDE} from '../src/city/layout.js'
 import {createStreet} from '../src/city/street.js'
 import {WORLD_RAIN_STREAKS, WORLD_RAIN_SPLASHES} from '../src/city/rain.js'
 import {STATION_CANOPY_ROOF, TRAIN_CYCLE} from '../src/city/train.js'
+import {SEASIDE_CANOPY_ROOF, SEASIDE_PLATFORM} from '../src/city/seaside-station.js'
 import {createScope} from '../src/core/runtime.js'
 import {initPhysics} from '../src/runtime/physics/index.js'
 import {createWalk, updateStreet} from '../src/runtime/player/town.js'
+import {upstairs,toStair,downstairs} from '../studies/chikyuya/route.js'
 
 await initPhysics()
 const dt = 1 / 60
@@ -67,6 +69,158 @@ function assertInstancedScaleGuard(root, label, limit) {
   })
   return count
 }
+
+function followRoute(street,walk,route){
+  let time=0
+  for(const [x,z,y=.005] of route){
+    for(let i=0;i<1000;i++){
+      const a=x-walk.pose.x,b=z-walk.pose.z
+      const d=Math.hypot(a,b)
+      updateStreet(street,walk,{dt,time:time+=dt,rain:.8})
+      walk.update({dt},d<.03?{}:{x:a/d,z:b/d})
+      if(d<.03&&Math.abs(walk.pose.y-y)<.09)break
+      if(i===999)assert.fail('unreachable '+[x,z,y]+' from '+JSON.stringify(walk.pose))
+    }
+  }
+}
+
+test('C2 海岸站从月见丘跨桥往返海岸，列车停稳避开道口，候车棚挡雨', t => {
+  const scene = new T.Scene()
+  const entries = coreMainEntries
+  const street = createStreet(scene, makeHome(), entries, null, null, createLayout(entries, {terraced:true}))
+  const scope = createScope('coast-walk')
+  const walk = createWalk(scope,street,{obstacles:[]})
+  t.after(()=>{scope.dispose();street.dispose()})
+  const p=SEASIDE_PLATFORM
+  assert.equal(p.maxZ-p.minZ,32)
+  for(const mid of [27, TRAIN_CYCLE+24]){
+    for(const time of [mid-.6,mid+.6]){
+      street.prepare(time)
+      const train=street.train.getState()
+      assert(train.trainVisible && train.trainZ-12>p.minZ && train.trainZ+12<p.maxZ)
+      assert.equal(train.trainZ,-15)
+    }
+  }
+  street.updateWorldRain(new T.Vector3(-21,1.7,-15),1,.9)
+  assert.deepEqual(street.worldRain.getActiveRoofs().find(r=>r.minX===SEASIDE_CANOPY_ROOF.minX),SEASIDE_CANOPY_ROOF)
+  assert(!street.canWalk(-23.1,-5),'ticket office')
+  assert(!street.canWalk(-23.5,13.5),'promenade lamp')
+  assert(!street.canWalk(-17.2,-15),'no track access at grade')
+  assert(!street.canWalk(-24.1,-9),'no walking over sea wall')
+  walk.teleport(-5,-34,0)
+  const route=[[-5,-34,4.205],[-10.35,-34,4.205],[-10.35,-43,6.65],
+    [-17.2,-43,6.65],[-21.4,-43,6.65],[-21.4,-30,.155],[-20.8,-30,.155],
+    [-20.8,0,.155],[-21.4,6.4,.005],[-21.4,20,.005]]
+  followRoute(street,walk,[...route,...route.slice(0,-1).reverse()])
+})
+
+test('C2 从本通转上两段花阶，到地球屋再从东坡下花园，能从丘上石板街返回',t=>{
+  const scene=new T.Scene(),home=makeHome()
+  const layout=createLayout(coreMainEntries,{terraced:true})
+  const street=createStreet(scene,home,coreMainEntries,null,null,layout)
+  const scope=createScope('hill-walk')
+  t.after(()=>{scope.dispose();street.dispose()})
+  street.setLot(layout.hillside.lot)
+  const walk=createWalk(scope,street,home)
+  assert.deepEqual([walk.pose.x,walk.pose.z,walk.pose.yaw,walk.pose.pitch],[78,-38.1,Math.PI,.241])
+  assert(street.canWalk(78,-28.65),'open front door')
+  for(const [x,z] of [[80,-28.65],[78,-26],[57,-17],[66,-8.2],[60,-45],[105,-29],[55.9,-9.2],[89,-14]])
+    assert(!street.canWalk(x,z),'blocked '+[x,z])
+  assert.equal(street.groundHeightAt(55.2,-8),.005)
+  assert.equal(street.groundHeightAt(60.3,-17.6),2.105)
+  assert.equal(street.groundHeightAt(78,-29.6),4.38)
+  walk.teleport(44,8,0)
+  const steps=[[55,8],[60.3,6],[60.3,-10],[60.3,-17.6,2.105],[60.3,-25,4.205],[60.3,-36,4.205]]
+  const upper=[[60.3,-38,4.205],[51,-38,4.205],[60.3,-38,4.205],[61,-35,4.205],
+    [78,-35,4.205],[78,-29.61,4.38],[78,-35,4.205],[92,-35,4.205]]
+  const slope=[[92.46,-28.8,4.205],[92,-24,street.groundHeightAt(92,-24)],
+    [93.8,-16,street.groundHeightAt(93.8,-16)],[92.5,-10],[78,-11.7],[62.6,-10],[60.3,-10]]
+  followRoute(street,walk,[...steps,...upper,...slope,...steps.slice(0,2).reverse()])
+  followRoute(street,walk,[[67.3,6],[67.3,-4.5],[74,-4.5],[74,-7.34],[92.5,-7.34],[92.5,-10],
+    ...slope.slice(0,3).reverse(),...upper.slice().reverse(),...steps.slice().reverse()])
+  walk.teleport(78,-35,0)
+  const visit=[[78,-35,4.205],[78,-29.97,4.205],...[...upstairs.slice(1),...toStair,...downstairs]
+    .map(([x,y,z])=>[78-x,-24-z,4.385+y])]
+  followRoute(street,walk,[...visit,...visit.slice(0,-1).reverse()])
+  street.updateWorldRain(new T.Vector3(78,6,-30),1,.9)
+  assert(street.worldRain.getActiveRoofs().some(r=>r.minZ< -29 && r.maxZ> -20 && r.minX<78 && r.maxX>78))
+})
+
+test('本通东口两条坡口、沿街净道、石阶到木桥和超市能双向走通',t=>{
+  const scene=new T.Scene(),home=makeHome(),layout=createLayout(coreMainEntries,{terraced:true})
+  const street=createStreet(scene,home,coreMainEntries,null,null,layout)
+  const scope=createScope('east-street')
+  t.after(()=>{scope.dispose();street.dispose()})
+  assert.equal(layout.market.approachWidth,5.8)
+  const walk=createWalk(scope,street,home)
+  for(const row of [0,1]){
+    const worldZ=z=>row?16-z:z
+    const deck=scene.getObjectByName('street-walk-'+row+'-3')
+    assert.equal(street.groundHeightAt(47,worldZ(5.09)),.159)
+    assert.equal(street.groundHeightAt(47,worldZ(5.11)),.005)
+    for(const [x,z] of [[40.44,3.92],[42.5,4],[44,4.15],[52,3.8],[55.36,3.22]]){
+      const ray=new T.Raycaster(new T.Vector3(x,2,worldZ(z)),new T.Vector3(0,-1,0))
+      const [hit]=ray.intersectObject(deck)
+      assert.ok(hit&&Math.abs(hit.point.y-street.groundHeightAt(x,worldZ(z)))<.001,'deck '+[row,x,z])
+    }
+    for(let x=44.7;x<55;x+=.1)for(const z of [3.12,3.8,4.48])
+      assert.ok(street.canWalk(x,worldZ(z)),'clear path '+[row,x,z])
+  }
+  for(const [x,z] of [[47,1.95],[46,2.67],[45,14.1],[44.91,4.9],[53.95,4.9]])
+    assert.ok(!street.canWalk(x,z),'solid '+[x,z])
+  const routes=[
+    [[42.5,-12],[42.5,3],[42.5,4.45],[42.5,8],[42.5,12],[40.3,12.7],[40.3,25.5],[52.7,25.5],[52.7,30.3]],
+    [[42.5,3.8],[45,3.8],[53,3.8],[55.4,3.8],[57.9,3.8],[60.3,3.8]],
+    [[42.5,12.1],[45,12.1],[54,12.1],[56.7,13.615],[67.3,13.615]]
+  ]
+  for(const route of routes){
+    walk.teleport(...route[0],0)
+    followRoute(street,walk,[...route,...route.slice(0,-1).reverse()].map(([x,z])=>[x,z,street.groundHeightAt(x,z)]))
+  }
+})
+
+test('东口单铺和跨地块店主入驻后，街道保留，临时店面和电杆让位',t=>{
+  const entries=[...coreMainEntries,shopEntry({id:'new-books',lot:6,slot:'main-n3',span:[2,1]}),
+    shopEntry({id:'new-noodles',lot:7,slot:'main-s3'})]
+  const scene=new T.Scene(),home=makeHome(),layout=createLayout(entries,{terraced:true})
+  const street=createStreet(scene,home,entries,null,null,layout)
+  const scope=createScope('east-claimed')
+  t.after(()=>{scope.dispose();street.dispose()})
+  assert.equal(layout.market.approachWidth,5.8)
+  assert.ok(!street.infill.entries.some(e=>e.category==='main-shopfronts'))
+  for(const [x,z] of [[46,2.68],[44.91,4.9],[53.95,4.9],[45,14.1]])assert.ok(street.canWalk(x,z))
+  const walk=createWalk(scope,street,home)
+  for(const z of [4.15,11.85]){
+    walk.teleport(45,z,0)
+    followRoute(street,walk,[[48,z,.159],[53,z,.159],[56.5,z,.159],[52,z,.159]])
+  }
+})
+
+test('C2 从本通进スーパーS，穿过货架，绕两侧巷到货台再回街区',t=>{
+  const scene=new T.Scene(),home=makeHome()
+  const layout=createLayout(coreMainEntries,{terraced:true})
+  const street=createStreet(scene,home,coreMainEntries,null,null,layout)
+  const scope=createScope('east-walk')
+  t.after(()=>{scope.dispose();street.dispose()})
+  const site=layout.market
+  street.setLot(site.lot)
+  const walk=createWalk(scope,street,home)
+  const {x,z,yaw}=site.spawn
+  assert.deepEqual([walk.pose.x,walk.pose.z,walk.pose.yaw],[x,z,yaw])
+  for(const [px,pz] of [[74,.6],[80,3],[88,5.18],[93,8],[105,8],[65,24.1],[66,-8.2],[109,8]])
+    assert.equal(street.canWalk(px,pz),false,'blocked '+[px,pz])
+  walk.teleport(40,8,0)
+  const approach=[[55,8],[63,6],[67.3,6],[x,z],[79,z],[85,z],[90,z],[90,6.6],[85,6.6]]
+  followRoute(street,walk,[...approach,...approach.slice(3,-1).reverse()])
+  assert.equal(street.lot,site.lot)
+  followRoute(street,walk,[[x,-4.5],[77,-4.5],[100.5,-4.5],[100.5,14.6],[97,14.6]])
+  street.updateWorldRain(new T.Vector3(97,1.65,14.6),4,.9)
+  const under=(x,z)=>street.worldRain.getActiveRoofs().some(r=>x>r.minX&&x<r.maxX&&z>r.minZ&&z<r.maxZ)
+  assert(under(97,14.6)&&under(86,13.6)&&under(79,13.6))
+  assert(!under(100.5,14.6)&&!under(69,13.6))
+  followRoute(street,walk,[[100.5,14.6],[100.5,20.15],[77,20.15],[x,20.15],[x,6],[55,8],[40,8]])
+  assert.notEqual(street.lot,site.lot)
+})
 
 test('Phase 3.1 江之电西翼廊道：站前广场步行、铁道拦截、35s 周期动画状态机、低动效与音频守卫', t => {
   const audioCalls = []
@@ -190,7 +344,7 @@ test('Phase 3.1 江之电西翼廊道：站前广场步行、铁道拦截、35s 
   st = street.train.getState()
   assert.equal(st.phase, 'parked')
   assert.equal(st.trainVisible, true)
-  assert.equal(st.trainZ, 18.0)
+  assert.equal(st.trainZ, -15, 'both cars park at the new 32 m platform clear of the crossing')
   assert.equal(st.flashing, false)
   assert.equal(st.gateClosed, 0)
 
@@ -224,8 +378,9 @@ test('Phase 3.2 四类片区微景观占位、实店自动让位与「新店筹�
   // Verify all 4 district infill categories appear deterministically on unclaimed slots
   const categories = new Set(street.infill.entries.map(e => e.category))
   assert.ok(categories.has('hoarding'), 'has interactive hoarding')
-  assert.ok(categories.has('main-parking'), 'has T0 coin parking')
-  assert.ok(categories.has('main-bike-shelter'), 'has T0 bike shelter + vending')
+  assert.deepEqual(street.infill.entries.filter(e=>e.category==='main-shopfronts').map(e=>e.slotId),['main-n3','main-s3'])
+  for(const [x,z] of [[47,-2],[52,-2],[45,18],[3,54]])assert(!street.canWalk(x,z))
+  for(const [x,z] of [[42.5,0],[52,-7],[40.3,17],[45,22.6],[52,15]])assert(street.canWalk(x,z))
   assert.ok(categories.has('hill-bamboo-garden'), 'has T+1 bamboo/hydrangea garden')
   assert.ok(categories.has('hill-pocket-park'), 'has T+1 stone pocket park')
   assert.ok(categories.has('river-willow-plaza'), 'has T-1 waterfront willow plaza')
@@ -297,7 +452,8 @@ test('Phase 3.3 无缝远景与弹性东翼：建筑严避核心区，跳跃认�
   })
 
   assert.equal(layout1.activeMaxX, 3)
-  assert.ok(Math.abs(street1.horizon.eastBarrierX - (56 - .55)) < 1e-6)
+  assert.equal(layout1.market.minX,56)
+  assert.equal(street1.horizon.eastBarrierX,layout1.market.maxX-.55)
   assert.ok(street1.horizon.buildings.length > 100, 'generated lush horizon city: ' + street1.horizon.buildings.length)
   const {buildings} = street1.horizon
   assert.deepEqual(new Set(buildings.map(b => b.stories)), new Set([1, 2, 3, 4]))
@@ -324,7 +480,12 @@ test('Phase 3.3 无缝远景与弹性东翼：建筑严避核心区，跳跃认�
   })
 
   assert.equal(layout2.activeMaxX, 5)
-  assert.ok(Math.abs(street2.horizon.eastBarrierX - (88 - .55)) < 1e-6, 'east roadwork barrier slid to X=87.45')
+  assert.equal(layout2.market.minX,88)
+  assert.equal(layout2.hillside.minX,layout2.market.minX)
+  assert.equal(street2.groundHeightAt(92.3,-17.6),2.105)
+  assert.equal(street2.groundHeightAt(60.3,-17.6),4.205)
+  for(const kind of ['main-parking','main-bike-shelter'])assert(street2.infill.entries.some(e=>e.category===kind))
+  assert.equal(street2.horizon.eastBarrierX,street1.horizon.eastBarrierX+32)
   for (const b of street2.horizon.buildings) {
     assert.deepEqual(b, buildings.find(old => old.x === b.x && old.z === b.z),
       'expansion preserves the remaining lots and floor counts')
@@ -426,6 +587,9 @@ test('Phase 3.5 27 店铺全镇满载压测：O(1) 雨幕恒定规模、全模�
   const street = createStreet(scene, home, full27Entries, 'tsukimi', null, layout)
   // All 27 slots claimed -> zero unclaimed infill slots left!
   assert.equal(street.infill.entries.length, 0, 'full 27-shop town has zero leftover infill slots')
+  for(const [x,z] of [[47,-2],[52,-2],[45,18],[3,54]])assert(street.infill.canWalk(x,z))
+  assert(street.canWalk(layout.hillside.spawn.x,layout.hillside.spawn.z))
+  assert(street.canWalk(layout.hillside.minX+4.3,-17.6))
 
   // World rain streak geometry stays strictly O(1) identical at 27 shops!
   const rainNode = scene.getObjectByName('rain')
@@ -440,6 +604,7 @@ test('Phase 3.5 27 店铺全镇满载压测：O(1) 雨幕恒定规模、全模�
     ['fabric', 40],
     ['train', 40],
     ['infill', 40],
+    ['hillside', 40],
     ['horizon', 80]
   ]) {
     const node = scene.getObjectByName(name)

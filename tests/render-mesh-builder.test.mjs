@@ -8,6 +8,7 @@ import {sunLayer} from '../src/render/sun.js'
 import {compactMirror} from '../src/render/mirror-lod.js'
 import {disposeTree} from '../src/city/shop.js'
 import {makeScenery} from '../src/city/scenery.js'
+import {grove} from '../src/city/keyaki.js'
 import {
   buildOrganicTree,
   buildWeepingWillow,
@@ -130,28 +131,29 @@ test('空间分块合批与树冠分级在主视图、远距、低画质、镜�
 
   assert.equal(meshes.length,2,'splits distant trees into separate spatial cells')
   const mesh=meshes.find(m=>m.userData.townLod.box.min.x<10)
-  const {farCount,canopyCount,fullCount}=mesh.userData.townLod
+  const {proxyCount,farCount,canopyCount,fullCount}=mesh.userData.townLod
+  assert.ok(proxyCount>0&&proxyCount<farCount)
   assert.ok(farCount>0&&canopyCount>farCount&&fullCount>canopyCount)
 
   const cam=new T.PerspectiveCamera(66,16/9,.1,200)
   // Close main camera -> full geometry
   cam.position.set(0,1.6,5)
   mesh.onBeforeRender({},null,cam,mesh.geometry)
-  assert.equal(mesh.geometry.drawRange.count,fullCount)
+  assert.deepEqual(mesh.geometry.drawRange,{start:proxyCount,count:fullCount-proxyCount})
 
   // Mid distance (21m): desktop full, low quality drops the smallest twigs.
   cam.position.set(0,1.6,22)
   mesh.onBeforeRender({},null,cam,mesh.geometry)
-  assert.equal(mesh.geometry.drawRange.count,fullCount)
+  assert.deepEqual(mesh.geometry.drawRange,{start:proxyCount,count:fullCount-proxyCount})
   cam.userData.lowQuality=true
   mesh.onBeforeRender({},null,cam,mesh.geometry)
-  assert.equal(mesh.geometry.drawRange.count,canopyCount)
+  assert.deepEqual(mesh.geometry.drawRange,{start:proxyCount,count:canopyCount-proxyCount})
 
   // Desktop keeps only the broad leaf clusters until the tree is a distant silhouette.
   cam.userData.lowQuality=false
   cam.position.set(0,1.6,34)
   mesh.onBeforeRender({},null,cam,mesh.geometry)
-  assert.equal(mesh.geometry.drawRange.count,canopyCount)
+  assert.deepEqual(mesh.geometry.drawRange,{start:proxyCount,count:canopyCount-proxyCount})
   cam.position.set(0,1.6,80)
   mesh.onBeforeRender({},null,cam,mesh.geometry)
   assert.equal(mesh.geometry.drawRange.count,farCount)
@@ -307,4 +309,36 @@ test('公共自然与建筑构件库生成有效几何并覆盖全套地物类�
   assert.ok(stats.farTriangles>500&&stats.fineTriangles>200)
   for(const mesh of meshes)assertGeometryHealthy(mesh.geometry,mesh.name)
   disposeTree(parent)
+})
+
+test('东坂榉树分三档保留叶片轮廓，镜面和日影只绘制树冠代理',t=>{
+  const root=new T.Group()
+  t.after(()=>disposeTree(root))
+  const trees=grove(root,null)
+  trees.tree(0,0,0,5.8,409)
+  const {meshes}=trees.finish()
+  assert.equal(meshes.length,1)
+  const [mesh]=meshes,g=mesh.geometry,lod=mesh.userData.townLod
+  assertGeometryHealthy(g,mesh.name)
+  const camera=new T.PerspectiveCamera()
+  const counts=[]
+  for(const z of [1,45,100]){
+    camera.position.set(0,3,z)
+    mesh.onBeforeRender({},null,camera,g)
+    const {start,count}=g.drawRange
+    assert.equal(start,lod.proxyCount)
+    assert.ok(start+count<=g.index.count)
+    const indices=g.index.array.subarray(start,start+count)
+    assert.ok(indices.some(i=>g.attributes.aMeta.getW(i)===4))
+    assert.ok(indices.every(i=>g.attributes.aSurface.getX(i)!==finishes.leaf||g.attributes.aMeta.getW(i)>0))
+    counts.push(count/3)
+  }
+  const [near,mid,far]=counts
+  assert.ok(near<=2000&&near>mid&&mid>far&&far<=650)
+  camera.userData.isMirror=true
+  for(const view of [camera,new T.OrthographicCamera()]){
+    mesh.onBeforeRender({},null,view,g)
+    assert.deepEqual(g.drawRange,{start:0,count:lod.farCount})
+    assert.ok(g.index.array.subarray(0,lod.farCount).every(i=>g.attributes.aMeta.getW(i)===0))
+  }
 })

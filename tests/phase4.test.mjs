@@ -108,8 +108,81 @@ async function temporaryShops(t) {
   return root
 }
 
+test('C2 东翼超市独立于认领格，横竖屏能找到门面和货台，旧地址优先',()=>{
+  for(const entries of [coreMainEntries,buildFull27Entries()]){
+    const layout=createLayout(entries,{terraced:true})
+    const site=layout.market
+    assert.equal(site.minX,(layout.activeMaxX+.5)*SIDE)
+    assert.equal(layout.byLot.has(site.lot),false)
+    assert.equal(layout.atWorld(site.x+26,site.z),site)
+    assert.equal(layout.atWorld(site.maxX+.01,site.z),null)
+    assert.equal(layout.atWorld(site.x,-9),layout.hillside)
+    assert.equal(layout.atWorld(layout.hillside.maxX,-9),null)
+    assert.equal(layout.lookup('district:chikyuya'),layout.hillside)
+    assert.equal(layout.byLot.has(layout.hillside.lot),false)
+    const f=createFlight(entries,site.id,{matches:true},layout)
+    for(const [w,h] of [[390,844],[1366,768],[2120,702]]){
+      f.resize(w,h)
+      f.goTo(site.id)
+      assert.equal(f.lot,site.lot)
+      const visible=(x,y,z)=>{
+        f.camera.updateMatrixWorld()
+        const p=new T.Vector3(x,y,z).project(f.camera)
+        assert.ok(Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))<1)
+      }
+      for(const z of [-3.5,19.5])visible(site.x,7.85,z)
+      f.inspect('back')
+      visible(site.x+15.5,1.6,14.63)
+      f.goTo('district:chikyuya')
+      assert.equal(f.lot,layout.hillside.lot)
+      visible(layout.hillside.x,13.6,-24)
+      visible(layout.hillside.x,4.385,-29.8)
+      f.goTo(null)
+      for(const x of [layout.minX-8,site.maxX])visible(x,1,8)
+    }
+  }
+  const legacy=shopEntry({id:'beyond',lot:15,position:{x:7,z:0},facing:'south'})
+  const layout=createLayout([legacy],{terraced:true})
+  assert.equal(layout.market,null)
+  assert.equal(layout.hillside,null)
+  assert.equal(layout.at(7,0).id,'beyond')
+})
+
+test('自由低空飞行按最近地界落地，东翼扩建后仍覆盖完整的超市与山坡',t=>{
+  for(const extra of [[],[shopEntry({id:'east',lot:7,slot:'hill-n5'})]]){
+    const entries=[...coreMainEntries,shopEntry({id:'wide',lot:6,slot:'hill-n2',span:[2,1]}),...extra]
+    const layout=createLayout(entries,{terraced:true})
+    const {market,hillside}=layout
+    const f=createFlight(entries,null,{matches:true},layout)
+    f.resize(1280,720)
+    function aim(x,z,dx,dz,target){
+      f.camera.position.set(x,1.7,z)
+      f.camera.lookAt(x+dx,1.7,z+dz)
+      f.look(0,0)
+      assert.equal(f.selection,target.id,'camera '+[x,z,dx,dz])
+      assert.equal(f.lot,target.lot)
+    }
+    aim(market.minX-1,8,1,0,market)
+    if(!extra.length){
+      const home=makeHome(),owner=createScope('east-landing')
+      const street=createStreet(new T.Scene(),home,entries,null,null,layout)
+      t.after(()=>{owner.dispose();street.dispose()})
+      street.setLot(f.lot)
+      const {pose}=createWalk(owner,street,home)
+      assert.deepEqual([pose.x,pose.z],[market.spawn.x,market.spawn.z])
+    }
+    aim(market.maxX-1,0,-1,0,market)
+    aim(market.minX-1,-8,1,0,market)
+    aim(market.minX-1,-8.1,1,0,hillside)
+    aim(hillside.maxX-1,-48,-1,0,hillside)
+    aim(hillside.maxX+1,-45,0,1,market)
+    aim(48,-48,1,0,layout.byLot.get(6))
+    aim(16,0,1,0,layout.byLot.get(1))
+  }
+})
+
 test('Phase 4.1 立体片区机位、多视角店铺检查、span [2,1] 宽铺取景与 27 店满载导航', () => {
-  assert.deepEqual(DISTRICTS.map(d => d.id), ['district:hill', 'district:main', 'district:river'])
+  assert.deepEqual(DISTRICTS.map(d => d.id), ['district:hill', 'district:main', 'district:river', 'district:coast'])
 
   const wideEntries = [
     ...coreMainEntries,
@@ -163,6 +236,13 @@ test('Phase 4.1 立体片区机位、多视角店铺检查、span [2,1] 宽铺�
   assert.equal(f.selection, 'overview')
   assert.equal(f.inspectAngle, 'front')
 
+  // A portrait visit must not leave a larger zoom range on a wide display.
+  f.resize(390,844)
+  f.resize(1800,670)
+  const altitude=f.camera.position.y
+  for(let i=0;i<240;i++)f.update(dt,{y:1,boost:true})
+  assert.ok(f.camera.position.y>altitude && f.camera.position.y<altitude*1.25)
+
   // Smooth animated flight (reducedMotion = false) works cleanly for districts & inspect
   const smooth = createFlight(buildFull27Entries(), null, {matches: false}, createLayout(buildFull27Entries(), {terraced: true}))
   smooth.resize(1280, 720)
@@ -178,8 +258,8 @@ test('Phase 4.1 立体片区机位、多视角店铺检查、span [2,1] 宽铺�
   assert.ok(smooth.camera.rotation.x < -1.0)
 })
 
-test('Phase 4.2 三处街景案内站牌拾取、镜像反射隔离与真实 Rapier 跨层快传闭环', t => {
-  assert.equal(SIGNPOST_HUBS.length, 3)
+test('Phase 4.2 四处街景案内站牌拾取、镜像反射隔离与真实 Rapier 跨层快传闭环', t => {
+  assert.equal(SIGNPOST_HUBS.length, 4)
   const openedHubs = []
   const scene = new T.Scene()
   const home = makeHome({openSignpost: hub => openedHubs.push(hub.id)})
@@ -197,7 +277,7 @@ test('Phase 4.2 三处街景案内站牌拾取、镜像反射隔离与真实 Rap
   // InstancedMesh scale guard across entire terraced scene including signposts
   const instances = assertInstancedScaleGuard(scene, 'phase4-scene', 40)
   assert.ok(instances > 100)
-  assert.ok(street.signposts && street.signposts.targets.length === 3)
+  assert.equal(street.signposts.targets.length, SIGNPOST_HUBS.length)
 
   // MirrorPass: signpost meshes remain visible in reflections while ground hides
   const firstSignMesh = street.signposts.targets[0].meshes[0]
@@ -207,7 +287,7 @@ test('Phase 4.2 三处街景案内站牌拾取、镜像反射隔离与真实 Rap
   street.mirrorPass(false)
   assert.equal(firstSignMesh.visible, true)
 
-  // Raycast pick hits all 3 signpost boards from walking distance and invokes openSignpost
+  // Raycast pick hits each signpost board from walking distance and invokes openSignpost
   const cam = new T.PerspectiveCamera(66, 1, .035, 100)
   for (const hub of SIGNPOST_HUBS) {
     const {x, y, z} = hub.signPos
@@ -222,11 +302,11 @@ test('Phase 4.2 三处街景案内站牌拾取、镜像反射隔离与真实 Rap
     assert.equal(hit.hubId, hub.id)
     street.action(hit)
   }
-  assert.deepEqual(openedHubs, ['station', 'overlook', 'canal'])
+  assert.deepEqual(openedHubs, ['station', 'seaside', 'overlook', 'canal'])
 
   // Real Rapier physics fast-travel round-trip: station (0m) -> overlook (+4.2m) -> canal (-2.4m) -> station (0m)
   let time = 0
-  const sequence = ['station', 'overlook', 'canal', 'station']
+  const sequence = ['station', 'seaside', 'overlook', 'canal', 'station']
   for (const hubId of sequence) {
     const hub = SIGNPOST_HUBS.find(h => h.id === hubId)
     assert.equal(street.canWalk(hub.spawn.x, hub.spawn.z), true, `${hubId} spawn must be walkable`)

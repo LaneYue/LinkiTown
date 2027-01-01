@@ -1,5 +1,5 @@
 import {MathUtils,PerspectiveCamera,Vector3} from 'three'
-import {createLayout,SIDE} from './layout.js'
+import {buildingFrame,createLayout,SIDE} from './layout.js'
 
 const {clamp,lerp,smoothstep,degToRad}=MathUtils
 const {sin,cos,atan2}=Math
@@ -8,17 +8,25 @@ const up=new Vector3(0,1,0)
 export const DISTRICTS=Object.freeze([
   Object.freeze({id:'district:hill',tier:'hill',name:'月见丘',code:'T+1',elevation:4.2}),
   Object.freeze({id:'district:main',tier:'main',name:'月见本通',code:'T0',elevation:0}),
-  Object.freeze({id:'district:river',tier:'river',name:'月见川',code:'T-1',elevation:-2.4})
+  Object.freeze({id:'district:river',tier:'river',name:'月见川',code:'T-1',elevation:-2.4}),
+  Object.freeze({id:'district:coast',tier:'main',name:'海岸站',code:'T0',elevation:0})
 ])
 const districtById=new Map(DISTRICTS.map(d=>[d.id,d]))
 const INSPECT_ANGLES=new Set(['front','back','roof','side'])
 
-// Intersect the forward ray with both slabs of the square lot in XZ.
+function shopBounds(plot){
+  const span=(plot.span[0]-1)*SIDE
+  const x=plot.x+plot.cos*span,z=plot.z-plot.sin*span
+  return {minX:Math.min(plot.x,x)-SIDE/2,maxX:Math.max(plot.x,x)+SIDE/2,
+    minZ:Math.min(plot.z,z)-SIDE/2,maxZ:Math.max(plot.z,z)+SIDE/2}
+}
+
+// Intersect the forward ray with the full footprint in XZ.
 // Starting inside counts, but touching an edge while moving away does not.
 function lotEntry(origin,direction,plot){
   let enter=0,exit=Infinity
   for(const axis of ['x','z']){
-    const min=plot[axis]-SIDE/2,max=plot[axis]+SIDE/2
+    const min=axis==='x'?plot.minX:plot.minZ,max=axis==='x'?plot.maxX:plot.maxZ
     const p=origin[axis],v=direction[axis]
     if(Math.abs(v)<1e-10){
       // Match cellAt's half-open intervals for rays along a shared edge.
@@ -54,10 +62,28 @@ function fitBounds(camera,xs,ys,zs,targetY,yaw,pitch){
 // legal roof. Align the longer town axis with the longer screen dimension.
 function aerialFrame(camera,layout,target,angle='front'){
   const narrow=1-smoothstep(camera.aspect,.48,1.45)
+  if(target && target===layout.hillside){
+    const {x,z}=target
+    if(angle==='roof')return fitBounds(camera,[x-13,x+13],[0,14],[z-14,z+14],5,Math.PI,-1.47)
+    const yaw=angle==='back' ? .31 : angle==='side'?-1.22:Math.PI+.22
+    return fitBounds(camera,[x-6,x+8],[angle==='back'?0:3.8,13.8],[z-7.5,z+6.6],7.6,yaw,lerp(-.48,-.58,narrow))
+  }
+  if(target && target===layout.market){
+    const {x,z,yaw}=target
+    if(angle==='back')return fitBounds(camera,[x+14,x+22],[0,5],[z-1,z+13],1.8,yaw+Math.PI+.17,-.33)
+    if(angle==='roof')return fitBounds(camera,[x-15,x+25],[0,8],[z-14,z+14],2.8,.04,-1.46)
+    if(angle==='side')return fitBounds(camera,[x-3,x+21],[0,8],[z-12,z+12],3,-.25,-.42)
+    return fitBounds(camera,[x-12,x+3],[0,8],[z-13,z+13],3.2,
+      yaw+lerp(.39,.16,narrow),lerp(-.33,-.52,narrow))
+  }
   if(typeof target==='string' && districtById.has(target)){
     const maxX=(layout.activeMaxX??3)*SIDE
+    if(target==='district:coast'){
+      return fitBounds(camera,[-28,-11],[-1,7],[-43,9],2.6,
+        lerp(.99,.43,narrow),lerp(-.40,-.59,narrow))
+    }
     if(target==='district:hill'){
-      return fitBounds(camera,[-8,maxX],[2.2,13.5],[-54,-12],6.2,
+      return fitBounds(camera,[-8,layout.hillside?layout.hillside.x+8:maxX],[2.2,13.8],[-54,-12],6.2,
         lerp(.30,1.15,narrow),lerp(-.52,-.72,narrow))
     }
     if(target==='district:main'){
@@ -68,20 +94,10 @@ function aerialFrame(camera,layout,target,angle='front'){
     return fitBounds(camera,[-18,maxX],[-3.6,4.5],[22,54],-1.6,
       lerp(-.34,-1.08,narrow),lerp(-.46,-.66,narrow))
   }
-  const plot=target
-  let minX,maxX,minZ,maxZ
-  if(plot){
-    if(Array.isArray(plot.occupiedCells) && plot.occupiedCells.length>1){
-      minX=Math.min(...plot.occupiedCells.map(c=>c.col*SIDE))
-      maxX=Math.max(...plot.occupiedCells.map(c=>c.col*SIDE))
-      minZ=Math.min(...plot.occupiedCells.map(c=>c.row*SIDE))
-      maxZ=Math.max(...plot.occupiedCells.map(c=>c.row*SIDE))
-    }else{
-      minX=maxX=plot.x
-      minZ=maxZ=plot.z
-    }
-  }else{
-    ({minX,maxX,minZ,maxZ}=layout)
+  const plot=buildingFrame(target)
+  const {minX,maxX,minZ,maxZ}=plot?shopBounds(plot):{
+    minX:layout.minX-SIDE/2,maxX:layout.market?.maxX??layout.maxX+SIDE/2,
+    minZ:layout.minZ-SIDE/2,maxZ:layout.maxZ+SIDE/2
   }
   const overviewAngle=lerp(.24,1.32,narrow)
   let yaw,pitch
@@ -100,14 +116,14 @@ function aerialFrame(camera,layout,target,angle='front'){
       pitch=layout.alleys?-.64:-.49
     }
   }else{
-    yaw=layout.terraced?overviewAngle:maxX-minX>=maxZ-minZ?overviewAngle:Math.PI/2-overviewAngle
+    yaw=maxX-minX>=maxZ-minZ?overviewAngle:Math.PI/2-overviewAngle
     pitch=lerp(-.68,-.87,narrow)
   }
   const baseY=plot?(plot.y??0):0
   const minY=plot?baseY-.8:(layout.terraced?-3.6:-.8)
   const maxY=plot?baseY+Math.max(7.2,(plot.maxHeight??7)+.2):(layout.terraced?12.2:7.2)
   const targetY=plot?baseY+2:(layout.terraced?1.6:2)
-  return fitBounds(camera,[minX-SIDE/2,maxX+SIDE/2],[minY,maxY],[minZ-SIDE/2,maxZ+SIDE/2],targetY,yaw,pitch)
+  return fitBounds(camera,[minX,maxX],[minY,maxY],[minZ,maxZ],targetY,yaw,pitch)
 }
 
 // The camera remains parked while the player walks. No duplicate scene or
@@ -115,17 +131,20 @@ function aerialFrame(camera,layout,target,angle='front'){
 export function createFlight(catalog,startAt,reducedMotion,layout=createLayout(catalog)){
   const camera=new PerspectiveCamera(40,1,.05,360)
   camera.rotation.order='YXZ'
-  const {shops,minX,maxX,minZ,maxZ,byLot}=layout
+  const {shops,minX,maxX,minZ,maxZ,byLot,market}=layout
+  const destinations=[...shops,...layout.visits]
+  // The two visitor sites already carry world bounds and move with the east edge.
+  const footprints=shops.map(shop=>shopBounds(byLot.get(shop.lot))).concat(layout.visits)
   const velocity=new Vector3(),intent=new Vector3(),forward=new Vector3()
   const {position,rotation}=camera
   // null is the overview preset, string is a district preset, undefined is manual flight.
-  let selected=districtById.has(startAt)?startAt:(shops.find(shop=>shop.id===startAt)??null)
+  let selected=districtById.has(startAt)?startAt:(destinations.find(shop=>shop.id===startAt)??null)
   let inspectAngle='front'
-  let height,trip,limit=45,scroll=0
+  let height,trip,limit=45,ceiling=45,scroll=0
 
   function frame(target,angle='front'){
     if(typeof target==='string' && districtById.has(target))return aerialFrame(camera,layout,target)
-    return aerialFrame(camera,layout,target && byLot.get(target.lot),angle)
+    return aerialFrame(camera,layout,target && layout.lookup(target.lot),angle)
   }
   // Preserve depth precision between asphalt and its base in wide views.
   // Below the tallest roof, allow the camera to approach objects as before.
@@ -145,7 +164,9 @@ export function createFlight(catalog,startAt,reducedMotion,layout=createLayout(c
     camera.aspect=w/h
     // A portrait shot may be farther out than a landscape frame. Rotating a
     // device must not clamp a parked free camera on the next animation tick.
-    limit=Math.max(limit,frame(null).distance*1.45)
+    const overview=frame(null)
+    limit=Math.max(limit,overview.distance*1.45)
+    ceiling=layout.terraced?overview.position.y*1.22:limit
     camera.far=Math.max(360,limit*4+Math.hypot(maxX-minX,maxZ-minZ))
     camera.updateProjectionMatrix()
     if(reframe && selected!==undefined){
@@ -159,11 +180,11 @@ export function createFlight(catalog,startAt,reducedMotion,layout=createLayout(c
     if(forward.x**2+forward.z**2<.0001)return {distance:0}
     // Keep the hit shop itself. On a shared edge two centres can be equidistant.
     let hit,distance=Infinity
-    for(const shop of shops){
-      const entry=lotEntry(position,forward,byLot.get(shop.lot))
+    for(let i=0;i<destinations.length;i++){
+      const entry=lotEntry(position,forward,footprints[i])
       if(entry<=limit && entry<distance){
         distance=entry
-        hit=shop
+        hit=destinations[i]
       }
     }
     return hit?{distance,hit}:{distance:0}
@@ -172,6 +193,7 @@ export function createFlight(catalog,startAt,reducedMotion,layout=createLayout(c
     const {distance:d,hit}=sight()
     if(hit)return hit
     const x=position.x+forward.x*d,z=position.z+forward.z*d
+    for(const v of layout.visits)if(x>=v.minX && x<v.maxX && z>=v.minZ && z<v.maxZ)return v
     let best,score=Infinity
     for(const shop of shops){
       const plot=byLot.get(shop.lot)
@@ -198,7 +220,7 @@ export function createFlight(catalog,startAt,reducedMotion,layout=createLayout(c
     stop()
     inspectAngle='front'
     if(typeof target==='string'){
-      selected=districtById.has(target)?target:(shops.find(s=>s.id===target)??null)
+      selected=districtById.has(target)?target:(destinations.find(s=>s.id===target)??null)
     }else{
       selected=target
     }
@@ -208,7 +230,7 @@ export function createFlight(catalog,startAt,reducedMotion,layout=createLayout(c
     const viewAngle=INSPECT_ANGLES.has(angle)?angle:'front'
     let targetShop=null
     if(shop){
-      targetShop=typeof shop==='string'?shops.find(s=>s.id===shop):shop
+      targetShop=typeof shop==='string'?destinations.find(s=>s.id===shop):shop
     }else if(selected && typeof selected==='object'){
       targetShop=selected
     }
@@ -221,11 +243,11 @@ export function createFlight(catalog,startAt,reducedMotion,layout=createLayout(c
   }
   function cycle(delta){
     const current=selected===null?null:(selected && typeof selected==='object'?selected:nearest())
-    const index=current?shops.indexOf(current):delta>0?-1:0
-    goTo(shops[(index+delta+shops.length)%shops.length])
+    const index=current?destinations.indexOf(current):delta>0?-1:0
+    goTo(destinations[(index+delta+destinations.length)%destinations.length])
   }
   function constrain(){
-    position.y=clamp(position.y,.8,limit)
+    position.y=clamp(position.y,.8,ceiling)
     updateDepth()
     // For a bird's-eye view keep part of the street in frame even on a long
     // key press. Relax the bound near the ground to allow flying behind shops.
@@ -233,8 +255,9 @@ export function createFlight(catalog,startAt,reducedMotion,layout=createLayout(c
     const aerial=smoothstep(position.y,4,12)*smoothstep(-forward.y,.12,.42)
     const margin=lerp(limit,SIDE*.65,aerial)
     const dx=forward.x*d*aerial,dz=forward.z*d*aerial
-    position.x=clamp(position.x,minX-margin-dx,maxX+margin-dx)
     position.z=clamp(position.z,minZ-margin-dz,maxZ+margin-dz)
+    const east=market?lerp(market.maxX-SIDE/2,maxX,smoothstep(position.z+dz,24,48)):maxX
+    position.x=clamp(position.x,minX-margin-dx,east+margin-dx)
   }
   function manual(){
     trip=null
@@ -290,9 +313,10 @@ export function createFlight(catalog,startAt,reducedMotion,layout=createLayout(c
     }
     constrain()
   }
-  return {camera,shops,districts:DISTRICTS,resize,goTo,inspect,cycle,update,look,pan,zoom,stop,
+  return {camera,shops,destinations,districts:DISTRICTS,resize,goTo,inspect,cycle,update,look,pan,zoom,stop,
     get inspectAngle(){return inspectAngle},
     get lot(){
+      if(layout.visits.includes(selected))return selected.lot
       if(typeof selected==='string' && districtById.has(selected)){
         const tier=districtById.get(selected).tier
         const inTier=shops.find(s=>byLot.get(s.lot)?.tier===tier)

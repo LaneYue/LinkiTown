@@ -294,6 +294,22 @@ test('咖啡馆门前优先操作准星命中的营业牌，未命中时仍可�
   assert.deepEqual(talks, [id, id])
 })
 
+test('本通前移后街坊、碰撞和交谈范围都相对于新门面',async t=>{
+  const scene=new Scene(),layout=createLayout([{meta:{...meta,slot:'main-n1'}}],{terraced:true})
+  const plot=layout.byLot.get(meta.lot)
+  const pose={x:plot.x-1.75,y:SIDEWALK,z:2.65}
+  const street=createStreetResidents(scene,layout,()=>pose,()=>{},{matches:true})
+  const runtime=await startResidents(t,street)
+  await runtime.morning()
+  const spot=scene.getObjectByName(id).position
+  assert.equal(spot.z,3.07+.35)
+  assert.equal(street.isNearby('komorebi',-1.75),false)
+  assert.equal(street.blocks(spot.x,spot.z),true)
+  pose.z=4.05
+  assert.equal(street.isNearby('komorebi',-1.75),true)
+  assert.equal(street.blocks(spot.x,pose.z),false)
+})
+
 test('换班后跟随旋转铺位，室内、楼上、坐下和空中不可交谈，卸载释放模型', async t => {
   const scene = new Scene()
   const layout = createLayout([{meta: {id: 'komorebi', lot: 1, position: {x: -1, z: 2}, facing: 'east'}}])

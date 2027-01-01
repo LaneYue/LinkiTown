@@ -15,12 +15,17 @@ export const botanicalFragment=`
   uniform sampler2D foliage;
   vec3 plantTint(){
     if(plantUV.z<.5)return vec3(1.);
-    vec2 st=vec2((plantUV.x+plantUV.z-1.)*.2,plantUV.y);
-    vec4 texel=texture2D(foliage,st,-.35);
-    if(texel.a<.32)discard;
-    vec3 tone=texel.rgb/max(texel.a,.66);
-    if(abs(plantUV.z-2.)<.5)return 1.55*tone*tone;
-    return tone*vec3(.97,1.11,1.2);
+    #ifdef KEYAKI
+      bool tree=true;
+    #elif defined(GARDEN)
+      bool tree=false;
+    #else
+      bool tree=plantUV.z>3.5&&plantUV.z<5.5;
+    #endif
+    vec4 texel=texture2D(foliage,plantUV.xy,tree?-.18:-.25);
+    float threshold=tree?mix(.37,.15,smoothstep(20.,56.,1./max(.0001,gl_FragCoord.w))):.40;
+    if(texel.a<threshold)discard;
+    return mix(vec3(tree?.36:.21),min(texel.rgb/max(tree?.61:.70,texel.a),vec3(1.)),.94);
   }
 `
 
@@ -138,7 +143,7 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         varying vec4 original;
       #endif
       flat varying float kind;
-      varying vec3 pigment,world,norm,localMetres;
+      varying vec3 pigment,world,norm,stepCoord;
       #ifdef STONE_WALL
         varying vec2 wallUV;
       #endif
@@ -158,7 +163,8 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
           }
           point=instanceMatrix*point;
           vec3 size=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
-          localMetres=(.5-position)*size;
+          // X counts whole slabs across the step, YZ measure depth below the lip in metres.
+          stepCoord=(.5-position)*vec3(max(1.,floor(size.x/.8+.5)),size.yz);
         #elif defined(PARAMETRIC)
           kind=aSurface;
           pigment=aColor;
@@ -166,16 +172,16 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
           vGrain=aMeta.y;
           swayWeight=aMeta.z;
           plantUV=vec3(uv,aMeta.w);
-          localMetres=vec3(0.);
+          stepCoord=vec3(0.);
         #elif defined(CORNER)
           kind=9.;
           pigment=unlit.rgb;
           original=vec4(color,unlit.a);
-          localMetres=vec3(0.);
+          stepCoord=vec3(0.);
         #else
           kind=0.;
           pigment=vec3(1.);
-          localMetres=vec3(0.);
+          stepCoord=vec3(0.);
         #endif
         #include <defaultnormal_vertex>
         norm=inverseTransformDirection(transformedNormal,viewMatrix);
@@ -185,10 +191,18 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         world=(modelMatrix*point).xyz;
         if(swayWeight>.001&&uWind>.001){
           float sway=swayWeight*uWind;
-          float phase=uTime*(1.7+fract(vGrain*13.7)*.9)+world.x*.45+world.z*.38;
-          world.x+=sin(phase)*.055*sway+cos(phase*2.13)*.018*sway;
-          world.z+=cos(phase*.87+1.1)*.042*sway;
-          world.y-=abs(sin(phase))*.014*sway;
+          #ifdef PARAMETRIC
+            float a=world.x*.57+world.z*.23+uTime*1.75;
+            float gust=.75*sin(a)+.38*sin(a*.73+world.y*.54);
+            float flutter=smoothstep(.22,.82,swayWeight)*sin(4.55*uTime+vGrain*18.+world.y*5.);
+            world.xz+=sway*(vec2(.091,.033)*gust+vec2(.018,-.013)*flutter);
+            world.y+=sway*(.029*flutter-.01*abs(gust));
+          #else
+            float phase=uTime*(1.7+fract(vGrain*13.7)*.9)+world.x*.45+world.z*.38;
+            world.x+=sin(phase)*.055*sway+cos(phase*2.13)*.018*sway;
+            world.z+=cos(phase*.87+1.1)*.042*sway;
+            world.y-=abs(sin(phase))*.014*sway;
+          #endif
         }
         vec4 mvPosition=viewMatrix*vec4(world,1.);
         gl_Position=projectionMatrix*mvPosition;
@@ -200,6 +214,9 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
       #include <clipping_planes_pars_fragment>
       uniform vec3 uSun,uSunColor,uSkyLight,uBounce,lanterns[4];
       uniform float uDay,uLamps,uWet;
+      #ifdef GARDEN
+        uniform vec3 edgeLights[5];
+      #endif
       uniform sampler2D wallMap,aggregate;
       #ifdef PARAMETRIC
         ${botanicalFragment}
@@ -210,7 +227,7 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
       ${sunShadow}
       ${probeGLSL}
       flat varying float kind;
-      varying vec3 pigment,world,norm,localMetres;
+      varying vec3 pigment,world,norm,stepCoord;
       #ifdef STONE_WALL
         varying vec2 wallUV;
       #endif
@@ -269,46 +286,73 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         vec3 emitted=vec3(0.);
         if(kind<=1.){
           #ifdef STONE_WALL
-            bumpH=dot(albedo,vec3(.3,.5,.2))*.75+grit*.25;
-            bumpStrength=.016;
+            // The joints already have geometry. Only perturb the mineral grain.
+            bumpH=mottle*.38+grit*.31;
+            bumpStrength=.0024;
           #endif
           // Desaturate the original night stone pigments before relighting.
           float l=dot(albedo,vec3(.2126,.7152,.0722));
           albedo=mix(albedo,l*vec3(1.17,1.04,1.),.68)*2.55;
           albedo*=.66+.36*mottle+.16*grit+.16*fleck.g;
+          #ifdef STONE_WALL
+            albedo=mix(albedo,vec3(1.10,1.025,.945)*l*1.84,.76);
+            albedo*=.91+.14*mottle+.08*grit;
+            #ifdef CANAL_WALL
+              albedo*=mix(vec3(.53,.69,.67),vec3(1.),smoothstep(-3.34,-2.35,world.y));
+            #endif
+          #endif
           rough=mix(.81,.29+.15*grit,wet);
           #ifndef STONE_WALL
             bumpH=mottle*.55+grit*.25;
-            bumpStrength=.009;
+            bumpStrength=.005;
           #endif
           if(kind==1.){
             // Keep slab joints continuous from the tread over the front bevel.
-            float tile=world.x*1.24+floor((world.y+localMetres.y)*5.238+.5)*.42;
+            float row=floor((world.y+stepCoord.y)*(22./4.2)+.5);
+            #ifdef USE_INSTANCING
+              float tile=stepCoord.x+.5*mod(row+1.,2.);
+            #else
+              float tile=world.x*1.25;
+            #endif
             float width=clamp(fwidth(tile)*.55,.001,.08);
             float joint=abs(fract(tile+.5)-.5);
             float seam=smoothstep(.005,.011+width,joint);
             albedo*=.49+.51*seam;
-            albedo*=.90+.18*hash(vec2(floor(tile+.5),floor((world.y+localMetres.y)*5.24+.5)));
-            float lip=n.y>.6?localMetres.z:localMetres.y;
+            albedo*=.90+.18*hash(vec2(floor(tile),row));
+            float lip=n.y>.6?stepCoord.z:stepCoord.y;
             edge=1.-smoothstep(.002,.019+width,lip);
-            if(n.y>.6)albedo*=1.-.27*smoothstep(.54,.733,localMetres.z);
-            else albedo*=mix(.48,1.,smoothstep(.01,.18,localMetres.y));
+            if(n.y>.6)albedo*=1.-.27*smoothstep(.54,.733,stepCoord.z);
+            else albedo*=mix(.48,1.,smoothstep(.01,.18,stepCoord.y));
             albedo*=1.+edge*.36;
             bumpH=mix(bumpH-.45,bumpH,seam);
             bumpStrength=.012;
           }
         }else if(kind==12.){
-          float cracks=grain(p*vec2(52.,5.)+mottle*2.8);
-          rough=.88;
-          albedo*=.57+.76*cracks+.44*mottle;
-          bumpH=cracks*.75+grit*.25;
-          bumpStrength=.006;
+          #ifdef PARAMETRIC
+            vec2 trunk=plantUV.xy;
+            vec2 ring=vec2(cos(trunk.x*6.283185),sin(trunk.x*6.283185));
+            float cloud=grain(ring*1.97+trunk.y*6.+vGrain);
+            float bark=grain(ring*5.7+vec2(cloud*.5,trunk.y*17.));
+            float flake=smoothstep(.58,.68,.43*cloud+.57*bark);
+            float pores=grain(ring*20.+vec2(trunk.y*8.,cloud*.65));
+            albedo*=mix(vec3(.77,.81,.84),vec3(1.19,1.16,1.12),cloud)*(.82+pores*.33);
+            albedo=mix(albedo,vec3(.154,.149,.131),.48*flake);
+            rough=.94;
+            bumpH=.31*pores+.34*bark;
+            bumpStrength=.0018;
+          #else
+            float cracks=grain(p*vec2(52.,5.)+mottle*2.8);
+            rough=.88;
+            albedo*=.57+.76*cracks+.44*mottle;
+            bumpH=cracks*.75+grit*.25;
+            bumpStrength=.0021;
+          #endif
         }else if(kind==2.||kind==8.){
-          rough=kind==2.?.59:.34;
+          rough=kind==2.?.74:.4;
           float fiber=fleck.r;
           albedo*=kind==2.?1.85*(.69+.58*fiber):.79;
           bumpH=kind==2.?fiber*.72+grit*.28:grit;
-          bumpStrength=kind==2.?.018:.004;
+          bumpStrength=kind==2.?.0034:.002;
         }else if(kind==3.){
           rough=.24+.15*fleck.r;
           albedo*=1.64*(.87+.26*fleck.r);
@@ -326,11 +370,11 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
           float detail=1.-smoothstep(.018,.085,max(length(dFdx(world)),length(dFdy(world))));
           float profile=mix(.52,smoothstep(.18,.74,leaf*.72+.28*mottle),detail);
           float skyInit=clamp(n.y*.5+.5,0.,1.);
-          albedo*=mix(.64,.99,skyInit)*mix(.73,1.25,profile);
-          if(kind==4.)albedo*=mix(vec3(.72,.93,.93),vec3(1.38,1.,.43),skyInit*profile);
+          albedo*=mix(.64,.99,skyInit)*mix(.83,1.15,profile);
+          if(kind==4.)albedo*=mix(vec3(.72,.93,.93),vec3(1.15,1.,.64),skyInit*profile);
           else albedo=mix(albedo,vec3(.76,.59,.89),.24*profile);
           bumpH=leaf*.68+mottle*.32;
-          bumpStrength=.022*detail;
+          bumpStrength=.008*detail;
         }else if(kind==6.){
           emitted=vec3(2.4,1.15,.38)*uLamps;
           albedo*=.44;
@@ -343,7 +387,7 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
           bumpH=fleck.g;
           bumpStrength=.0018;
         }
-        float bumpFade=1.-smoothstep(18.,38.,dist);
+        float bumpFade=1.-smoothstep(3.,17.,dist);
         // Offset the shadow lookup along the surface, never the fine relief.
         float visibility=sunVisibility(world,n,dot(n,uSun));
         n=bumpNormal(n,world,bumpH,bumpStrength*bumpFade);
@@ -397,10 +441,87 @@ export function surfaceMaterial(environment,{lanterns,wallMap,corner=false,canal
         #endif
         localLight*=.35+.65*vAo;
         vec3 color=albedo*(fill+key+localLight)+gloss+emitted;
+        #if defined(PARAMETRIC) && !defined(GARDEN)
+          if(kind==4.&&plantUV.z>3.5&&plantUV.z<5.5){
+            float lit=smoothstep(-.25,.67,nl);
+            float open=smoothstep(.025,.80,visibility);
+            float lightBand=.63*smoothstep(.08,.51,nl)+.37*lit;
+            float thin=pow(max(dot(-v,uSun),0.),3.);
+            float cutout=step(.5,plantUV.z);
+            vec3 ink=mix(albedo,pigment,1.-cutout);
+            float h=clamp(.66*vAo+.34*sky,0.,1.);
+            vec3 indirect=mix(vec3(.46,.75,.95),vec3(.94,1.13,.93),h);
+            vec3 environment=indirectLight(mix(uBounce,uSkyLight,.64),townProbe(world),uDay);
+            vec3 lamps=localLight*.43;
+            vec3 wash=ink*(environment*indirect*(.48+.88*vAo)+uSunColor*open*(.07+.91*lightBand)*(.45+.55*vAo)+lamps);
+            wash+=ink*uSunColor*open*cutout*(vec3(.49,.46,.11)*thin+vec3(.16,.22,.053)*max(-nl,0.));
+            wash+=uDay*vec3(.006,.017,.024)*(1.-lightBand*open);
+            color=wash+.015*gloss;
+          }
+          if(kind==4.||kind==12.)color=mix(color,vec3(.48,.66,.81),uDay*.27*smoothstep(10.,33.,dist));
+        #endif
+        float sunlit=uDay*smoothstep(.13,.84,visibility)*smoothstep(-.32,.72,nl);
+        color*=mix(vec3(1.),mix(vec3(.955,1.073,1.162),vec3(1.11,1.065,.915),sunlit),uDay);
+        color+=vec3(.008,.015,.030)*(1.-sunlit)*uDay;
+        if(kind==4.){
+          vec3 tint=mix(vec3(.004,.018,.022),vec3(.09,.068,.00),sunlit);
+          color+=tint*uDay*vAo*(.21+.79*sky);
+        }
+        if(kind==3.||kind==2.)color+=vec3(.02,.026,.034)*uDay*sky;
+        color=mix(color,vec3(.51,.68,.8),uDay*.38*smoothstep(8.,32.,dist));
         #ifdef CORNER
           // Retain the convenience store's private interior shading. Outside,
           // blend two independently lit results rather than relighting baked RGB.
           color=mix(original.rgb,color,original.a*mix(.25,.94,uDay));
+        #endif
+        #if defined(PARAMETRIC) && !defined(KEYAKI)
+          #ifdef GARDEN
+          if(kind==4.||kind==5.){
+          #else
+          if(plantUV.z>.5&&(plantUV.z<3.5||plantUV.z>5.5)){
+          #endif
+            float isFlower=step(4.5,kind);
+            float localSky=clamp(dot(n,vec3(0.,1.,0.))*.5+.5,0.,1.);
+            float sun=.10+.90*smoothstep(.06,.90,visibility);
+            float facing=mix(smoothstep(-.32,.74,nl),.54+.32*nl,isFlower*.6);
+            vec3 paint=(plantUV.z<.5?pigment*.87:albedo)*mix(vec3(1.17,1.09,1.04),vec3(.93,.99,1.01),isFlower);
+            float ao=clamp(vAo,.22,1.);
+            vec3 blue=mix(vec3(.62,.89,.95),vec3(1.10,1.12,.88),ao);
+            vec3 ambient=indirectLight(mix(uBounce,uSkyLight,.49+.33*localSky),townProbe(world),uDay);
+            vec3 scatter=mix(vec3(.96,1.,.75),vec3(.83,.80,1.),isFlower);
+            vec3 direct=uSunColor*(.13+.64*facing)*sun*scatter;
+            vec3 reflected=vec3(.18,.28,.075)*sun*max(-nl,0.)*uDay;
+            color=paint*(ambient*blue+direct+reflected+localLight*.41)*(.23+.84*ao);
+            #ifdef GARDEN
+            if(abs(plantUV.z-1.)<.5){
+              vec2 st=fract(plantUV.xy*4.);
+            #else
+            if(abs(plantUV.z-3.)<.5){
+              vec2 st=fract(plantUV.xy*vec2(8.,4.));
+            #endif
+              float d=abs(st.x-.5);
+              float lightVein=(1.-smoothstep(.003,.014+fwidth(st.x),d))*(1.-smoothstep(.24,.9,st.y));
+              float sheen=pow(max(0.,dot(n,normalize(v+uSun))),10.)*.09;
+              color+=uDay*vec3(.082,.091,.027)*lightVein*ao;
+              color+=uDay*vec3(.46,.60,.43)*sheen*sun*ao;
+              color*=mix(vec3(.78,.89,1.05),vec3(1.11,1.02,.94),smoothstep(.05,.84,st.y));
+            }
+            #ifdef GARDEN
+            if(uLamps>.1){
+              vec3 lampTint=vec3(0.);
+              for(int i=0;i<5;i++){
+                vec3 dp=edgeLights[i]-world;
+                float d=dot(dp,dp);
+                if(d>1.47)continue;
+                float strength=(.28+.72*max(dot(n,normalize(dp)),0.))*exp(-d*3.1);
+                lampTint+=vec3(1.,.58,.24)*strength/(.22+d);
+              }
+              color+=uLamps*lampTint*ao*(.11*paint+vec3(.012));
+            }
+            #endif
+            color+=uDay*vec3(.006,.015,.019)*(.6+.46*ao);
+            color=mix(color,vec3(.47,.62,.77),uDay*.3*smoothstep(11.,30.,dist));
+          }
         #endif
         gl_FragColor=vec4(color,1.);
         #include <fog_fragment>

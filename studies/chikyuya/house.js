@@ -142,9 +142,9 @@ function wall(width,height,holes,outer,inner,trim){
   }
   panel(edge,width/2,0,height)
 }
-function upper(){
+function upper(open){
   at(0,0,F-.11,0,()=>wall(2*W,eaves,[
-    [-2.58,1.18,.99,1.81,sash,2,4],[0,0,1.80,2.81,sash,true],[2.58,1.18,.99,1.81,sash,2,4]
+    [-2.58,1.18,.99,1.81,sash,2,4],[0,0,1.80,2.81,sash,open],[2.58,1.18,.99,1.81,sash,2,4]
   ],peach,cream,teak))
   at(0,0,-F+.11,PI,()=>wall(2*W,eaves,[
     [-1.39,0,1.12,2.38,green,true],[1.12,.84,2.68,1.69,ivory,9,4]
@@ -185,12 +185,12 @@ function studio(){
     for(let j=0;j<4;j++)quad((j-1.5)*1.947,1.59,-.178,1.948,3.18,brick(),PI)
   })
 }
-export function shell(){
+export function shell({open=true}={}){
   layer('WorkshopFloor',()=>slab(-W,W,-F,F,low,wood(0x926444)))
   layer('WorkshopWalls',studio)
   layer('Staircase',stairs)
   layer('ShopFloor',timberFloor)
-  layer('ShopWalls',upper)
+  layer('ShopWalls',()=>upper(open))
   layer('Ceiling',()=>{
     box(0,3.524,0,8.2,.202,F*2,cream)
     for(let j=-5;j<=5;j++)box(0,3.332,j*.824,8.05,.193,.12,walnut)

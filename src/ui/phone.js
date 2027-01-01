@@ -1,8 +1,9 @@
 import {badges} from '../modules/player.js'
 import {newRequestId} from '../modules/trading.js'
 import {CORE_MIN_X, PLAN_MAX_Z, PLAN_MIN_Z, SLOTS, TIERS, landmarkAt, slotAt} from '../city/town-plan.js'
-import {SIDE} from '../city/layout.js'
+import {buildingFrame,SIDE} from '../city/layout.js'
 import {SIGNPOST_HUBS} from '../city/signposts.js'
+import {DISTRICTS} from '../city/overview.js'
 import {el, button, line, yen} from './panels.js'
 import {assets} from './property.js'
 import {neighbors, quests} from './residents.js'
@@ -51,6 +52,7 @@ async function home(view, services) {
 const TIER_ORDER = ['hill', 'main', 'river']
 const HUB_COORDS = new Map([
   ['-1,1', 'station'],
+  ['-1,-1', 'seaside'],
   ['1,-2', 'overlook'],
   ['0,2', 'canal']
 ])
@@ -91,14 +93,15 @@ function places(view, {navigation}) {
 
   // 1) Interactive 3-Tier Mini-Map Card
   const minCol = CORE_MIN_X
-  const maxCol = Math.max(3, layout?.activeMaxX ?? 3)
+  const active = Math.max(3, layout?.activeMaxX ?? 3)
+  const maxCol = layout?.hillside ? layout.hillside.maxX / SIDE - .5 : active
   const colCount = maxCol - minCol + 1
   const rowCount = PLAN_MAX_Z - PLAN_MIN_Z + 1
 
   const shopByCoord = new Map()
   const plotById = new Map()
   for (const shop of shops) {
-    const plot = layout?.byLot?.get(shop.lot) ?? null
+    const plot = buildingFrame(layout?.byLot?.get(shop.lot)) ?? null
     if (plot) {
       plotById.set(shop.id, plot)
       for (const cell of plot.occupiedCells ?? [{col: plot.col, row: plot.row}]) {
@@ -121,9 +124,11 @@ function places(view, {navigation}) {
       const cell = el('div', 'mm-cell ' + bandClass(col, row))
       const occupied = shopByCoord.get(coordKey)
       const hubId = HUB_COORDS.get(coordKey)
-      const hub = hubId ? hubsById.get(hubId) : null
-      const slot = slotAt(col, row)
-      const landmark = landmarkAt(col, row)
+      // The east visit sites temporarily cover future shop addresses.
+      const site = col>active ? layout.visits.find(s=>s.col+1===col && s.row===row) : null
+      const hub = hubId ? hubsById.get(hubId) : site
+      const slot = col<=active && slotAt(col, row)
+      const landmark = col<=active && landmarkAt(col, row)
 
       if (occupied) {
         const {shop, plot} = occupied
@@ -142,9 +147,9 @@ function places(view, {navigation}) {
         pin.textContent = shop.lot === 0 ? '0' : String(shop.lot)
         cell.append(pin)
       } else if (hub) {
-        const label = flying ? `${hub.name}（飞往${TIERS[hub.tier]?.name ?? ''}）` : `${hub.name}（点击快传）`
-        const pin = button('★', () => {
-          if (flying) nav.locateDistrict?.(hub.district)
+        const label = flying ? `${hub.name}（空中查看）` : `${hub.name}（点击快传）`
+        const pin = button(site ? (site===layout.hillside?'丘':'S') : '★', () => {
+          if (flying) nav.locateDistrict?.(hub.district??hub.id)
           else nav.fastTravel?.(hub.id)
         }, 'mm-pin mm-hub')
         pin.title = label
@@ -193,10 +198,9 @@ function places(view, {navigation}) {
   // 2) Quick District / Hub Strip
   const quick = el('div', 'places-quick')
   if (flying) {
-    for (const tierId of TIER_ORDER) {
-      const tier = TIERS[tierId]
-      const btn = button(tier.name, () => nav.locateDistrict?.('district:' + tierId), 'quick-pill')
-      btn.append(el('small', '', tier.code))
+    for (const district of DISTRICTS) {
+      const btn = button(district.name, () => nav.locateDistrict?.(district.id), 'quick-pill')
+      btn.append(el('small', '', district.code))
       quick.append(btn)
     }
   } else {
@@ -211,6 +215,13 @@ function places(view, {navigation}) {
       btn.append(el('small', '', code))
       quick.append(btn)
     }
+  }
+  for(const site of layout?.visits??[]){
+    const {id,name}=site
+    const btn=button(name,()=>flying?nav.locateDistrict?.(id):nav.fastTravel?.(id),'quick-pill market-pill')
+    const here=!flying && pos && layout.atWorld(pos.x,pos.z)===site
+    btn.append(el('small','',here?'东翼 · 当前位置':flying?'飞往东翼':'快传至东翼'))
+    quick.append(btn)
   }
   body.append(quick)
 

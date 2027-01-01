@@ -43,7 +43,7 @@ scene.fog=new T.FogExp2(FOG_COLOR,.0046)
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
 const flight=createFlight(catalog,startAt,reduceMotion,layout)
 const {camera}=flight
-const home=createHomeBlock(scene,{environment,storageBackend:__RENDER_STUDY__?createMemoryBackend():undefined})
+const home=createHomeBlock(scene,{environment,sharedStreet:layout.mainStreet,storageBackend:__RENDER_STUDY__?createMemoryBackend():undefined})
 home.setLegacyRain?.(false)
 const {store,clock,mirror,moveRain,doors,signs,rand}=home
 const {audio}=store
@@ -56,19 +56,20 @@ const shops=[{id:'tsukimi',name:'月见便利店',offers:store.offers},...catalo
   id:meta.id,name:meta.name,offers,business
 }))]
 const hubsById=new Map(SIGNPOST_HUBS.map(h=>[h.id,h]))
+for(const site of layout.visits)hubsById.set(site.id,site)
 function formatElevation(y){return y>0?'+'+y.toFixed(1)+'m':y.toFixed(1)+'m'}
 function fastTravelToHub(hubId){
   const hub=hubsById.get(hubId)
   if(!hub)return false
   if(!input?.walking || !walk){
-    flight.goTo(hub.district)
+    flight.goTo(hub.district??hub.id)
     return false
   }
-  walk.teleport(hub.spawn.x,hub.spawn.z,hub.spawn.yaw)
+  walk.teleport(hub.spawn.x,hub.spawn.z,hub.spawn.yaw,hub.spawn.pitch)
   eye?.(walk.viewPose)
   pipeline.invalidate()
   const tier=TIERS[hub.tier]??TIERS.main
-  store.announce(`已抵达 ${hub.name}（${tier.code} · ${formatElevation(hub.elevation)}）`)
+  store.announce(`已抵达 ${hub.name}（${tier.code} · ${formatElevation(hub.elevation??hub.y)}）`)
   return true
 }
 const weather=liveWeather?setupWeather(environment,()=>{
@@ -119,6 +120,11 @@ const runtime=createRuntime([tradingModule({shops,storage:home.storage,running:t
           street.setLot(flight.lot)
           session=createScope('town:walk')
           walk=createWalk(session,street,home)
+          if(flight.selection==='district:coast'){
+            const {x,z,yaw}=hubsById.get('seaside').spawn
+            walk.teleport(x,z,yaw)
+          }
+          if(flight.selection==='district:river')walk.teleport(16,40.6,Math.PI)
           eye=createEye(walker,audio,reduceMotion)
           eye(walk.pose)
         }
@@ -200,6 +206,7 @@ const districtItems=[
   {id:'overview',target:null,label:'全镇总览'},
   ...DISTRICTS.map(d=>({id:d.id,target:d.id,label:d.name}))
 ]
+for(const site of layout.visits)districtItems.push({id:site.id,target:site,label:site.name})
 const navigationButtons=districtItems.map(item=>{
   const button=document.createElement('button')
   button.type='button'
@@ -252,11 +259,11 @@ function renderFinderList(){
   finderList.replaceChildren()
   const grouped={hill:[],main:[],river:[]}
   let totalShown=0
-  for(const shop of flight.shops){
-    const plot=layout.byLot.get(shop.lot)
+  for(const shop of flight.destinations){
+    const plot=layout.lookup(shop.lot)
     const meta=shopMetaById.get(shop.id)
     const tierId=plot?.tier??'main'
-    const slotLabel=plot?.slot??('#'+shop.lot)
+    const slotLabel=shop===layout.market?'东翼超市 super-s':shop===layout.hillside?'丘上古董店':plot?.slot??('#'+shop.lot)
     if(query){
       const hay=`${shop.name} ${shop.id} ${slotLabel} #${shop.lot} ${meta?.author??''}`.toLowerCase()
       if(!hay.includes(query))continue
@@ -294,7 +301,7 @@ function renderFinderList(){
         nameSpan.textContent=shop.name
         const badge=document.createElement('span')
         badge.className='badge'
-        badge.textContent=`${slotLabel} · #${shop.lot}`
+        badge.textContent=layout.visits.includes(shop)?'东翼 · 参观':`${slotLabel} · #${shop.lot}`
         btn.append(nameSpan,badge)
         btn.addEventListener('click',()=>{
           flight.goTo(shop)
@@ -360,7 +367,7 @@ const fixedInspectShop=devShop?flight.shops.find(s=>s.id===devShop)??null:null
 function activeInspectShop(){
   if(fixedInspectShop)return fixedInspectShop
   const sel=flight.selection
-  return flight.shops.find(s=>s.id===sel)??flight.shops.find(s=>s.lot===flight.lot)??flight.shops[0]??null
+  return flight.destinations.find(s=>s.id===sel)??flight.destinations.find(s=>s.lot===flight.lot)??flight.shops[0]??null
 }
 if(inspectEnabled){
   inspectBar=document.createElement('div')
@@ -432,7 +439,7 @@ function updateSelection(force=false){
     if(target){
       const plot=layout.byLot.get(target.lot)
       const slotText=plot?.slot??('#'+target.lot)
-      inspectLabel.textContent=`预览检查 · ${target.name} (${slotText} · 限高 ${plot?.maxHeight??7}m)`
+      inspectLabel.textContent=layout.visits.includes(target)?target.name+' · 东翼参观区':`预览检查 · ${target.name} (${slotText} · 限高 ${plot?.maxHeight??7}m)`
       const focusedOnTarget=id===target.id
       for(const btn of inspectButtons){
         btn.setAttribute('aria-pressed',String(focusedOnTarget && btn.dataset.inspectAngle===angle))

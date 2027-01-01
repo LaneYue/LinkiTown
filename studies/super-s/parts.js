@@ -30,6 +30,7 @@ export function parts(group){
 }
 
 export function paint(w,h,draw){
+  if(typeof document==='undefined')return new T.Texture()
   const canvas=document.createElement('canvas')
   canvas.width=w;canvas.height=h
   const c=canvas.getContext('2d')

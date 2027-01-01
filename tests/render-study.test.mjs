@@ -39,7 +39,9 @@ test('店铺门面机位按实际 layout 地块坐标、高程与朝向动态推
     {meta:{id:'komorebi',lot:1,slot:'main-n1',indoor:[-4,-4,4,1]}},
     {meta:{id:'katamen',lot:6,position:{x:3,z:1},facing:'north',indoor:[-3.6,-5.76,3.6,2.19]}}
   ],{terraced:true})
-  assert.deepEqual(poseAt('sonderFacade',0,mainLayout),[[16,2.05,8.2],[16,2.35,.8]])
+  // The camera and its target follow the building. The old Katamen address
+  // has no new street placement, even when the tenant ID matches.
+  assert.deepEqual(poseAt('sonderFacade',0,mainLayout),[[16,2.05,8.55],[16,2.35,1.15]])
   assert.deepEqual(poseAt('katamenFacade',0,mainLayout),[[48,1.85,7.6],[48,1.85,14.2]])
 
   // PR #78 迁址后：片面堂位于 T+1 月见丘 hill-s2 (2, -2, north, y=+4.2m)
@@ -47,7 +49,7 @@ test('店铺门面机位按实际 layout 地块坐标、高程与朝向动态推
     {meta:{id:'komorebi',lot:1,slot:'main-n1',indoor:[-4,-4,4,1]}},
     {meta:{id:'katamen',lot:6,slot:'hill-s2',indoor:[-3.6,-5.76,3.6,2.19]}}
   ],{terraced:true})
-  assert.deepEqual(poseAt('katamenFacade',0,hillLayout),[[32,6.05,-40.4],[32,6.05,-33.8]])
+  assert.deepEqual(poseAt('katamenFacade',0,hillLayout),[[32,6.05,-40.8],[32,6.05,-34.2]])
   // 校验由此机位进入步行模式的朝向指向 +Z（南向门面）
   const [[ex,,ez],[tx,,tz]]=poseAt('katamenFacade',0,hillLayout)
   assert.ok(Math.abs(Math.abs(Math.atan2(ex-tx,ez-tz))-Math.PI)<1e-6)

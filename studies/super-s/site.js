@@ -4,7 +4,7 @@ import {panel} from './facade.js'
 import {dockX,addCanopy} from './service.js'
 
 const half=Math.PI/2
-function paving(style,w,h){
+export function paving(style,w,h){
   const rand=seeded(770)
   const surf=paint(1024,1024,(c,size)=>{
     const tile=style==='tile'
@@ -113,7 +113,7 @@ export function dockRoof(group){
   addCanopy(group)
 }
 
-function addFences(group){
+function addFences(group,{rearZ=-27.36,woven=true}={}){
   const {box,mesh,rod,mat}=parts(group)
   // Each diamond spans two staggered steps, about 135 × 153 px in the dock view.
   const stepX=.0418,stepY=.04725
@@ -147,7 +147,7 @@ function addFences(group){
   function run(x,z,dx,dz){
     const w=Math.hypot(dx,dz),n=Math.round(w/2),map=wire.clone()
     const angle=Math.atan2(-dz,dx)
-    const near=dz===0?w/n:0
+    const near=woven&&dz===0?w/n:0
     if(near)weave(x,z,near)
     map.repeat.set((w-near)/(2*stepX),1.96/(2*stepY))
     mesh(new T.PlaneGeometry(w-near,1.96,Math.ceil(w),3),x+(dx-near)/2,.99,z+dz/2,
@@ -161,12 +161,12 @@ function addFences(group){
       for(const h of [.008,1.97,2.003])rod([px,h-.012,pz],[px,h+.012,pz],.032,green)
     }
   }
-  for(const s of [-1,1])run(s*13.58,-.23,0,-27.13)
+  for(const s of [-1,1])run(s*13.58,-.23,0,rearZ+.23)
   const gate=dockX-.189
-  run(gate,-27.36,-13.58-gate,0)
+  run(gate,rearZ,-13.58-gate,0)
 }
 
-export function addEnvelope(group){
+export function addEnvelope(group,fence){
   const {box,rod,mesh,mat}=parts(group),slab=panel(group)
   const concrete=0x9b9da1,metal=mat(0xbcc0c6,{roughness:.48,metalness:.24}),dark=0x51545e
   // Steel cladding over a low concrete plinth with a parapet and flat, drained roof.
@@ -183,7 +183,7 @@ export function addEnvelope(group){
     if(!inside)box(i,2.53,-15.506,.016,5.18,.014,0x8a8d94)
     box(i,5.007,inside?-6.83:-7.73,.023,.022,inside?13.47:15.27,0x72757d)
   }
-  addFences(group)
+  addFences(group,fence)
   for(const s of [-1,1]){
     slab(11.425*s,2.52,-7.75,.15,5.25,15.5,0xb6b5b3)
     box(11.425*s,5.171,-7.75,.237,.049,15.59,metal)

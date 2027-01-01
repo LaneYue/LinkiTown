@@ -54,6 +54,14 @@ export function nightSky(texture,rect,disc,light,rand,pick,environment){
     c.filter='blur(.85px)';c.drawImage(buffer,0,0);c.filter='none'
     // Blend the two ends of the classic skyline where the cylinder closes over the river.
     if(!environment){
+      // The western quarter of the cylinder faces open sea.
+      const marine=c.createLinearGradient(w*.52,0,w*.98,0)
+      for(const t of [0,.14,.86,1])marine.addColorStop(t,t===0||t===1?'transparent':'black')
+      c.globalCompositeOperation='destination-out'
+      rect(c,marine,0,0,w,h)
+      c.globalCompositeOperation='destination-over'
+      rect(c,air,0,0,w,h)
+      c.globalCompositeOperation='source-over'
       edge.drawImage(c.canvas,w-96,0,96,h,0,0,96,h)
       const fade=edge.createLinearGradient(0,0,96,0)
       fade.addColorStop(0,'transparent')

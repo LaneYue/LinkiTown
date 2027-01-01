@@ -13,9 +13,24 @@ export const wetShader = {
     varying vec2 v;
     varying vec4 clip;
     varying vec3 vWorldPos;
+    #ifdef PAVING
+      varying vec3 vPavingNormal;
+    #endif
+    #ifdef STONE_SLABS
+      attribute vec4 course;
+      varying vec4 vCourse;
+      varying vec3 vRock;
+    #endif
     #include <fog_pars_vertex>
     void main(){
       v = uv;
+      #ifdef PAVING
+        vPavingNormal=mat3(modelMatrix)*normal;
+      #endif
+      #ifdef STONE_SLABS
+        vCourse=course;
+        vRock=normal;
+      #endif
       vec4 worldPos = modelMatrix * vec4(position, 1.);
       vWorldPos = worldPos.xyz;
       vec4 mvPosition = viewMatrix * worldPos;
@@ -28,8 +43,17 @@ export const wetShader = {
     varying vec4 clip;
     varying vec3 vWorldPos;
     uniform sampler2D paint, mirror, aggregate;
+    #ifdef PAVING
+      varying vec3 vPavingNormal;
+    #endif
     uniform float t, walk, mirrorY;
-    uniform float sloped;
+    uniform float sloped, crowned;
+    #ifdef STONE_SLABS
+      varying vec4 vCourse;
+      varying vec3 vRock;
+      uniform vec3 edgeLights[5], laneNormal;
+      uniform float uLamps;
+    #endif
     #include <fog_pars_fragment>
     #ifdef TOWN_LIGHTING
       uniform vec3 uSkyLight, uSunColor, uSun;
@@ -48,7 +72,14 @@ export const wetShader = {
     }
     void main(){
       vec2 p = vWorldPos.xz;
-      vec4 texel = texture2D(paint, v);
+      #ifdef STONE_SLABS
+        float nearDetail=1.-smoothstep(4.,17.,distance(cameraPosition,vWorldPos));
+        float relief=.23+.77*nearDetail;
+        vec3 tint=mix(vec3(.045,.052,.059),vec3(.062,.056,.048),mix(.5,vCourse.b,.5+.5*nearDetail));
+        vec4 texel=vec4(tint*mix(1.,vCourse.x,.53+.47*nearDetail),1.);
+      #else
+        vec4 texel = texture2D(paint, v);
+      #endif
       vec3 base = texel.rgb;
       // Shared world-space aggregate keeps worn paint and adjacent road
       // overlays in register. Only dry material is visible through the finish.
@@ -69,17 +100,56 @@ export const wetShader = {
       float grazing=pow(1.-min(1.,abs(eye.y)),3.);
       vec3 rgb;
       #ifdef TOWN_LIGHTING
-        // Existing pavement is painted for a dark street. Keep the markings
-        // readable while lifting the stone pigment in daylight.
-        float luma=dot(base,vec3(.2126,.7152,.0722));
-        vec3 stone=mix(base,vec3(luma)*vec3(1.13,1.01,.96),uDay*.87);
-        float sun=sunVisibility(vWorldPos,vec3(0.,1.,0.),uSun.y);
-        vec2 probe=townProbe(vWorldPos);
-        vec3 sky=indirectLight(uSkyLight,probe,uDay);
-        vec3 light=(sky*(.83+.17*sun)+uSunColor*.65*sun)*mix(1.52,1.94,walk);
-        vec3 dry=stone*mix(light,vec3(1.),smoothstep(.12,.77,luma));
-        dry+=vec3(.034,.036,.041)*uDay;
-        dry*=pigment*(1.-.51*chip);
+        #ifdef STONE_SLABS
+          vec3 slope=laneNormal;
+          vec3 n=normalize(mix(slope,vRock,relief));
+          float sun=sunVisibility(vWorldPos,slope,dot(slope,uSun));
+          vec2 probe=townProbe(vWorldPos);
+          vec3 sky=indirectLight(uSkyLight,probe,uDay);
+          vec3 skylight=sky*vec3(.84,.89,.94);
+          float light=max(dot(n,uSun),0.);
+          vec3 dry=base*(skylight + uSunColor*(.75*light+.13)*sun)*1.62;
+          float broken=coarse.z*.51+chips.z*.72+grit.y*.24;
+          dry+=vec3(.015,.016,.019)*uDay;
+          dry*=clamp(.98+broken*.26+body*.32,.68,1.21);
+          float rim=smoothstep(.5,.67,vCourse.w)*(1.-smoothstep(.8,.99,vCourse.w));
+          dry+=vec3(.106,.086,.064)*uDay*rim*sun*nearDetail*smoothstep(.30,.97,light);
+          float ao=mix(1.,vCourse.y,relief);
+          dry=mix(dry,dry*vec3(1.16,1.10,.97)+vec3(.018,.013,.01),sun*uDay);
+          dry*=ao;
+          dry+=vec3(.007,.012,.020)*uDay*(1.-sun);
+          dry=mix(dry,vec3(.48,.62,.78),uDay*.19*smoothstep(8.,23.,distance(cameraPosition,vWorldPos)));
+        #else
+          // Existing pavement is painted for a dark street. Keep the markings
+          // readable while lifting the stone pigment in daylight.
+          float luma=dot(base,vec3(.2126,.7152,.0722));
+          vec3 up=vec3(0.,1.,0.);
+          float sun=sunVisibility(vWorldPos,up,uSun.y);
+          vec2 probe=townProbe(vWorldPos);
+          vec3 sky=indirectLight(uSkyLight,probe,uDay);
+          #ifdef PAVING
+          float near=1.-smoothstep(4.,23.,length(cameraPosition-vWorldPos));
+          vec3 n=normalize(mix(up,vPavingNormal,.87*near));
+          float facing=max(dot(n,uSun),0.);
+          vec3 stone=mix(base,vec3(luma)*vec3(1.16,1.06,.96),.72*uDay);
+          vec3 illumination=sky*vec3(.87,.92,.98)+uSunColor*sun*(.76*facing+.13);
+          vec3 dry=stone*illumination*1.61;
+          dry=mix(dry,base,smoothstep(.14,.73,luma));
+          dry*=clamp(1.+body*.36+chips.z*.18,.71,1.25);
+          dry+=uDay*vec3(.011,.015,.022)*(.6+.4*n.y);
+          dry+=sun*uDay*vec3(.13,.104,.075)*max(0.,facing-uSun.y);
+          dry=mix(dry,vec3(.46,.62,.77),uDay*.18*smoothstep(11.,32.,length(cameraPosition-vWorldPos)));
+          #else
+          vec3 stone=mix(base,vec3(luma)*vec3(1.13,1.01,.96),uDay*.87);
+          vec3 light=(sky*(.83+.17*sun)+uSunColor*.65*sun)*mix(1.52,1.94,walk);
+          vec3 dry=stone*mix(light,vec3(1.),smoothstep(.12,.77,luma));
+          dry+=vec3(.034,.036,.041)*uDay;
+          // Keep the lane markings bright and the coarse aggregate quiet in the distance.
+          dry*=mix(1.,pigment,.52+.48*detail)*(1.-.51*chip);
+          dry*=mix(vec3(1.),mix(vec3(.83,.95,1.14),vec3(1.06,1.015,.93),sun),uDay*(1.-wear)*.8);
+          dry+=vec3(.011,.017,.025)*uDay*(1.-sun);
+          #endif
+        #endif
         rgb=dry;
         if(uWet>0.){
         float rain=uPrecipitation;
@@ -88,7 +158,15 @@ export const wetShader = {
         base*=pigment*(1.-.51*chip);
       #endif
       float macro = noise(p*.28)*.51+noise(p*1.28)*.16+.165+.42*coarse.z+.14*chips.z-.14*grit.x;
-      float pool=mix(smoothstep(.39,.59,macro),.11,sloped);
+      // Runoff leaves a broken film on the crown and pools at the kerbs.
+      macro+=crowned*(.18*smoothstep(.09,.33,abs(v.y-.5))-.12);
+      #ifdef STONE_SLABS
+        float pool=clamp(.12+.4*smoothstep(.44,.69,macro)+.25*(1.-vCourse.w),0.,.72);
+      #elif defined(PAVING)
+        float pool=clamp(.06+.72*smoothstep(.39,.62,macro)+.45*(1.-vPavingNormal.y),0.,1.);
+      #else
+        float pool=mix(smoothstep(.39,.59,macro),.11,sloped);
+      #endif
       float grain=grit.y+.5;
       float wav=noise(p*vec2(13.,47.)+t*.35)-.5;
       vec2 uv = clip.xy / clip.w * .5 + .5;
@@ -110,18 +188,44 @@ export const wetShader = {
         vec2 tap=vec2(sin(2.4*a)*.0036,a*.011)*(1.-.86*pool);
         lamp+=texture2D(mirror,uv+tap).rgb*((4.-abs(a))/16.);
       }
-      float tierFade = (1. - smoothstep(.35, .95, abs(vWorldPos.y - mirrorY))) * (1. - sloped);
+      #ifdef STONE_SLABS
+        // The rising path never sees the flat street mirror. Let the compiler skip its taps.
+        const float tierFade=0.;
+      #else
+        float tierFade = (1. - smoothstep(.35, .95, abs(vWorldPos.y - mirrorY))) * (1. - sloped);
+      #endif
       vec3 fallbackGloss = base * .16 + vec3(.024, .042, .078) * (.45 + .55 * pool);
       vec3 refl = mix(fallbackGloss, lamp, tierFade);
       float gloss = mix(.21,.82,pool)*mix(1.,.58,walk)*(.71+.75*grazing)*(1.-.36*wear);
       #ifdef TOWN_LIGHTING
         vec3 damp=dry*(.81+.16*grain-.29*pool);
-        float sheen=.52+.48*pool;
+        #ifdef STONE_SLABS
+          float sheen=(.46+.54*pool)*ao;
+        #else
+          float sheen=.52+.48*pool;
+        #endif
         refl=mix(indirectLight(fallbackGloss,probe,uDay),lamp,tierFade);
         rgb=mix(dry,damp+gloss*refl*sheen+vec3(.004,.013,.043)*pool,uWet);
         }
       #else
         rgb = base * (.86 + .065 * grain - .36 * pool) + gloss * refl + vec3(.006, .016, .032) * pool;
+      #endif
+      #if defined(STONE_SLABS) && defined(TOWN_LIGHTING)
+        if(uLamps>.12){
+          vec3 rimN=normalize(n+uWet*(.055*vec3(grit.x,0.,grit.y)+.028*vec3(chips.y,0.,chips.x)));
+          float glow=0.;
+          for(int lampId=0;lampId<5;lampId++){
+            vec3 lampDelta=edgeLights[lampId]-vWorldPos;
+            float r2=dot(lampDelta,lampDelta);
+            if(r2>14.)continue;
+            vec3 l=normalize(lampDelta);
+            float ndl=max(dot(l,rimN),0.);
+            float shine=pow(max(dot(normalize(l+eye),rimN),0.),52.);
+            float spec=shine*(.09+.34*uWet)*smoothstep(.03,.18,ndl);
+            glow+=(.092*ndl+.17*spec)/(r2+.33);
+          }
+          rgb+=vec3(1.,.51,.20)*glow*uLamps*ao;
+        }
       #endif
       gl_FragColor = vec4(rgb, texel.a);
       #include <fog_fragment>
@@ -130,7 +234,7 @@ export const wetShader = {
 }
 
 export function createWetMaterial(home, map, isWalk, options = {}) {
-  const {sloped = false, ...matOptions} = options
+  const {sloped = false, crowned = false, slabs, apron, ...matOptions} = options
   const base = home?.wetShader ?? wetShader
   const fogUniforms = base.fog ? T.UniformsUtils.clone(T.UniformsLib.fog) : {}
   const material = new T.ShaderMaterial({
@@ -144,10 +248,16 @@ export function createWetMaterial(home, map, isWalk, options = {}) {
       t: home.clock,
       walk: {value: isWalk ? 1 : 0},
       mirrorY: home?.mirrorY ?? {value: 0},
-      sloped: {value: sloped ? 1 : 0}
+      sloped: {value: sloped ? 1 : 0},
+      crowned: {value: crowned ? 1 : 0}
     },
     ...matOptions
   })
+  if(slabs){
+    material.defines.STONE_SLABS=1
+    material.uniforms.laneNormal={value:slabs.normal}
+    material.uniforms.edgeLights={value:slabs.lights}
+  }else if(apron||map?.userData?.masonry)material.defines.PAVING=1
   material.uniforms.aggregate={value:surfaceTile(material)}
   if (map) material.addEventListener('dispose', () => map.dispose())
   return material

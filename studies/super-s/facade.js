@@ -79,7 +79,7 @@ function cloth(group,x,z,color,phase){
   mesh(g,x-.032,1.347,z+.018,mat(0xffffff,{map:tex,side:T.DoubleSide}))
 }
 
-export function addFacade(group){
+export function addFacade(group,{open=false}={}){
   const {mat,box,mesh,rod}=parts(group),wall=panel(group)
   const iron=mat(0x625e59,{metalness:.28,roughness:.36}),dark=0x302e36
   const cream=0xd5c7b8,stone=0xb7aaa0,base=0x756e66,sash=0x918677
@@ -155,7 +155,7 @@ export function addFacade(group){
     c.fillStyle='#252631';c.font='bold 90px Arial';c.fillText('!',128,115)
   })
   for(const k of [-1,1]){
-    const x=5.615+k*.735
+    const x=5.615+k*(open?2.18:.735)
     for(const d of [-1,1])box(x+d*.71,1.298,.051,.049,2.556,.103,iron)
     for(const y of [.077,2.515])box(x,y,.051,1.427,.115,.105,iron)
     mesh(new T.PlaneGeometry(1.38,2.36),x,1.323,.038,glass)

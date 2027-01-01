@@ -1,6 +1,7 @@
 import * as T from 'three'
-import {cellAt, toWorld} from './layout.js'
+import {buildingFrame, cellAt, SIDE, toWorld} from './layout.js'
 import {STATION_CANOPY_ROOF} from './train.js'
+import {SEASIDE_CANOPY_ROOF} from './seaside-station.js'
 
 const {PI, abs, cos, hypot, max, min, sin} = Math
 
@@ -10,7 +11,7 @@ export const MAX_RAIN_ROOFS = 16
 
 const HOME_ROOF = Object.freeze({minX: -7.06, minZ: -6.52, maxX: 3.22, maxZ: 1.25, topY: 4.72})
 
-export function createWorldRain({root, layout, loaded, groundHeightAt}) {
+export function createWorldRain({root, layout, loaded, groundHeightAt, extraRoofs=[]}) {
   // Deterministic PRNG for static GPU streak seeds & splash offsets
   let seed = 42071
   const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
@@ -204,6 +205,14 @@ export function createWorldRain({root, layout, loaded, groundHeightAt}) {
     if (abs(cx - (-1)) <= 2 && abs(cz - 1) <= 2) {
       list.push(STATION_CANOPY_ROOF)
     }
+    if (abs(cx + 1) <= 2 && abs(cz + 1) <= 2) list.push(SEASIDE_CANOPY_ROOF)
+    // Include roofs touching the 23 m rain radius anywhere inside the current cell.
+    const reach=23+SIDE/2
+    for (const roof of extraRoofs) {
+      if (list.length>=MAX_RAIN_ROOFS) break
+      if (roof.minX<=cx*SIDE+reach && roof.maxX>=cx*SIDE-reach &&
+          roof.minZ<=cz*SIDE+reach && roof.maxZ>=cz*SIDE-reach) list.push(roof)
+    }
     const seenLots = new Set()
     for (let z = cz - 1; z <= cz + 1; z++) {
       for (let x = cx - 1; x <= cx + 1; x++) {
@@ -216,8 +225,9 @@ export function createWorldRain({root, layout, loaded, groundHeightAt}) {
         const [left, back, right, front] = tile.meta.indoor
         if (left >= right || back >= front) continue
         const eaves = .45
-        const a = toWorld(plot, left - eaves, back - eaves)
-        const b = toWorld(plot, right + eaves, front + eaves)
+        const building = buildingFrame(plot)
+        const a = toWorld(building, left - eaves, back - eaves)
+        const b = toWorld(building, right + eaves, front + eaves)
         const maxH = plot.maxHeight ?? 7
         const measured = Number.isFinite(tile.measuredTopY) ? min(maxH, tile.measuredTopY) : maxH
         list.push({
