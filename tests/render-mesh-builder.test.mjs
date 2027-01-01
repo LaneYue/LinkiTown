@@ -8,6 +8,7 @@ import {sunLayer} from '../src/render/sun.js'
 import {compactMirror} from '../src/render/mirror-lod.js'
 import {disposeTree} from '../src/city/shop.js'
 import {makeScenery} from '../src/city/scenery.js'
+import {grove} from '../src/city/keyaki.js'
 import {
   buildOrganicTree,
   buildWeepingWillow,
@@ -307,4 +308,36 @@ test('公共自然与建筑构件库生成有效几何并覆盖全套地物类�
   assert.ok(stats.farTriangles>500&&stats.fineTriangles>200)
   for(const mesh of meshes)assertGeometryHealthy(mesh.geometry,mesh.name)
   disposeTree(parent)
+})
+
+test('东坂榉树分三档保留叶片轮廓，镜面和日影只绘制树冠代理',t=>{
+  const root=new T.Group()
+  t.after(()=>disposeTree(root))
+  const trees=grove(root,null)
+  trees.tree(0,0,0,5.8,409)
+  const {meshes}=trees.finish()
+  assert.equal(meshes.length,1)
+  const [mesh]=meshes,g=mesh.geometry,lod=mesh.userData.townLod
+  assertGeometryHealthy(g,mesh.name)
+  const camera=new T.PerspectiveCamera()
+  const counts=[]
+  for(const z of [1,45,100]){
+    camera.position.set(0,3,z)
+    mesh.onBeforeRender({},null,camera,g)
+    const {start,count}=g.drawRange
+    assert.equal(start,lod.proxyCount)
+    assert.ok(start+count<=g.index.count)
+    const indices=g.index.array.subarray(start,start+count)
+    assert.ok(indices.some(i=>g.attributes.aMeta.getW(i)===4))
+    assert.ok(indices.every(i=>g.attributes.aSurface.getX(i)!==finishes.leaf||g.attributes.aMeta.getW(i)>0))
+    counts.push(count/3)
+  }
+  const [near,mid,far]=counts
+  assert.ok(near<=2000&&near>mid&&mid>far&&far<=650)
+  camera.userData.isMirror=true
+  for(const view of [camera,new T.OrthographicCamera()]){
+    mesh.onBeforeRender({},null,view,g)
+    assert.deepEqual(g.drawRange,{start:0,count:lod.farCount})
+    assert.ok(g.index.array.subarray(0,lod.farCount).every(i=>g.attributes.aMeta.getW(i)===0))
+  }
 })

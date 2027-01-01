@@ -1,4 +1,7 @@
 import * as T from 'three'
+import {addEastPaving} from './east-paving.js'
+import {borders} from './east-garden.js'
+import {grove} from './keyaki.js'
 import {createBatches} from '../render/instances.js'
 import {createMeshBuilder} from '../render/mesh-builder.js'
 import {buildOrganicTree,buildHydrangeaBush,buildStoneLantern,buildGroundcover} from './craft.js'
@@ -33,14 +36,27 @@ export function createHillside(root,site,home){
   const b=createMeshBuilder(objects,home.environment,{cellSize:16,farDist:32,clock:home.clock,wind:home.wind})
   const {add,finish}=createBatches(objects,home.environment)
   const box=add(new T.BoxGeometry())
+  const climb=z=>level(z,bottom,porch,0,HILL_Y)
+  const bend=t=>36.86+1.01*sin(PI*2*t-.43)
+  const grade=Math.atan2(HILL_Y,bottom-porch)
+  const lights=Array.from({length:5},(_,i)=>{
+    const t=.052+.225*i,z=lerp(bottom,porch,t)
+    return new T.Vector3(minX+bend(t)+2.335,climb(z)+.477,z)
+  })
+  const lane={bottom,porch,bend,climb,grade,lights,minX}
+  const borderPlants=borders(objects,home.environment,lane)
+  borderPlants.plantBank()
   const blocks=[]
   const block=(x,z,w,d,y=0,h=1.1)=>blocks.push([x,z,w/2,d/2,y,h])
+  const keyaki=grove(objects,home.environment)
   function tree(x,y,z,h,seed,solid=false){
-    buildOrganicTree(b,x,y,z,{height:h,trunkRadius:h*.033,seed,compact:h<5.2,leanX:.46*cos(seed)})
+    if(x>31 && z>-29.3)keyaki.tree(x,y,z,h,seed)
+    else buildOrganicTree(b,x,y,z,{height:h,trunkRadius:h*.033,seed,compact:h<5.2,leanX:.46*cos(seed)})
     if(solid)block(x,z,.65,.65,y,2)
   }
   function shrub(x,y,z,r,seed){
-    buildHydrangeaBush(b,x,y,z,{radius:r,seed})
+    if(x>=26&&z>-33)borderPlants.flowers(x,z,1,r*.86,seed,y)
+    else buildHydrangeaBush(b,x,y,z,{radius:r,seed})
   }
   function lamp(x,y,z){
     addKamakuraLamp(b,objects,home,x,y,z)
@@ -79,11 +95,6 @@ export function createHillside(root,site,home){
           box(x,y+height-.113,z+depth/2+.012,.123,.036,.008,0xffda8e,0,0,0,'strip')
         }
       }
-    }else{
-      const ramp=addTiledWetPlane(ground,home,l,r,c,a,(y+end)/2+.005,stoneMap,4.4)
-      ramp.scale.y=Math.hypot(a-c,end-y)/(a-c)
-      ramp.rotation.x+=Math.atan2(end-y,a-c)
-      ramp.material.uniforms.sloped.value=1
     }
   }
   stoneMap.dispose()
@@ -197,6 +208,7 @@ export function createHillside(root,site,home){
       for(let j=0;j<w-1;j+=1.31){
         const sx=x-w/2+j+.8+.36*sin(i*2+j),sz=z-.79-.37*cos(7*i+j)
         if((i+Math.round(j*3))%5===1)shrub(sx,h,sz,1.07,244+i+Math.round(j))
+        else if(x>25)borderPlants.azalea(sx,sz,.85+.15*sin(j+i),195+10*i+Math.floor(j),h+.045)
         else buildGroundcover(b,sx,h,sz,.99+.34*sin(j+i),195+10*i+Math.floor(j))
       }
       if(i!==2)tree(x+w*.23,h,z-1.59,4.78+i*.61,55+i+Math.floor(x))
@@ -226,7 +238,8 @@ export function createHillside(root,site,home){
   box(22.78,.12,-17.76,12.21,.25,3.83,moss)
   for(let i=0;i<17;i++){
     const x=7.85+i*1.5,z=-15.48+.48*sin(i*1.93)
-    buildGroundcover(b,x,.09,z,1+.32*cos(i),390+i)
+    if(x>26)borderPlants.azalea(x,z,.86+.2*cos(i),390+i,.08)
+    else buildGroundcover(b,x,.09,z,1+.32*cos(i),390+i)
     block(x,z,1.45,1.28,0,.57)
   }
   for(const x of [12.5,27.4]){
@@ -246,10 +259,8 @@ export function createHillside(root,site,home){
   lamp(1.41,HILL_Y,-25.47)
   lamp(30.68,0,-14.3)
 
-  // The long return bends between the cedar bank and the workshop gardens.
-  const climb=z=>level(z,bottom,porch,0,HILL_Y)
-  const bend=t=>36.86+1.01*sin(PI*2*t-.43)
-  const grade=Math.atan2(HILL_Y,bottom-porch)
+  // The east return uses a single continuous collider under the individual stones.
+  addEastPaving(ground,b,home,lane)
   for(const t of [.028,.975]){
     const z=lerp(bottom,porch,t)
     drain(bend(t),climb(z),z,3.65,grade)
@@ -267,11 +278,12 @@ export function createHillside(root,site,home){
     }
     hand.push([x,y+.92,z])
     if(i%3===0){
-      footlight(x+4.38,y+.085,z)
-      block(x+4.38,z,.28,.28,y,.6)
+      const light=lights[i/3]
+      footlight(light.x-minX,light.y-.392,light.z)
+      block(light.x-minX,light.z,.28,.28,y,.6)
     }
   }
-  b.tube(hand,.053,7,{color:0x784931,surface:'wood',capTop:true,capBottom:true})
+  b.tube(hand,.053,7,{color:0x67432e,surface:'wood',capTop:true,capBottom:true})
   // The low path and the rising lane share an edge but diverge vertically.
   const fenceStart=bottom-.56
   block(33.02,fenceStart-3.3,.34,6.6,0,2.71)
@@ -282,39 +294,33 @@ export function createHillside(root,site,home){
   }
   b.tube([fenceStart,fenceStart-6.6].map(z=>[33.02,climb(z)+1.17,z]),.055,7,{color:rail,surface:'iron'})
   for(const side of [-1,1]){
-    for(const [a,c,color] of [[1.835,1.94,0x292f31],[1.94,2.11,0x70685b],[2.11,5.5,0x365739]]){
-      b.grid(32,4,{color,surface:'paint',flip:side>0},(u,v,p)=>{
+    for(const [a,c,color] of [[1.835,1.94,0x292f31],[1.94,2.11,0x70685b],[2.11,5.5,0x354f33]]){
+      b.grid(a>2?112:32,a>2?16:4,{color,surface:'paint',flip:side>0},(u,v,p)=>{
         p.z=lerp(bottom,porch,u)
         p.x=bend(u)+side*lerp(a,c,v)
         p.y=climb(p.z)+.024+(a>2 ? .29*sin(v*PI)*smoothstep(Math.min(u,1-u),0,.12) : 0)
-        p.ao=.85+.12*cos(45*u+v)
+        if(a>2)borderPlants.soil(p)
+        else p.ao=.63+.09*cos(45*u+v)+.24*sin(PI*v)
       })
     }
     for(let i=0;i<6;i++){
       const t=(i+.52)/6,z=lerp(bottom,porch,t),x=bend(t)+side*3.21
       if(i%2===0)tree(x,climb(z),z,5.8+sin(i),408+i*5+side)
-      else shrub(x-side*.56,climb(z)+.11,z,.91,371+i+side)
+      else borderPlants.flowers(x-side*.52,z,side,.85,371+i+side)
       block(x,z,1.11,1.38,climb(z),1.54)
     }
   }
-  box(44.52,HILL_Y/2,-18.32,7,HILL_Y,20.66,stone)
+  box(44.52,HILL_Y/2,-18.32,7,HILL_Y,20.66,0x313330)
   block(44.52,-18.32,7,20.66,0,5.3)
   box(44.52,HILL_Y,-18.32,7,.145,20.66,moss)
-  for(let row=0;row<6;row++)for(let j=0;j<17;j++){
-    const z=-8.68-j*1.16-(row%2)*.58
-    if(climb(z)>(row+1)*.7)continue
-    box(41.03,.35+row*.7,z,.16,.665,1.12,[0x53565a,0x696963,0x666561][(row+2*j)%3])
-  }
   for(let j=0;j<5;j++){
     const z=-9.44-j*2.93
-    addCascadingIvy(b,40.93,HILL_Y,z,1.94,(HILL_Y-climb(z))*.43,331+j,-PI/2)
+    borderPlants.ivy(z,(HILL_Y-climb(z))*.45,331+j)
   }
   for(let i=0;i<13;i++){
     const z=-9.47-i*1.48
     tree(44.48+1.64*cos(i*2),HILL_Y,z,5.82+1.35*sin(i),554+i)
-    buildGroundcover(b,42.2,HILL_Y,z,1.25,581+i)
-    buildGroundcover(b,40.34,climb(z),z,.84,600+i)
-    buildGroundcover(b,33.24,climb(z),z,.73,626+i)
+    borderPlants.azalea(41.67,z,.97,581+i,HILL_Y+.04)
   }
   lamp(34.26,.02,-8.85)
 
@@ -365,6 +371,8 @@ export function createHillside(root,site,home){
   }
   for(const [x,z] of [[8.25,-39.86],[23.94,-37.76],[37.42,-39.79]])lamp(x,HILL_Y,z)
   b.finish()
+  keyaki.finish()
+  borderPlants.finish()
   finish()
 
   function groundHeightAt(x,z){

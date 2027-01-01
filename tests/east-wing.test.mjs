@@ -22,6 +22,40 @@ for(const extended of [false,true])test('东翼弯道按步行距离露出门面
   })
   const market=createMarket(ground,layout.market,home)
   const garden=createHillside(hill,layout.hillside,home)
+  const path=garden.ground.getObjectByName('east-paving')
+  const {course,position}=path.geometry.attributes
+  assert.equal(course.count,position.count)
+  assert.ok(path.geometry.index.count/3<10000,'batched lane triangle budget')
+  const lights=path.material.uniforms.edgeLights.value
+  assert.equal(lights.length,5)
+  for(const light of lights){
+    const t=(-10.88-light.z)/17.77
+    assert.ok(Math.abs(light.x-base-36.86-1.01*Math.sin(2*Math.PI*t-.43)-2.335)<.001)
+    assert.ok(Math.abs(light.y-garden.groundHeightAt(light.x,light.z)-.472)<.001)
+  }
+  let top=0,joint=0
+  for(let i=0;i<position.count;i++){
+    const offset=position.getY(i)-garden.groundHeightAt(base+position.getX(i),position.getZ(i))
+    assert.ok(Math.abs(offset)<.012,'the visible paving follows the physics ramp')
+    if(course.getW(i)===1)top++
+    if(course.getW(i)<.3&&offset<-.007)joint++
+  }
+  assert.ok(top>100&&joint>100,'separate slabs and recessed joints')
+  let trees=0,beds=0
+  hill.traverse(mesh=>{
+    if(mesh.material?.defines?.KEYAKI)trees++
+    if(!mesh.material?.defines?.GARDEN)return
+    beds++
+    assert.equal(mesh.material.uniforms.edgeLights.value,lights)
+    const p=mesh.geometry.attributes.position
+    for(let i=0;i<p.count;i++){
+      const z=p.getZ(i),t=(-10.88-z)/17.77
+      if(t<=0||t>=1)continue
+      const mid=36.86+1.01*Math.sin(2*Math.PI*t-.43)
+      assert.ok(Math.abs(p.getX(i)-mid)>1.94,'garden keeps the path clear')
+    }
+  })
+  assert.ok(trees&&beds)
   ground.updateMatrixWorld()
   function visible(x,z,tx,ty,tz){
     const eye=new T.Vector3(base+x,1.58,z)

@@ -95,6 +95,7 @@ export function createMeshBuilder(parent,environment,{
   lanterns=null,
   casts=true,
   includeUv=false,
+  foliageMap=botanicalMap,
   clock=null,
   wind=null,
   legacy=[1.2,.42,.92,.64],
@@ -621,7 +622,7 @@ export function createMeshBuilder(parent,environment,{
     const material=environment
       ?surfaceMaterial(environment,{lanterns,parametric:true})
       :parametricClassicMaterial({clock,wind,legacy})
-    material.foliage=hasPlants?botanicalMap():null
+    material.foliage=hasPlants?foliageMap():null
     material.uniforms.foliage={value:material.foliage}
 
     const meshes=[]
@@ -673,11 +674,13 @@ export function createMeshBuilder(parent,environment,{
         mesh.onBeforeRender=(renderer,_scene,camera,geo)=>{
           const isMirror=Boolean(camera?.userData?.isMirror||renderer?.clippingPlanes?.length)
           if(isMirror||camera?.isOrthographicCamera){
-            geo.setDrawRange(0,farCount)
+            geo.setDrawRange(0,lod.farCount)
             return
           }
+          // Keep solid crown proxies for shadows/mirrors, skip them behind cutout leaves.
+          const start=lod.proxyCount??0
           if(!camera?.position){
-            geo.setDrawRange(0,fullCount)
+            geo.setDrawRange(start,lod.fullCount-start)
             return
           }
           worldBox.copy(localBox)
@@ -685,7 +688,11 @@ export function createMeshBuilder(parent,environment,{
           const limit=camera.userData?.lowQuality?farDist*.72:farDist
           const dist=worldBox.distanceToPoint(camera.position)
           // Keep the main leaf silhouette beyond the range of individual twigs.
-          geo.setDrawRange(0,dist<=limit?fullCount:dist<=limit*2.6?canopyCount:farCount)
+          if(dist<=limit*2.6){
+            geo.setDrawRange(start,(dist<=limit?lod.fullCount:lod.canopyCount)-start)
+          }else if(lod.farVisible){
+            geo.setDrawRange(start,lod.farVisible)
+          }else geo.setDrawRange(0,lod.farCount)
         }
       }
 

@@ -25,7 +25,10 @@ export function createSunMap(renderer,scene,uniforms){
   depth.compareFunction=T.LessEqualCompare
   depth.minFilter=depth.magFilter=T.LinearFilter
   const map=new T.WebGLRenderTarget(size,size,{depthTexture:depth})
-  const material=new T.MeshDepthMaterial({side:T.DoubleSide,colorWrite:false})
+  // Offset caster depth with its slope to avoid self-shadow bands on long stone walls.
+  const material=new T.MeshDepthMaterial({
+    side:T.DoubleSide,colorWrite:false,polygonOffset:true,polygonOffsetFactor:.95,polygonOffsetUnits:1
+  })
   const last=new T.Vector3()
   let lastVersion=-1
   function invalidate(){lastVersion=-1}
